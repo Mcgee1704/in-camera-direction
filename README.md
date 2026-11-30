@@ -16,6 +16,13 @@ Regiewünsche können am Anfang, spontan während der Aufnahme oder am Ende gesp
 
 Die erste Fassung soll für sich stehen. Musik und szenische Bauchbinden sind als spätere, optionale Module vorgesehen. Wer einen eigenen Stil gefunden hat, kann ihn in einem persönlichen Profil für weitere Filme speichern.
 
+## Kameraführung als möglicher Regiehinweis
+
+Die KI soll neben gesprochenen Regienotizen auch Kameraführung und Bildinhalt gemeinsam auswerten. Bewegungen können darauf hinweisen, was du im fertigen Film zeigen möchtest. Welche Bedeutung eine Bewegung hat, hängt von der Szene ab. Das soll auch ohne ausdrücklich markierte Regienotiz erprobt werden.
+
+- Hebst du die 360°-Kamera über den Kopf, kann ein weiterer Ausschnitt einen Überblick geben und zum Beispiel mehr vom Strand und seiner Umgebung zeigen, wenn das zur Szene passt.
+- Senkst du die Kamera oder neigst sie zum Boden, um auf eine Katze aufmerksam zu machen, kann der Ausschnitt den Blick zur Katze führen und sie zunächst in ihrer Umgebung zeigen.
+
 ## Entwicklungsstand
 
 Der erste öffentliche Stand dokumentiert das Konzept und die geplante Erprobung bei einem Stadtspaziergang. Die Veröffentlichung des Skills ist für die Zeit nach der Erprobung vorgesehen. [Praxistestplan](PRAXISTEST.md)
