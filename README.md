@@ -1,8 +1,14 @@
 # Video Script Injection
 
+**Du führst beim Filmen Regie. Die KI übernimmt den Schnitt.**
+
+*KI-Videoschnitt mit Regiehinweisen aus Sprache und Kameraführung*
+
 **Konzept von Randolf ([Mcgee1704](https://github.com/Mcgee1704))**
 
-Video Script Injection ist eine Methode, beim Filmen Regiewünsche direkt ins Rohmaterial zu sprechen. Ein geplanter KI-Skill soll daraus eine vollständige, veröffentlichungsfähige Filmfassung erstellen. Das Konzept richtet sich an YouTuber, angehende YouTuber und alle, die gern mit dem Handy oder einer 360°-Kamera filmen und KI nutzen können, ohne ein Schnittprogramm bedienen zu müssen.
+Beim Filmen kannst du spontan sagen, was später zu sehen oder zu hören sein soll und welche Wirkung du dir für den Moment wünschst. Deine Worte und die Kameraführung geben der KI Hinweise für den Schnitt. Mit diesen Hinweisen soll der geplante Skill aus dem Rohmaterial eine vollständige, veröffentlichungsfähige Filmfassung erstellen, ohne dass du ein Schnittprogramm bedienen musst.
+
+Das Konzept richtet sich an YouTuber, angehende YouTuber und alle, die gern mit dem Handy oder einer 360°-Kamera filmen und KI nutzen können.
 
 ## So ist der Ablauf gedacht
 
