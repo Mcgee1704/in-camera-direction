@@ -32,3 +32,11 @@ Die KI soll neben gesprochenen Regienotizen auch Kameraführung und Bildinhalt g
 ## Entwicklungsstand
 
 Der erste öffentliche Stand dokumentiert das Konzept und die geplante Erprobung bei einem Stadtspaziergang. Die Veröffentlichung des Skills ist für die Zeit nach der Erprobung vorgesehen. [Praxistestplan](PRAXISTEST.md)
+
+## Inspiration
+
+Randolf entwickelte Video Script Injection als eigenes Konzept, bevor er nach ähnlichen Projekten suchte. Die folgenden Projekte geben Anregungen für die Weiterentwicklung.
+
+- Gesprochene Start- und Endmarkierungen im Rohmaterial erkennen, um Regienotizen zeitlich abzugrenzen. [Eddie Smart Video Editor](https://github.com/ZoeDekraker/eddie-smart-video-editor#introduction)
+- Die Arbeit vom Sichten und Ordnen der Szenen bis zum fertigen Film in Module gliedern und wiederverwendbare Stile als Option vorsehen. [FireRed OpenStoryline](https://github.com/FireRedTeam/FireRed-OpenStoryline)
+- Beim Reframing einen passenden Ausschnitt aus dem 360°-Material wählen und Blickwechsel ruhig führen. [Pano2Vid](https://sammy-su.github.io/projects/Pano2Vid/)
