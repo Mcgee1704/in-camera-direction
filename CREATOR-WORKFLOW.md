@@ -19,10 +19,16 @@ For a trip led by a returning host, a longer setup or a recurring visual can hel
 
 - Present a short sample on real project footage. Show choices side by side when there is a meaningful difference, such as a simple location caption versus a scenic miniature, or a title with and without a map. Explain in one sentence what the viewer gains in each version.
 - Show a location graphic on the scene that will use it. If the creator chooses the **scenic miniature** treatment, derive the silhouette and colors from the shot, leave the original skyline visible, and blend the miniature softly into the foreground. Remove the bright sky fringe from the cutout. Where necessary, move the mask slightly inside the silhouette and feather its edge. A subtle soft shadow can separate the miniature from the footage. Check the graphic against the actual shot at playback size before approving it. Use a warm main label and an optional smaller factual line. Use a small separate map for a verified location where the frame gives it room.
-- Use a map crop that answers the viewer's question about this shot. Choose the scale around the visible place and mark the verified location. Use a mapped route when the actual route is documented. Choose the edge treatment with the creator. A light OpenStreetMap crop can fade into the scene without a frame, with the point and attribution kept legible. If the design uses a frame, keep its outline clear and blend the map content as appropriate. Confirm any nearby factual note from the footage or a reliable source. [OpenStreetMap attribution](https://www.openstreetmap.org/copyright)
+- Use a map crop that answers the viewer's question about this shot. Mark the verified subject and include a readable nearby place name, landmark or region so the viewer can place it. Add a direction or north reference where it helps. Use a mapped route when the actual route is documented. Align the map with the location graphic and share its palette and spacing. Where an inset works best, keep the map edge crisp and let the shared graphic blend into the shot. Preserve map legibility and attribution at phone size. [OpenStreetMap attribution](https://www.openstreetmap.org/copyright)
 - When the creator chooses a subject lock, agree on the person or landmark and the target position in the frame. Check that the selected point stays anchored through the hold. Keep the horizon steady when that is part of the look.
 - Keep the artwork, title, optional information line and map independently editable. Show a phone-size preview for a vertical delivery. If the creator prefers a plain label or wants to omit a graphic for a scene, apply that choice to the sample.
 - Let the creator react in their own words. Revise the specific shot, sound, graphic or transition they commented on. Keep the edit plan and label versions so they can compare the change. See [Editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
+
+## Reveal spoken facts in order
+
+- Use a fact box for public information that materially helps the audience understand the subject. Consider facts from the broadcast dialogue and from an explicit direction note. Verify each selected claim and record its source. Exclude private information, personal anecdotes and opinions from the fact box.
+- Tie each row to the point where its relevant information is actually spoken. Use word timings and review the rendered row around that moment. Reveal rows one at a time from top to bottom and give viewers time to read them. Start the box with the first useful fact and keep later rows hidden until their own cues.
+- If a public fact appears only in the direction note, use it as an editorial instruction. It can become an optional verified insert at the relevant shot when requested. The direction recording remains outside the audience soundtrack. Check that the fact box does not compete with a lower third, captions or the subject.
 
 ## Frame companions and interviews
 
@@ -50,7 +56,7 @@ Copy this small profile into the creator's own project folder or preferred priva
 - Original sound, music and silence:
 - Transition preferences:
 - Visual framing, companion coverage, interview mode and subject lock:
-- Lower thirds, title hierarchy, maps and on-screen names:
+- Lower thirds, title hierarchy, maps, on-screen names and fact boxes:
 - Reference frames or private asset links:
 - Choices to avoid:
 - Last confirmed change and date:

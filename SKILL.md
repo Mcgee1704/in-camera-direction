@@ -60,6 +60,8 @@ python3 scripts/video_script_injection.py sphere-render work/360-plan.json \
 
 ## Render and verify
 
+For a requested fact box, apply the [timed fact box rules](CREATOR-WORKFLOW.md#reveal-spoken-facts-in-order). Use brief, verified public facts of editorial value. Reveal each spoken fact at its own cue. Keep private details, anecdotes and opinions out of the box.
+
 ```bash
 python3 scripts/video_script_injection.py render work/edit.json \
   --size 1920x1080 --fps 30 --output work/first-cut.mp4

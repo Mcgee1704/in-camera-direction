@@ -11,6 +11,8 @@ Take an informal walk through town and let the subjects come naturally. The real
 
 ## Check the first cut
 
+- If there is a location map, check whether a viewer can locate the subject from its marker and a readable nearby name or landmark at phone size.
+- If there is a fact box, try two verified public facts with a personal aside in between. Check that each fact appears at its own spoken cue, in order from top to bottom, and that the aside creates no row.
 - If the footage includes a companion, try a solo host moment and a moment where both stand close. Check that the host fills the solo frame and that both faces and their interaction are readable in the shared frame.
 - For a directed interview, check that the question begins on the interviewer and the picture moves to the interviewee before the question ends. Listen through the full question across the picture change and watch for the interviewee's reaction and first words. Compare the export with the source around the cut.
 - Can every used picture and sound be traced to the source list? Decode the exact export and watch it at normal speed before reviewing individual cuts.
