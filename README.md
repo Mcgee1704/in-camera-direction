@@ -6,7 +6,7 @@
 
 Concept by Randolf ([Mcgee1704](https://github.com/Mcgee1704)).
 
-While filming, you can say what you want the audience to see or hear and how a moment should feel. An editing agent uses your words and camera work to make a complete cut from phone or 360° footage. You can describe revisions in everyday language.
+While filming, you can say what you want the audience to see or hear and how a moment should feel. An editing agent uses your words and camera work to make a complete cut from phone or 360° footage. You can develop the cut and visual style with the assistant by describing revisions in everyday language.
 
 ## How it works
 
@@ -16,11 +16,11 @@ While filming, you can say what you want the audience to see or hear and how a m
 
 Direction can refer to an earlier shot or a moment still to come. A note can carry across clips if the subject or location clearly continues. The field test will check shortened cues, missing end cues, scene changes and how reliably spoken wishes match the intended shots.
 
-Camera movement can also give the agent a clue. Lifting a 360° camera can suggest a wider view of a beach. Lowering it can draw attention to a cat in its surroundings. The agent considers what the images show before choosing a framing. Optional music, scene-specific lower thirds and reusable style profiles are planned.
+Camera movement can also give the agent a clue. Lifting a 360° camera can suggest a wider view of a beach. Lowering it can draw attention to a cat in its surroundings. The agent considers what the images show before choosing a framing. You can choose optional music, scene-specific lower thirds and other finishing choices. Use a creator profile to carry confirmed preferences into future films.
 
 ## Use the prototype
 
-Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. Python 3.11 or newer, FFmpeg and ffprobe are required for planning and rendering. Choose the optional tools for the footage you have.
+Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. The [creator workflow and copyable profile](CREATOR-WORKFLOW.md) show how to choose an audience and format, review visual samples and carry your own style forward. Python 3.11 or newer, FFmpeg and ffprobe are required for planning and rendering. Choose the optional tools for the footage you have.
 
 | Tool | Role |
 | --- | --- |
