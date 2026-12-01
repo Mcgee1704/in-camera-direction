@@ -11,10 +11,13 @@ Take an informal walk through town and let the subjects come naturally. The real
 
 ## Check the first cut
 
+- Can every used picture and sound be traced to the source list? Decode the exact export and watch it at normal speed before reviewing individual cuts.
 - Does the first cut tell a coherent story, including sections recorded without direction?
 - Are both spoken cues and the direction speech absent from the final soundtrack? Is the vlog speech next to the muted range clear and intact? Does the picture taken during the note remain available?
 - Did each note affect the intended shot? Check continuity across a clip boundary and whether a clear subject or location change ends the note's scope.
 - For a shortened or incomplete cue, compare the proposed time range with the recording. Note any speech that would be incorrectly muted.
 - Where applicable, check whether a camera gesture leads to an appropriate framing and whether the viewer's attention stays on the intended subject.
 
-Record the source clip, time range, expected choice and actual choice for each issue. Compare an updated export against those observations.
+If the test includes music, a map or captions, check speech and ambience against the unmixed source, confirm the location on screen and review graphics at phone size. Follow the [editorial workflow](EDITORIAL-WORKFLOW.md) for the applicable finishing checks.
+
+Record the export version, film time, source clip and source time, expected choice and actual choice for each issue. Compare an updated export against those observations.

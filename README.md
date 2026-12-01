@@ -29,7 +29,7 @@ Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. Th
 | [detection-skill](https://github.com/kajisho5/detection-skill) | Shot-boundary measurements and optional subject-following crops for flat video. |
 | [Kinocut](https://github.com/kyanitelabs/kinocut/blob/master/docs/360_ASSEMBLY.md) | Virtual-camera planning and rendering from a stitched 360° MP4. |
 
-The prototype detects complete spoken cue pairs and produces a versioned JSON edit plan. An editing agent interprets the notes, chooses and orders shots, and checks the first cut. Ambiguous note boundaries, scene association and camera-gesture interpretation still need validation on real recordings. See the [field test](FIELD-TEST.md).
+The prototype detects complete spoken cue pairs and produces a versioned JSON edit plan. An editing agent interprets the notes, chooses and orders shots, and checks the first cut. Ambiguous note boundaries, scene association and camera-gesture interpretation still need validation on real recordings. See the [field test](FIELD-TEST.md) and the [editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
 
 Run the included checks with `python3 -B -m unittest discover -s tests -v`.
 

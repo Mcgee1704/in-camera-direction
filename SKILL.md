@@ -7,8 +7,10 @@ description: Turn original vlog, phone, or 360 footage with optional spoken dire
 
 ## Prepare the footage
 
+Apply the source, picture and sound rules in [Editorial workflow](EDITORIAL-WORKFLOW.md). Use its finishing and delivery steps when the project calls for them.
+
 - Identify the ordered source files and the recording language. The default opening cue is “Direction on” and the closing cue is “Back to filming.” Pass the speaker's actual cue phrases for other languages or custom wording.
-- Use a separate working directory for evidence, plans and exports. Keep every camera original available for comparison. Where possible, sort by capture time. Check ambiguous order against the images and sound.
+- Use a separate working directory for the source list, evidence, plans and exports. Verify the origin of the material used. Sort by capture time where possible and check ambiguous order against the images and sound.
 - For raw dual-fisheye footage, stitch it with the camera's exporter or an existing stitcher. For a stitched 360 MP4, use the Kinocut workflow below before choosing the final flat clips. Preserve the angle that serves the spoken direction.
 
 ## Collect evidence and plan
@@ -55,4 +57,8 @@ python3 scripts/video_script_injection.py render work/edit.json \
   --size 1920x1080 --fps 30 --output work/first-cut.mp4
 ```
 
-Review the finished pictures and listen around every muted range and uncertain join. Look for useful pictures that should remain in the film after direction speech is removed. If a silent moment is awkward, use matching ambience from a clean part of the recording in a separate finishing pass. Report unresolved cues or framing decisions with clip names and source times.
+Decode the exact output from start to finish. Watch it at normal speed and listen around each muted range and uncertain join, comparing cut dialogue with the original. Check that useful pictures can remain during removed direction speech. Review any added graphics, music or chapters against this export. Report unresolved issues with the output version, film time, clip name and source time.
+
+```bash
+ffmpeg -v error -xerror -i work/first-cut.mp4 -map 0:v:0 -map 0:a:0 -f null -
+```
