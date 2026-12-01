@@ -24,6 +24,12 @@ For a trip led by a returning host, a longer setup or a recurring visual can hel
 - Keep the artwork, title, optional information line and map independently editable. Show a phone-size preview for a vertical delivery. If the creator prefers a plain label or wants to omit a graphic for a scene, apply that choice to the sample.
 - Let the creator react in their own words. Revise the specific shot, sound, graphic or transition they commented on. Keep the edit plan and label versions so they can compare the change. See [Editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
 
+## Frame companions and interviews
+
+- **Companion vlog.** When a direction note says the host is travelling with someone, follow the people actually in the shot. Frame the host alone when only the host is visible. Open up to a shared frame when both are close enough to read clearly. Keep both faces and the interaction inside the frame. Use a short hold and a smooth correction so a passing movement does not cause the frame to jump. Recheck both faces in the actual delivery aspect ratio.
+- **Interview mode.** Use this treatment for a directed question-and-answer exchange. Start the question on the interviewer. Before the question finishes, move the frame or cut to the interviewee, keeping the complete question audible over their reaction. This picture change is an L-cut. Hold on the interviewee through their reaction and the start of their answer. Time the move to the exchange and the available reaction. If the source has no usable reaction shot, use the shared frame to preserve the question and answer.
+- Use the original dialogue as a continuous track. Split the video and audio edits when they need different timings. In a single 360 recording, this can mean changing the virtual view over the same source audio. With separate angles, check sync and keep the question's original ending under the reaction shot. Review the export against the source around the change.
+
 ## Introduce people on screen
 
 - Add a person's name or portrait lower third only when an explicit direction instruction requests it for that person. Ordinary vlog dialogue, including a spoken introduction or self-introduction, can support identification after that request. It cannot authorize a lower third. A saved style profile determines the look and never authorizes naming a person by itself.
@@ -43,7 +49,7 @@ Copy this small profile into the creator's own project folder or preferred priva
 - Opening, story rhythm and ending:
 - Original sound, music and silence:
 - Transition preferences:
-- Visual framing and subject lock:
+- Visual framing, companion coverage, interview mode and subject lock:
 - Lower thirds, title hierarchy, maps and on-screen names:
 - Reference frames or private asset links:
 - Choices to avoid:

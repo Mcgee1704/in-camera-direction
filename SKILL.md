@@ -45,6 +45,8 @@ python3 scripts/video_script_injection.py prepare \
 
 ## Adjust the framing
 
+Use the [companion and interview framing rules](CREATOR-WORKFLOW.md#frame-companions-and-interviews) when the direction asks for them. A companion vlog alternates between the host alone and a legible shared frame as people enter or leave the usable view. In interview mode, start on the interviewer, then change the picture to the interviewee while the question is still audible. Keep the question intact and hold the interviewee for the reaction and response.
+
 **Flat footage.** For a face-following crop, use detection-skill's documented `faces` → `tracks` → `reframe` workflow. Review the crop path for unwanted jumps and competing subjects. Apply it with ffmpeg-skill's `fit.py --fit crop --crop-path` using version 4.34 or newer. Use the resulting flat clip in the edit plan. Check that the crop retains the intended subject and source timing.
 
 **Stitched 360 footage.** Install `kinocut==2.2.0` in the Python environment used below. Propose a plan, inspect the virtual cameras and storyboard in the returned JSON, and render the selected framing after review. Use the flat export as the edit source. Compare it with the original if switching viewpoints changed the timing or sound. The prototype can render a reviewed virtual-camera plan. Interpreting a gesture or tracking an arbitrary subject on the sphere is an editorial decision for the agent to make with visual evidence.
