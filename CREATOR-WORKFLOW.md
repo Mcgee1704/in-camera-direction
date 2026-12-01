@@ -19,9 +19,16 @@ For a trip led by a returning host, a longer setup or a recurring visual can hel
 
 - Present a short sample on real project footage. Show choices side by side when there is a meaningful difference, such as a simple location caption versus a scenic miniature, or a title with and without a map. Explain in one sentence what the viewer gains in each version.
 - Show a location graphic on the scene that will use it. If the creator chooses the **scenic miniature** treatment, derive the silhouette and colors from the shot, leave the original skyline visible, and blend the miniature softly into the foreground. Remove the bright sky fringe from the cutout. Where necessary, move the mask slightly inside the silhouette and feather its edge. A subtle soft shadow can separate the miniature from the footage. Check the graphic against the actual shot at playback size before approving it. Use a warm main label and an optional smaller factual line. Use a small separate map for a verified location where the frame gives it room.
+- Use a map crop that answers the viewer's question about this shot. Choose the scale around the visible place and mark the verified location. Use a mapped route when the actual route is documented. Choose the edge treatment with the creator. A light OpenStreetMap crop can fade into the scene without a frame, with the point and attribution kept legible. If the design uses a frame, keep its outline clear and blend the map content as appropriate. Confirm any nearby factual note from the footage or a reliable source. [OpenStreetMap attribution](https://www.openstreetmap.org/copyright)
 - When the creator chooses a subject lock, agree on the person or landmark and the target position in the frame. Check that the selected point stays anchored through the hold. Keep the horizon steady when that is part of the look.
 - Keep the artwork, title, optional information line and map independently editable. Show a phone-size preview for a vertical delivery. If the creator prefers a plain label or wants to omit a graphic for a scene, apply that choice to the sample.
 - Let the creator react in their own words. Revise the specific shot, sound, graphic or transition they commented on. Keep the edit plan and label versions so they can compare the change. See [Editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
+
+## Introduce people on screen
+
+- Listen for spoken introductions, names the creator supplies, and self-introductions. Match the reference to the person using the original shot, the speaker's words, visible gestures and neighboring shots. A name given while the person is off screen can be held until their first clearly identifiable appearance. A mention by itself does not establish a visual match.
+- At the first confirmed appearance or introduction, show the supplied name as an editable person lower third. Check the spelling with the creator if the transcript is uncertain. Add a role only if it helps the audience and the source or creator provides it. Hold the label long enough to read and place it clear of faces, captions and the platform interface. Repeat it only if the viewer needs reintroduction.
+- If the link between a name and a person remains ambiguous, mark the candidate in the edit notes and ask for confirmation or omit the label. Use the same evidence to keep the name attached to the right scene in vertical and horizontal versions.
 
 ## Save what should carry forward
 
@@ -36,7 +43,7 @@ Copy this small profile into the creator's own project folder or preferred priva
 - Original sound, music and silence:
 - Transition preferences:
 - Visual framing and subject lock:
-- Lower thirds, title hierarchy and maps:
+- Lower thirds, title hierarchy, maps and on-screen names:
 - Reference frames or private asset links:
 - Choices to avoid:
 - Last confirmed change and date:
