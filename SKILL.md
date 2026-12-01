@@ -1,0 +1,58 @@
+---
+name: video-script-injection
+description: Turn original vlog, phone, or 360 footage with optional spoken direction cues into a local first cut. Use when footage contains spoken editing instructions that must be omitted from the soundtrack while useful pictures remain available.
+---
+
+# Video Script Injection
+
+## Prepare the footage
+
+- Identify the ordered source files and the recording language. The default opening cue is “Direction on” and the closing cue is “Back to filming.” Pass the speaker's actual cue phrases for other languages or custom wording.
+- Use a separate working directory for evidence, plans and exports. Keep every camera original available for comparison. Where possible, sort by capture time. Check ambiguous order against the images and sound.
+- For raw dual-fisheye footage, stitch it with the camera's exporter or an existing stitcher. For a stitched 360 MP4, use the Kinocut workflow below before choosing the final flat clips. Preserve the angle that serves the spoken direction.
+
+## Collect evidence and plan
+
+1. Run `transcribe` for spoken footage. The provider is `skills/video/video-cut/scripts/transcribe_local.py` from the linked [video-cut repository](https://github.com/broomva/skills/tree/main/skills/video/video-cut). Use a Python environment with `faster-whisper==1.2.1` and `av<19`. The wrapper defaults to CPU and honors an explicit CUDA device selection. The first run may download model weights. Existing JSON with a top-level `words` array is also accepted. Each entry supplies `word`, `start` and `end` in source seconds.
+2. Run `frames` with OpenMontage's `.agents/skills/video-understand/scripts/understand_video.py` to see what's visible before and after each note. Use `shots` with the installed detection CLI for measured cut and dissolve boundaries. Install the upstream package with its `shots` extra and make its FFmpeg skill dependency discoverable with `FFMPEG_SKILL_DIR` if needed. A hard cut is evidence of a shot boundary. Determine scene and location continuity from the images and sound. For uncertain speech boundaries, inspect the audio and images in the relevant range, optionally with video-cut's `timeline_view.py`.
+3. Run `prepare` with one `--clip VIDEO TRANSCRIPT` per source in order. Supply `-` as the transcript for a clip without speech. Exact cue pairs are normalized for case and punctuation. They create source-local mute ranges that include both cues. An unmatched opening is recorded with `status: "unclosed"` and remains audible until its end is established. Review suspected truncated cues and ordinary speech that resembles a cue.
+4. Choose shots based on the visible events, original sound and direction. Track each accepted request to the source clip and source time that fulfills it. Use both chronological and visual evidence when assigning a request to an earlier or later moment. Preserve meaningful ambient sound and reactions. Build a coherent sequence even when there are no notes.
+5. Revise the prepared JSON. `segments` defines the ordered pictures using `clip`, `start` and `end`. `clips[clip_id].mute` lists independent `[start, end]` audio intervals in source seconds. Update those intervals only when supported by the recording. `direction_notes` records the detected evidence. Use alternate picture segments from the same clip as needed. For a revision, copy the plan and write a new output file.
+
+```bash
+python3 scripts/video_script_injection.py transcribe walk.mp4 \
+  --provider /path/to/video-cut/scripts/transcribe_local.py \
+  --language en --output work/walk-words.json
+
+python3 scripts/video_script_injection.py frames walk.mp4 \
+  --provider /path/to/OpenMontage/.agents/skills/video-understand/scripts/understand_video.py \
+  --output work/walk-frames.json
+
+python3 scripts/video_script_injection.py shots walk.mp4 --output work/walk-shots.json
+
+python3 scripts/video_script_injection.py prepare \
+  --clip walk.mp4 work/walk-words.json --clip street.mp4 - \
+  --opening "Direction on" --closing "Back to filming" --output work/edit.json
+```
+
+## Adjust the framing
+
+**Flat footage.** For a face-following crop, use detection-skill's documented `faces` → `tracks` → `reframe` workflow. Review the crop path for unwanted jumps and competing subjects. Apply it with ffmpeg-skill's `fit.py --fit crop --crop-path` using version 4.34 or newer. Use the resulting flat clip in the edit plan. Check that the crop retains the intended subject and source timing.
+
+**Stitched 360 footage.** Install `kinocut==2.2.0` in the Python environment used below. Propose a plan, inspect the virtual cameras and storyboard in the returned JSON, and render the selected framing after review. Use the flat export as the edit source. Compare it with the original if switching viewpoints changed the timing or sound. The prototype can render a reviewed virtual-camera plan. Interpreting a gesture or tracking an arbitrary subject on the sphere is an editorial decision for the agent to make with visual evidence.
+
+```bash
+python3 scripts/video_script_injection.py sphere-plan sphere.mp4 \
+  --goal "360 single 16:9" --output work/360-plan.json
+python3 scripts/video_script_injection.py sphere-render work/360-plan.json \
+  --output work/reframed.mp4
+```
+
+## Render and verify
+
+```bash
+python3 scripts/video_script_injection.py render work/edit.json \
+  --size 1920x1080 --fps 30 --output work/first-cut.mp4
+```
+
+Review the finished pictures and listen around every muted range and uncertain join. Look for useful pictures that should remain in the film after direction speech is removed. If a silent moment is awkward, use matching ambience from a clean part of the recording in a separate finishing pass. Report unresolved cues or framing decisions with clip names and source times.

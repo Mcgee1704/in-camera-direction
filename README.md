@@ -1,42 +1,42 @@
 # Video Script Injection
 
-**Du führst beim Filmen Regie. Die KI übernimmt den Schnitt.**
+**You direct while filming. AI edits the footage.**
 
-*KI-Videoschnitt mit Regiehinweisen aus Sprache und Kameraführung*
+*Video editing guided by spoken direction and camera movement*
 
-**Konzept von Randolf ([Mcgee1704](https://github.com/Mcgee1704))**
+Concept by Randolf ([Mcgee1704](https://github.com/Mcgee1704)).
 
-Beim Filmen kannst du spontan sagen, was später zu sehen oder zu hören sein soll und welche Wirkung du dir für den Moment wünschst. Deine Worte und die Kameraführung geben der KI Hinweise für den Schnitt. Mit diesen Hinweisen soll der geplante Skill aus dem Rohmaterial eine vollständige, veröffentlichungsfähige Filmfassung erstellen, ohne dass du ein Schnittprogramm bedienen musst.
+While filming, you can say what you want the audience to see or hear and how a moment should feel. An editing agent uses your words and camera work to make a complete cut from phone or 360° footage. You can describe revisions in everyday language.
 
-Das Konzept richtet sich an YouTuber, angehende YouTuber und alle, die gern mit dem Handy oder einer 360°-Kamera filmen und KI nutzen können.
+## How it works
 
-## So ist der Ablauf gedacht
+1. **Film normally.** Say “Direction on,” speak freely, then say “Back to filming” to return to the vlog or ambient sound. Keep the camera rolling. Choose equivalent phrases when filming in another language.
+2. **Get a first cut.** The agent treats direction as an editing brief. The supplied renderer can mute the direction on the soundtrack and keep the picture from the same interval. Clips without notes still contribute to the story.
+3. **Describe any changes.** Ask for a different shot, a tighter sequence or a quieter moment. The agent updates the edit plan and renders a new version from the source clips.
 
-1. **Normal filmen.** Wenn dir eine Idee für den späteren Film kommt, sag „Regie an“ und beschreibe in Alltagssprache, was du dir wünschst. Mit „Film ab“ kehrst du zum normalen Vlog oder O-Ton zurück. Die Kamera kann dabei durchlaufen.
-2. **Eine vollständige Fassung erhalten.** Die KI nutzt die Regienotizen als Wünsche für den Schnitt. Regieton und Ansagemarker bleiben standardmäßig aus der Filmfassung. Die Bilder aus diesen Momenten können weiterverwendet werden. Auch aus Aufnahmen ohne Regienotizen soll die KI eigenständig einen Film erstellen.
-3. **Änderungen beschreiben.** Wenn du etwas anders haben möchtest, sag in Alltagssprache, was sich ändern soll. Daraus soll eine neue Fassung entstehen.
+Direction can refer to an earlier shot or a moment still to come. A note can carry across clips if the subject or location clearly continues. The field test will check shortened cues, missing end cues, scene changes and how reliably spoken wishes match the intended shots.
 
-Regiewünsche können am Anfang, spontan während der Aufnahme oder am Ende gesprochen werden und sich auf frühere oder kommende Momente beziehen. Ist im nächsten Clip kurz darauf dasselbe Motiv oder derselbe Ort erkennbar, kann der Wunsch dafür weitergelten. Bei einem klaren Orts- oder Szenenwechsel richtet sich die KI nach dem neuen Material oder einer neuen Notiz. Ob sie verkürzte Ansagen wie „Ey, Regie“ und ein vergessenes „Film ab“ aus dem Zusammenhang zuverlässig erkennt, ist noch zu erproben.
+Camera movement can also give the agent a clue. Lifting a 360° camera can suggest a wider view of a beach. Lowering it can draw attention to a cat in its surroundings. The agent considers what the images show before choosing a framing. Optional music, scene-specific lower thirds and reusable style profiles are planned.
 
-360°-Aufnahmen erlauben es, den Blick nachträglich zu führen. Bei Handyaufnahmen kann die KI passende Einstellungen auswählen und den sichtbaren Ausschnitt innerhalb der Aufnahme anpassen. Eine kurze Hilfe zum Filmen und zu den Sprachmarkierungen ist auf Abruf vorgesehen.
+## Use the prototype
 
-Die erste Fassung soll für sich stehen. Musik und szenische Bauchbinden sind als spätere, optionale Module vorgesehen. Wer einen eigenen Stil gefunden hat, kann ihn in einem persönlichen Profil für weitere Filme speichern.
+Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. Python 3.11 or newer, FFmpeg and ffprobe are required for planning and rendering. Choose the optional tools for the footage you have.
 
-## Kameraführung als möglicher Regiehinweis
+| Tool | Role |
+| --- | --- |
+| [video-cut](https://github.com/broomva/skills/tree/main/skills/video/video-cut) | Local speech transcription with word timestamps. Its timeline view helps inspect uncertain boundaries. |
+| [OpenMontage video-understand](https://github.com/OpenMontageInc/OpenMontage/tree/main/.agents/skills/video-understand) | Timestamped frames for checking subjects, locations and visual continuity. |
+| [detection-skill](https://github.com/kajisho5/detection-skill) | Shot-boundary measurements and optional subject-following crops for flat video. |
+| [Kinocut](https://github.com/kyanitelabs/kinocut/blob/master/docs/360_ASSEMBLY.md) | Virtual-camera planning and rendering from a stitched 360° MP4. |
 
-Die KI soll neben gesprochenen Regienotizen auch Kameraführung und Bildinhalt gemeinsam auswerten. Bewegungen können darauf hinweisen, was du im fertigen Film zeigen möchtest. Welche Bedeutung eine Bewegung hat, hängt von der Szene ab. Das soll auch ohne ausdrücklich markierte Regienotiz erprobt werden.
+The prototype detects complete spoken cue pairs and produces a versioned JSON edit plan. An editing agent interprets the notes, chooses and orders shots, and checks the first cut. Ambiguous note boundaries, scene association and camera-gesture interpretation still need validation on real recordings. See the [field test](FIELD-TEST.md).
 
-- Hebst du die 360°-Kamera über den Kopf, kann ein weiterer Ausschnitt einen Überblick geben und zum Beispiel mehr vom Strand und seiner Umgebung zeigen, wenn das zur Szene passt.
-- Senkst du die Kamera oder neigst sie zum Boden, um auf eine Katze aufmerksam zu machen, kann der Ausschnitt den Blick zur Katze führen und sie zunächst in ihrer Umgebung zeigen.
-
-## Entwicklungsstand
-
-Der erste öffentliche Stand dokumentiert das Konzept und die geplante Erprobung bei einem Stadtspaziergang. Die Veröffentlichung des Skills ist für die Zeit nach der Erprobung vorgesehen. [Praxistestplan](PRAXISTEST.md)
+Run the included checks with `python3 -B -m unittest discover -s tests -v`.
 
 ## Inspiration
 
-Randolf entwickelte Video Script Injection als eigenes Konzept, bevor er nach ähnlichen Projekten suchte. Die folgenden Projekte geben Anregungen für die Weiterentwicklung.
+Randolf developed the concept independently before looking for related work.
 
-- Gesprochene Start- und Endmarkierungen im Rohmaterial erkennen, um Regienotizen zeitlich abzugrenzen. [Eddie Smart Video Editor](https://github.com/ZoeDekraker/eddie-smart-video-editor#introduction)
-- Die Arbeit vom Sichten und Ordnen der Szenen bis zum fertigen Film in Module gliedern und wiederverwendbare Stile als Option vorsehen. [FireRed OpenStoryline](https://github.com/FireRedTeam/FireRed-OpenStoryline)
-- Beim Reframing einen passenden Ausschnitt aus dem 360°-Material wählen und Blickwechsel ruhig führen. [Pano2Vid](https://sammy-su.github.io/projects/Pano2Vid/)
+- Spoken markers in footage can identify edit boundaries. [Eddie Smart Video Editor](https://github.com/ZoeDekraker/eddie-smart-video-editor#introduction)
+- Editing can be divided into reusable stages and personalized styles. [FireRed OpenStoryline](https://github.com/FireRedTeam/FireRed-OpenStoryline)
+- 360° footage can be turned into a guided view with smooth camera motion. [Pano2Vid](https://sammy-su.github.io/projects/Pano2Vid/)
