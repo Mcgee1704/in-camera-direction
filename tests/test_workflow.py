@@ -51,6 +51,54 @@ class DirectionTests(unittest.TestCase):
         self.assertEqual(vsi.find_notes(data, "direction on", "back to filming"), [])
 
 
+    def test_missing_end_marker_infers_resumption_after_a_pause(self):
+        data = transcript(
+            "Regie", "an.", "Halte", "den", "Turm", "mittig.",
+            "Und", "hier", "geht", "unser", "Spaziergang", "weiter.",
+        )
+        for word in data["words"][6:]:
+            word["start"] += 0.5
+            word["end"] += 0.5
+        notes = vsi.find_notes(data, "Regie an", "Film ab")
+        self.assertEqual(notes, [{
+            "start": 0.0, "end": 1.5, "text": "Halte den Turm mittig.",
+            "status": "inferred", "resumes_at": 2.0,
+        }])
+
+    def test_resumption_phrase_inside_a_single_instruction_stays_open(self):
+        data = transcript(
+            "Regie", "an.", "Sag", "dann:", "Und", "hier", "geht",
+            "unser", "Spaziergang", "weiter.",
+        )
+        for word in data["words"][4:]:
+            word["start"] += 0.5
+            word["end"] += 0.5
+        self.assertEqual(vsi.find_notes(data, "Regie an", "Film ab")[0]["status"], "unclosed")
+
+    def test_exact_closing_marker_takes_priority_over_a_possible_resumption(self):
+        data = transcript(
+            "Regie", "an.", "Halte", "den", "Turm", "mittig.",
+            "Und", "hier", "geht", "unser", "Spaziergang", "weiter.",
+            "Film", "ab.",
+        )
+        for word in data["words"][6:]:
+            word["start"] += 0.5
+            word["end"] += 0.5
+        self.assertEqual(vsi.find_notes(data, "Regie an", "Film ab")[0]["status"], "closed")
+
+    def test_marker_tail_extends_to_a_nearby_measured_pause(self):
+        self.assertAlmostEqual(vsi.mute_end(7.45, [(7.55, 7.96)], 9.0), 7.63)
+
+    def test_marker_tail_is_not_extended_if_there_is_no_nearby_pause(self):
+        self.assertEqual(vsi.mute_end(7.45, [(8.0, 8.5)], 9.0), 7.45)
+
+    def test_inferred_tail_stops_before_the_resume_word(self):
+        self.assertAlmostEqual(vsi.mute_end(6.51, [(6.56, 6.80)], 9.0, resumes_at=6.60), 6.60)
+
+    def test_marker_tail_never_passes_the_next_sound_in_a_short_pause(self):
+        self.assertAlmostEqual(vsi.mute_end(7.45, [(7.47, 7.55)], 9.0), 7.535)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class RenderTests(unittest.TestCase):
     def test_cli_mutes_direction_audio_and_retains_picture(self):

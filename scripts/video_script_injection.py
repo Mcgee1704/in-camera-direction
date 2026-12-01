@@ -73,6 +73,36 @@ def note_text(words):
     return " ".join(text for _, _, text in original_words)
 
 
+# Viewer-facing phrases in German and English. Require a completed sentence
+# and a pause so an ordinary continuation of the direction stays ambiguous.
+VLOG_RESUMPTION = re.compile(
+    r"(?:(?:und|so|and) )?(?:"
+    r"(?:hier|jetzt) geht (?:es|unser(?:e)? (?:spaziergang|tour|reise)|der vlog) weiter"
+    r"|(?:schaut|seht) mal|wie ihr seht|(?:da vorne|hier) seht ihr|willkommen zurück"
+    r"|(?:wir sind jetzt|jetzt sind wir)"
+    r"|welcome back|as you can see|take a look|(?:now )?we are (?:back|at|here)"
+    r"|(?:here|now) we (?:go|continue)"
+    r")\b"
+)
+
+
+def note_without_closing_marker(words, opened, content, stop):
+    for index in range(content + 1, stop):
+        previous = words[index - 1]
+        current = words[index]
+        if current[1] - previous[2] < 0.35 or not previous[3].endswith((".", "!", "?")):
+            continue
+        if current[3].startswith(('"', "'", "„", "“", "‘", "»", "«")):
+            continue
+        following = " ".join(word[0] for word in words[index:min(index + 12, stop)])
+        if VLOG_RESUMPTION.match(following):
+            return {"start": opened, "end": previous[2],
+                    "text": note_text(words[content:index]), "status": "inferred",
+                    "resumes_at": current[1]}
+    return {"start": opened, "end": None, "text": note_text(words[content:stop]),
+            "status": "unclosed"}
+
+
 def find_notes(document, opening, closing):
     start_marker, end_marker = tokens(opening), tokens(closing)
     if not start_marker or not end_marker or start_marker == end_marker:
@@ -85,8 +115,7 @@ def find_notes(document, opening, closing):
     while index < len(words):
         if marker_at(words, index, start_marker):
             if opened is not None:
-                notes.append({"start": opened, "end": None,
-                              "text": note_text(words[content:index]), "status": "unclosed"})
+                notes.append(note_without_closing_marker(words, opened, content, index))
             opened = words[index][1]
             index += len(start_marker)
             content = index
@@ -99,8 +128,7 @@ def find_notes(document, opening, closing):
         else:
             index += 1
     if opened is not None:
-        notes.append({"start": opened, "end": None,
-                      "text": note_text(words[content:]), "status": "unclosed"})
+        notes.append(note_without_closing_marker(words, opened, content, len(words)))
     return notes
 
 
@@ -111,11 +139,44 @@ def save_new(path, document):
         file.write("\n")
 
 
+def audio_pauses(source, duration):
+    result = subprocess.run([
+        "ffmpeg", "-hide_banner", "-nostdin", "-i", str(source), "-map", "0:a:0",
+        "-af", "silencedetect=noise=-38dB:d=0.07", "-f", "null", "-",
+    ], check=True, capture_output=True, text=True)
+    pauses = []
+    opened = None
+    for kind, value in re.findall(r"silence_(start|end):\s*(-?\d+(?:\.\d+)?)", result.stderr):
+        if kind == "start":
+            opened = float(value)
+        elif opened is not None:
+            pauses.append((opened, float(value)))
+            opened = None
+    if opened is not None:
+        pauses.append((opened, duration))
+    return pauses
+
+
+def mute_end(end, pauses, duration, resumes_at=None):
+    if resumes_at is None:
+        resumes_at = duration
+    limit = min(duration, resumes_at, end + 0.20)
+    for start, stop in pauses:
+        if start > limit:
+            break
+        if stop > end and start < stop:
+            # Give low-energy final consonants room inside the measured pause.
+            point = min(start + 0.08, stop - 0.015, limit)
+            if point > end and point >= start + 0.01:
+                return round(point, 6)
+    return min(end, duration)
+
+
 def prepare(args):
     clips, segments = {}, []
     for index, (source, transcript) in enumerate(args.clip, 1):
         source = Path(source).resolve()
-        duration, _, _ = media_info(source)
+        duration, _, has_audio = media_info(source)
         notes = [] if transcript == "-" else find_notes(
             read_json(Path(transcript)), args.opening, args.closing
         )
@@ -124,11 +185,14 @@ def prepare(args):
             if note["start"] >= duration or (note["end"] is not None
                                              and note["end"] > duration + 0.1):
                 raise ValueError(f"Transcript exceeds the video duration: {source}")
+        resolved = [note for note in notes if note["end"] is not None]
+        pauses = audio_pauses(source, duration) if has_audio and resolved else []
         clips[clip_id] = {
             "file": str(source),
             "direction_notes": notes,
-            "mute": [[note["start"], min(note["end"], duration)]
-                     for note in notes if note["status"] == "closed"],
+            "mute": [[note["start"], mute_end(note["end"], pauses, duration,
+                                              note.get("resumes_at"))]
+                     for note in resolved],
         }
         segments.append({"clip": clip_id, "start": 0.0, "end": duration})
     save_new(args.output, {"version": 1, "clips": clips, "segments": segments})

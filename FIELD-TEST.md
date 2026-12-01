@@ -15,7 +15,7 @@ Take an informal walk through town and let the subjects come naturally. The real
 - Does the first cut tell a coherent story, including sections recorded without direction?
 - Are both spoken cues and the direction speech absent from the final soundtrack? Is the vlog speech next to the muted range clear and intact? Does the picture taken during the note remain available?
 - Did each note affect the intended shot? Check continuity across a clip boundary and whether a clear subject or location change ends the note's scope.
-- For a shortened or incomplete cue, compare the proposed time range with the recording. Note any speech that would be incorrectly muted.
+- For an omitted closing cue, try an explicit return to the audience after a pause and an ambiguous continuation. Confirm the inferred range by listening to the original and the export. Check that the normal vlog resumes intact. With a complete pair, listen for a clipped consonant from the closing cue and check whether background noise affects the measured pause.
 - Where applicable, check whether a camera gesture leads to an appropriate framing and whether the viewer's attention stays on the intended subject.
 
 If the test includes music, a map or captions, check speech and ambience against the unmixed source, confirm the location on screen and review graphics at phone size. Follow the [editorial workflow](EDITORIAL-WORKFLOW.md) for the applicable finishing checks.
