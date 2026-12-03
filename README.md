@@ -1,8 +1,8 @@
-# Video Script Injection
+# In-Camera Direction
 
 **You direct while filming. AI edits the footage.**
 
-*Video editing guided by spoken direction and camera movement*
+*AI-assisted video editing guided by spoken direction and camera movement during filming.*
 
 Concept by Randolf ([Mcgee1704](https://github.com/Mcgee1704)).
 
