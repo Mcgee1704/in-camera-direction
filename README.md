@@ -1,3 +1,5 @@
+<img src="assets/in-camera-direction-logo.png" alt="In-Camera Direction logo" width="640">
+
 # In-Camera Direction
 
 **You direct while filming. AI edits the footage.**
