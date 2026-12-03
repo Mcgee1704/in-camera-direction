@@ -1,4 +1,7 @@
-<img src="assets/in-camera-direction-logo.png" alt="In-Camera Direction logo" width="640">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/in-camera-direction-logo-dark.png">
+  <img src="assets/in-camera-direction-logo.png" alt="In-Camera Direction logo" width="640">
+</picture>
 
 # In-Camera Direction
 
