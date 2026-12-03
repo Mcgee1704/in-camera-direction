@@ -30,10 +30,10 @@ EVENT_CODES = {
     "silence_start": "audio_silence",
 }
 EVENT = re.compile(
-    r"\[(?:blackdetect|freezedetect|silencedetect)@vsi_\w+ @ [^\]]+\]"
+    r"\[(?:blackdetect|freezedetect|silencedetect)(?:@vsi_\w+)? @ [^\]]+\]"
     r"[^\r\n]*?\b(black_start|freeze_start|silence_start):\s*([-+\d.eE]+)"
 )
-LEVEL = re.compile(r"\[astats@vsi_audio_levels @ [^\]]+\] (Peak|RMS) level dB:\s*(\S+)")
+LEVEL = re.compile(r"\[astats(?:@vsi_audio_levels)? @ [^\]]+\] (Peak|RMS) level dB:\s*(\S+)")
 ERROR_LINE = re.compile(r"error|invalid|fail|corrupt|partial|not permitted|empty|missing", re.I)
 
 
