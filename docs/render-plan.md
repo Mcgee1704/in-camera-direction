@@ -1,0 +1,86 @@
+# Render plan fields
+
+This describes the version 1 local render plan fields currently consumed by `scripts/video_script_injection.py` and its audio and picture helpers. The renderer reads a JSON object with `version`, `clips`, and `segments`. `version` must be `1`; `segments` must be nonempty. Each segment names a clip in `clips`, and clip `file` paths are resolved relative to the plan file. Segment `start` and `end` are finite source seconds satisfying `0 <= start < end <= clip duration`; the rendered span must be at least one output frame. The output is a new MP4, with even dimensions and positive frame rate.
+
+## Shipped optional fields
+
+```json
+{
+  "version": 1,
+  "clips": {
+    "A": {
+      "file": "media/interview-a.mp4",
+      "mute": [[12.4, 14.1]],
+      "ambience": [
+        {"start": 12.4, "end": 14.1, "donor_start": 8.0, "fade": 0.2}
+      ]
+    }
+  },
+  "segments": [
+    {
+      "clip": "A",
+      "start": 10.0,
+      "end": 18.0,
+      "effects": [
+        {"type": "look", "preset": "warm"},
+        {"type": "push_in", "zoom": 1.12, "x": 0.5, "y": 0.45}
+      ],
+      "audio": {"highpass_hz": 80, "lowpass_hz": 12000, "gain_db": 1.5}
+    }
+  ]
+}
+```
+
+`mute` is a list of `[start, end]` source-time ranges on the clip. Those ranges are muted on each rendered use of that clip. An `ambience` replacement is also clip-level, and takes `start`, `end`, `donor_start`, plus optional `fade`, all in seconds. The donor range is taken from the **same clip's first audio stream**, has the same duration as the removed interval, and is aligned by sample frames at 48 kHz. A fade is applied around the replacement and consumes source and donor audio on each side; those ranges must fit in the clip and must not overlap any other destination or donor/fade range. Replacements cannot overlap each other. A replacement needs source audio. If it fully covers a mute range, that mute is omitted for that interval; a partial overlap is rejected. This is audio repair in the source timeline, not a second clip or external donor source.
+
+Segment `audio` is optional and accepts only `highpass_hz` (20–20,000), `lowpass_hz` (20–20,000), and `gain_db` (-30–12). If both cutoffs are set, high pass must be below low pass; also, high pass must remain below the default low-pass Nyquist cutoff when the low pass is omitted. Each rendered segment gets its own tone filters.
+
+Segment `effects` is an optional ordered list of at most eight operations. Each operation has a `type` and only the fields listed here:
+
+| Type | Fields and limits |
+| --- | --- |
+| `grade` | Any subset of `brightness` (-0.15–0.15), `contrast` (0.7–1.3), `saturation` (0–1.5), `lift` (-0.10–0.10) |
+| `look` | `preset`: `warm` or `mono` |
+| `push_in` | `zoom` (1.02–1.25, required), `x` and `y` (each 0–1, default 0.5); at most one per segment |
+| `blur` | `radius`: integer 1–8 |
+| `directional_blur` | `radius`: integer 1–8; `direction`: `horizontal` or `vertical` |
+| `flip` | `axis`: `horizontal` or `vertical` |
+
+Unknown operation types, extra fields, and out-of-range values are rejected. Operations are applied in listed order. Effects operate on normalized square-pixel SDR video at the requested even output dimensions and constant frame rate; they do not declare or convert spherical projection.
+
+## Spherical shots and transitions
+
+A segment can set `reframe` to an object with `projection: "equirectangular"` for a stitched mono panorama. It accepts `yaw` and `roll` from −180° to 180°, `pitch` from −85° to 85°, and horizontal `hfov` from 25° to 120°. The initial view defaults to yaw, pitch and roll of 0° and a horizontal field of view of 90°. Up to 16 `keyframes` can set those same angle fields at increasing segment-local `time` values on distinct output frames. Omitted values carry forward. The view eases into and out of each keyframe, traverses the shorter yaw arc and holds the last view. Motion is bounded to 240 output frames per segment. The rendered rectilinear view feeds the optional segment effects.
+
+Set top-level `audio_joins` to entries such as `{"after_segment": 0, "fade": 0.02}` for short linear fades on both sides of hard picture cuts. Indexes are zero-based, and fade lengths are source-independent seconds per side up to 0.5. The fades dip to silence around that boundary and keep the output duration.
+
+Alternatively, set top-level `picture_joins` to entries such as `{"after_segment": 0, "type": "dissolve", "duration": 0.3}`. Supported types are `dissolve`, `wipe_left`, `wipe_right`, `wipe_up` and `wipe_down`. Adjacent segments overlap in whole output frames with a synchronized audio crossfade. Each overlap shortens the output. Unlisted joins are cuts. Each plan uses at most one join type of configuration.
+
+## Inspection and review packet
+
+`inspect` creates a local version 1 inventory for supported video extensions. It samples 3 frames per clip by default; `--frames-per-clip` accepts 0–12 (zero means metadata only), and `--hash` adds a full source SHA-256. Inventory rows include relative file name, size and modification time, stable clip ID, technical video/audio metadata, and frame evidence references. Native `.insv` and `.360` files are cataloged as `needs_stitching` with no frames; they are not ready render inputs. A wide aspect ratio is only a review clue, not a projection declaration.
+
+`review-packet` accepts a ready inventory clip, a finite nonempty source range within that clip, and a task. It selects only frames whose seek times fall inside that range, caps frames by task, validates that evidence files stay inside the evidence directory, and includes their hashes. If a transcript is supplied for a task with a character budget, only overlapping word entries within the selected range are included, up to that character limit; excess text is marked with `candidate_transcript_truncated`. The packet carries source identity (size/mtime and optional hash), selected technical facts, budget, and a digest over its contents. It does not carry the local file name or unrelated speech.
+
+| Task | Recommended tier | Max frames | Max transcript characters |
+| --- | --- | ---: | ---: |
+| `media-check` | deterministic | 0 | 0 |
+| `describe-shot` | small-local | 3 | 1200 |
+| `speech-boundary` | focused | 2 | 2400 |
+| `ambiguous-direction` | focused | 5 | 2800 |
+| `subject-choice` | focused | 5 | 1600 |
+| `story-decision` | focused | 5 | 3600 |
+
+These are recommendations and packet limits, not automatic model calls or proof that a tier is available. Packet boundaries constrain supplied evidence; they do not make editorial judgments or prove what a shot depicts.
+
+## Folder drafts and export checks
+
+Use `draft INVENTORY --source FOOTAGE --output PLAN` to put ready full clips into a version 1 technical draft. Repeat `--clip ID` to choose their order and add `--transcripts DIR` to read word-timed files named by clip ID. Unsupported clips and incomplete direction cues are flagged for review. Review the story, cues and spherical settings before treating the plan as a finished edit.
+
+Use `verify-export OUTPUT --size 480x270 --fps 24 --duration 5.5` after rendering. The check fully decodes the video and audio, reports technical mismatches and records observations such as very dark frames, a sustained still image, digital silence and sample levels. Intentional stillness and quiet can produce observations. Review creative framing, intelligibility and ambience by watching the result.
+
+## Privacy and limits
+
+Inspection, evidence extraction, review packet creation, and rendering are local file workflows. Inventory JSON may contain relative file names and private creation metadata (size and modification time); keep the inventory local. `--hash` reads the whole source and adds its fingerprint. Review packets intentionally omit the source path/name and unrelated transcript words, but selected frame images and selected transcript words may still be sensitive. Store and share them accordingly. Rendering writes a new output and does not overwrite an existing destination.
+
+Native 360° source files need stitching before local reframing. A technical export check cannot classify speech as viewer-facing or establish that a room or street sounds natural. Review the final picture and sound together.

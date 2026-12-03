@@ -11,6 +11,28 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from decimal import Decimal
+
+if __package__:
+    from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
+    from .audio_transitions import join_audio, validate_audio_joins
+    from .export_quality import add_verify_command
+    from .folder_draft import add_draft_command
+    from .picture_transitions import render_picture_joins, validate_picture_joins
+    from .review_context import add_review_command
+    from .source_evidence import add_inspect_command, probe_media
+    from .sphere_reframe import compile_reframe
+    from .visual_effects import compile_effects
+else:
+    from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
+    from audio_transitions import join_audio, validate_audio_joins
+    from export_quality import add_verify_command
+    from folder_draft import add_draft_command
+    from picture_transitions import render_picture_joins, validate_picture_joins
+    from review_context import add_review_command
+    from source_evidence import add_inspect_command, probe_media
+    from sphere_reframe import compile_reframe
+    from visual_effects import compile_effects
 
 
 def read_json(path):
@@ -22,25 +44,8 @@ def run(*arguments):
 
 
 def media_info(path):
-    if not path.is_file():
-        raise ValueError(f"Media file does not exist: {path}")
-    metadata = json.loads(run(
-        "ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", path
-    ))
-    streams = metadata["streams"]
-    video = next((stream for stream in streams
-                  if stream["codec_type"] == "video"
-                  and not stream.get("disposition", {}).get("attached_pic")), None)
-    if video is None:
-        raise ValueError(f"No video stream: {path}")
-    duration = video.get("duration", metadata["format"].get("duration"))
-    if duration in (None, "N/A"):
-        duration = metadata["format"].get("duration", 0)
-    duration = float(duration)
-    if not math.isfinite(duration) or duration <= 0:
-        raise ValueError(f"Invalid video duration: {path}")
-    has_audio = any(stream["codec_type"] == "audio" for stream in streams)
-    return duration, video["index"], has_audio
+    duration, video, audio = probe_media(path)
+    return duration, video["index"], bool(audio)
 
 
 def tokens(text):
@@ -141,7 +146,7 @@ def save_new(path, document):
 
 def audio_pauses(source, duration):
     result = subprocess.run([
-        "ffmpeg", "-hide_banner", "-nostdin", "-i", str(source), "-map", "0:a:0",
+        "ffmpeg", "-hide_banner", "-nostdin", "-protocol_whitelist", "file", "-i", str(source), "-map", "0:a:0",
         "-af", "silencedetect=noise=-38dB:d=0.07", "-f", "null", "-",
     ], check=True, capture_output=True, text=True)
     pauses = []
@@ -311,15 +316,18 @@ def interval(bounds, duration):
     return start, min(end, duration)
 
 
-def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps):
+def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
+                   video_effects, audio_effects, repaired, projection):
     width, height = size
     length = end - start
-    video = (
-        f"fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease:"
-        f"force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
-    )
-    command = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-i", str(source)]
-    if not has_audio:
+    fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+           f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
+    video = [f"fps={fps}", *(projection or fit), *video_effects]
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
+               "-protocol_whitelist", "file", "-i", str(source)]
+    if repaired is not None:
+        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired)]
+    elif not has_audio:
         command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
     audio = ["aresample=48000", "aformat=channel_layouts=stereo", "apad"]
     overlaps = [
@@ -329,14 +337,34 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
     if overlaps:
         muted = "+".join(overlaps)
         channels = "|".join(f"if({muted},0,val({index}))" for index in range(2))
-        audio.append(f"aeval=exprs='{channels}':c=same,aformat=channel_layouts=stereo")
+        mute_filter = f"aeval=exprs='{channels}':c=same,aformat=channel_layouts=stereo"
+        audio.append(mute_filter)
+    audio.extend(audio_effects)
+    if overlaps and audio_effects:
+        audio.append(mute_filter)
     command += [
-        "-map", f"0:{stream}", "-map", "0:a:0" if has_audio else "1:a:0",
-        "-vf", video, "-af", ",".join(audio), "-t", f"{length:.6f}",
+        "-map", f"0:{stream}", "-map", "0:a:0" if has_audio and repaired is None else "1:a:0",
+        "-vf", ",".join(video), "-af", ",".join(audio), "-t", f"{length:.6f}",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
         "-c:a", "pcm_s16le", str(output),
     ]
     subprocess.run(command, check=True)
+
+
+def remaining_mutes(mutes, repairs):
+    remaining = []
+    for start, end in mutes:
+        first = math.floor(Decimal(str(start)) * SAMPLE_RATE)
+        last = math.ceil(Decimal(str(end)) * SAMPLE_RATE)
+        if any(first < repair.donor_end + repair.fade and repair.donor_start - repair.fade < last
+               for repair in repairs):
+            raise ValueError("An ambience donor and its fades must stay outside every mute range.")
+        if any(repair.start <= first and last <= repair.end for repair in repairs):
+            continue
+        if any(first < repair.end and repair.start < last for repair in repairs):
+            raise ValueError("An ambience repair must cover a whole mute range or stay outside it.")
+        remaining.append((start, end))
+    return remaining
 
 
 def render(args):
@@ -352,6 +380,10 @@ def render(args):
         raise ValueError("Expected a version 1 plan with at least one segment")
     clips = {}
     jobs = []
+    joins = plan.get("audio_joins", [])
+    picture_joins = plan.get("picture_joins", [])
+    if joins and picture_joins:
+        raise ValueError("Choose audio_joins for hard cuts or picture_joins for overlapping transitions.")
     for segment in plan["segments"]:
         clip_id = segment["clip"]
         if clip_id not in clips:
@@ -359,25 +391,62 @@ def render(args):
             source = (args.plan.resolve().parent / clip["file"]).resolve()
             duration, stream, audio = media_info(source)
             mutes = [interval(bounds, duration) for bounds in clip["mute"]]
-            clips[clip_id] = source, duration, stream, audio, mutes
-        source, duration, stream, audio, mutes = clips[clip_id]
+            ambience = clip.get("ambience", [])
+            repairs = validate_replacements(duration, ambience) if ambience != [] else ()
+            if repairs and not audio:
+                raise ValueError("An ambience repair needs a source audio track.")
+            if repairs:
+                mutes = remaining_mutes(mutes, repairs)
+            clips[clip_id] = source, duration, stream, audio, mutes, ambience
+        source, duration, stream, audio, mutes, _ = clips[clip_id]
         start, end = interval((segment["start"], segment["end"]), duration)
         if end - start < 1 / args.fps:
             raise ValueError("An output segment must span at least one frame")
-        jobs.append((source, start, end, stream, audio, mutes))
+        picture = compile_effects(segment.get("effects", []), width=size[0],
+                                  height=size[1], fps=args.fps, duration=end - start)
+        sound = tone_filters(segment.get("audio", {}))
+        projection = compile_reframe(segment["reframe"], width=size[0], height=size[1],
+                                     fps=args.fps, duration=end - start) if "reframe" in segment else []
+        jobs.append((clip_id, source, start, end, stream, audio, mutes, picture, sound, projection))
+    planned_lengths = [job[3] - job[2] for job in jobs]
+    if joins != []:
+        validate_audio_joins(planned_lengths, joins)
+    if picture_joins != []:
+        validate_picture_joins(planned_lengths, args.fps, picture_joins)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="vsi-", dir=args.output.parent) as temp:
         folder = Path(temp)
-        for index, (source, start, end, stream, audio, mutes) in enumerate(jobs):
-            render_segment(source, folder / f"{index}.mkv", start, end, stream, audio,
-                           mutes, size, args.fps)
+        repaired = {}
+        for index, (clip_id, clip) in enumerate(clips.items()):
+            source, duration, _, _, _, ambience = clip
+            if ambience:
+                target = folder / f"ambience-{index}.wav"
+                repair_track(source, duration, ambience, target)
+                repaired[clip_id] = target
+        pieces = []
+        for index, (clip_id, source, start, end, stream, audio, mutes, picture, sound, projection) in enumerate(jobs):
+            target = folder / f"{index}.mkv"
+            render_segment(source, target, start, end, stream, audio,
+                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection)
+            pieces.append(target)
         manifest = folder / "concat.txt"
-        manifest.write_text("".join(f"file '{index}.mkv'\n" for index in range(len(jobs))),
-                            encoding="utf-8")
+        entries = [f"file '{piece.name}'" for piece in pieces]
         final = folder / "final.mp4"
-        run("ffmpeg", "-v", "error", "-nostdin", "-f", "concat", "-safe", "1",
-            "-i", manifest, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", final)
+        if joins or picture_joins:
+            durations = [int(run("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+                                 "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", piece))
+                         / args.fps for piece in pieces]
+        if picture_joins:
+            render_picture_joins(pieces, durations, args.fps, picture_joins, final)
+        else:
+            mux = ["ffmpeg", "-v", "error", "-nostdin", "-f", "concat", "-safe", "1", "-i", manifest]
+            if joins:
+                joined = folder / "joined.wav"
+                join_audio(pieces, durations, joins, joined)
+                entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
+                mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
+            manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
+            run(*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final)
         media_info(final)
         os.link(final, args.output)
     print(args.output)
@@ -386,6 +455,10 @@ def render(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    add_inspect_command(commands)
+    add_review_command(commands)
+    add_draft_command(commands, find_notes, probe_media, audio_pauses, mute_end)
+    add_verify_command(commands)
 
     draft = commands.add_parser("prepare", help="Build an edit plan from word-timed transcripts")
     draft.add_argument("--clip", nargs=2, action="append", required=True,
@@ -444,7 +517,7 @@ def main():
     except subprocess.CalledProcessError as error:
         parser.exit(1, f"Media command failed: {error.cmd[0]} (exit {error.returncode})\n"
                        + (error.stderr or ""))
-    except (OSError, ValueError, KeyError, TypeError, ImportError, RuntimeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, ImportError, RuntimeError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
 
 

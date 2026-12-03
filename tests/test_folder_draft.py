@@ -1,0 +1,107 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from scripts.folder_draft import check_source
+
+
+CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.py"
+
+
+def run_cli(*arguments, **kwargs):
+    return subprocess.run([sys.executable, "-B", CLI, *arguments], capture_output=True, text=True, **kwargs)
+
+
+class SourceIntegrityTests(unittest.TestCase):
+    def test_refuses_paths_outside_root_and_same_size_hash_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            footage = base / "footage"
+            footage.mkdir()
+            outside = base / "outside.mp4"
+            outside.write_bytes(b"outside")
+            (footage / "different.mp4").symlink_to(outside)
+            for name in (str(outside), "../outside.mp4", "different.mp4"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    check_source({"file": name}, footage)
+
+            source = footage / "source.mp4"
+            source.write_bytes(b"foo")
+            before = source.stat()
+            row = {"file": source.name, "size_bytes": before.st_size, "modified_ns": before.st_mtime_ns,
+                   "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"}
+            self.assertEqual(check_source(row, footage)[0], source)
+            source.write_bytes(b"bar")
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+            with self.assertRaisesRegex(ValueError, "hash changed"):
+                check_source(row, footage)
+            source.write_bytes(b"longer")
+            with self.assertRaisesRegex(ValueError, "source changed"):
+                check_source(row, footage)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
+class FolderDraftCommandTests(unittest.TestCase):
+    def test_draft_renders_ordinary_media_and_reports_direction_and_staging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            footage = root / "footage"
+            footage.mkdir()
+            source = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x72:r=24:d=2"]
+            subprocess.run([*source, "-c:v", "mpeg4", footage / "a.avi"], check=True)
+            subprocess.run([*source, "-f", "lavfi", "-i", "sine=frequency=340:duration=2",
+                            "-c:v", "mpeg4", "-c:a", "pcm_s16le", footage / "b.mov"], check=True)
+            (footage / "broken.mp4").write_bytes(b"broken")
+            (footage / "native.insv").write_bytes(b"native 360 footage")
+            evidence = root / "evidence"
+            run_cli("inspect", footage, "--output", evidence, "--frames-per-clip", "0", "--hash", check=True)
+            inventory = evidence / "inventory.json"
+            first, second, *_ = json.loads(inventory.read_text())["sources"]
+            transcripts = root / "transcripts"
+            transcripts.mkdir()
+            words = ["direction", "on", "push", "in", "back", "to", "filming", "direction", "on", "cut"]
+            (transcripts / f"{second['clip']}.json").write_text(json.dumps({"words": [
+                {"word": word, "start": index / 6, "end": (index + 0.6) / 6}
+                for index, word in enumerate(words)
+            ]}))
+            (transcripts / "a.json").write_text("This filename is unrelated to the stable clip ID.")
+
+            output = root / "plans" / "draft.json"
+            command = ["draft", inventory, "--source", footage, "--transcripts", transcripts]
+            result = run_cli(*command, "--output", output, check=True)
+            plan = json.loads(output.read_text())
+            self.assertEqual(plan["version"], 1)
+            self.assertEqual([item["clip"] for item in plan["segments"]], [first["clip"], second["clip"]])
+            self.assertEqual([item["end"] for item in plan["segments"]], [2, 2])
+            first_plan, second_plan = [plan["clips"][row["clip"]] for row in (first, second)]
+            self.assertEqual((output.parent / first_plan["file"]).resolve(), footage / "a.avi")
+            self.assertEqual(first_plan["direction_notes"], [])
+            self.assertEqual(len(second_plan["mute"]), 1)
+            self.assertEqual(second_plan["mute"][0][0], 0)
+            self.assertAlmostEqual(second_plan["mute"][0][1], 1.1)
+            self.assertEqual([note["status"] for note in second_plan["direction_notes"]], ["closed", "unclosed"])
+            self.assertEqual(plan["draft_review"]["warnings"], [
+                {"clip": second["clip"], "code": "direction_unclosed", "start": 7 / 6}
+            ])
+            self.assertIn("unresolved direction note remains audible", result.stderr)
+            self.assertEqual([item["status"] for item in plan["draft_review"]["excluded_sources"]],
+                             ["unreadable", "needs_stitching"])
+
+            reordered = output.with_name("reordered.json")
+            run_cli(*command, "--output", reordered, "--clip", second["clip"], "--clip", first["clip"], check=True)
+            self.assertEqual([item["clip"] for item in json.loads(reordered.read_text())["segments"]],
+                             [second["clip"], first["clip"]])
+            self.assertNotEqual(run_cli(*command, "--output", output).returncode, 0)
+
+            render = root / "draft.mp4"
+            run_cli("render", output, "--size", "128x72", "--fps", "24", "--output", render, check=True)
+            self.assertGreater(render.stat().st_size, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

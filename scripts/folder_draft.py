@@ -1,0 +1,174 @@
+"""Build a local first edit in inventory order or an explicitly supplied order."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+if __package__:
+    from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
+else:
+    from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
+
+
+CLIP_ID = re.compile(r"clip-[0-9a-f]{16}\Z")
+
+
+def load_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_source(row, root):
+    relative = Path(row["file"])
+    if relative.is_absolute() or ".." in relative.parts or relative.suffix.lower() not in VIDEO_EXTENSIONS:
+        raise ValueError(f"Invalid footage path in the inventory: {row['file']}")
+    candidate = root / relative
+    try:
+        source = candidate.resolve(strict=True)
+        current = source.stat()
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f"Inventory source is unavailable: {relative}. Run inspect again.") from error
+    if not source.is_relative_to(root) or source != candidate or not stat.S_ISREG(current.st_mode):
+        raise ValueError(f"Expected a regular footage file inside the source folder: {relative}")
+    if (row.get("size_bytes"), row.get("modified_ns")) != (current.st_size, current.st_mtime_ns):
+        raise ValueError(f"Inventory source changed: {relative}. Run inspect again.")
+    if "sha256" in row:
+        with source.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != row["sha256"]:
+            raise ValueError(f"Inventory source hash changed: {relative}. Run inspect again.")
+    return source, current
+
+
+def ready_rows(inventory):
+    if (not isinstance(inventory, dict) or type(inventory.get("version")) is not int
+            or inventory["version"] != 1 or not isinstance(inventory.get("sources"), list)):
+        raise ValueError("Expected a version 1 source inventory from inspect.")
+    ready, excluded = {}, []
+    for row in inventory["sources"]:
+        if not isinstance(row, dict) or not isinstance(row.get("file"), str):
+            raise ValueError("Each inventory source needs a file name.")
+        status = row.get("status")
+        if status not in ("ready", "unreadable", "needs_stitching"):
+            raise ValueError(f"Unknown inventory status for {row['file']}: {status}")
+        if status == "ready" and Path(row["file"]).suffix.lower() in NATIVE_360_EXTENSIONS:
+            status = "needs_stitching"
+        if status == "ready" and row.get("projection_metadata"):
+            status = "needs_reframing"
+        clip_id = row.get("clip")
+        if status == "ready":
+            if not isinstance(clip_id, str) or not CLIP_ID.fullmatch(clip_id) or clip_id in ready:
+                raise ValueError(f"Invalid or duplicate inventory clip ID: {clip_id}")
+            ready[clip_id] = row
+        else:
+            item = {key: row[key] for key in ("clip", "file", "error") if key in row}
+            excluded.append({**item, "status": status})
+    return ready, excluded
+
+
+def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pauses, mute_end):
+    transcript = args.transcripts / f"{clip_id}.json" if args.transcripts is not None else None
+    if transcript is None or not (transcript.exists() or transcript.is_symlink()):
+        warnings = [{"clip": clip_id, "code": "transcript_missing"}] if has_audio else []
+        return [], [], warnings
+    if transcript.is_symlink() or not transcript.is_file():
+        raise ValueError(f"Expected a regular transcript file: {transcript}")
+    try:
+        notes = find_notes(load_json(transcript), args.opening, args.closing)
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"Invalid transcript {transcript}: {error}") from error
+    for note in notes:
+        if note["start"] >= duration or (note["end"] is not None and note["end"] > duration + 0.1):
+            raise ValueError(f"Transcript exceeds the video duration: {transcript}")
+    resolved = [note for note in notes if note["end"] is not None]
+    pauses = audio_pauses(source, duration) if has_audio and resolved else []
+    mutes, warnings = [], []
+    for note in notes:
+        if note["end"] is None:
+            warnings.append({"clip": clip_id, "code": "direction_unclosed", "start": note["start"]})
+            continue
+        end = mute_end(note["end"], pauses, duration, note.get("resumes_at"))
+        if end <= note["start"]:
+            raise ValueError(f"Direction note has no duration: {transcript}")
+        mutes.append([note["start"], end])
+    return notes, mutes, warnings
+
+
+def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
+    root = args.source.resolve()
+    if not root.is_dir():
+        raise ValueError("Choose a directory of original footage.")
+    if args.transcripts is not None and not args.transcripts.is_dir():
+        raise ValueError("Choose a directory of word-timed transcripts.")
+    # Validate the markers even when none of the selected clips has a transcript.
+    find_notes({"words": []}, args.opening, args.closing)
+    inventory = load_json(args.inventory)
+    ready, excluded = ready_rows(inventory)
+    selected = args.clip if args.clip is not None else list(ready)
+    if len(set(selected)) != len(selected):
+        raise ValueError("Choose each clip ID at most once in the draft order.")
+    for clip_id in selected:
+        if clip_id not in ready:
+            raise ValueError(f"Clip ID is absent or unavailable for drafting: {clip_id}")
+
+    clips, segments, warnings = {}, [], []
+    plan_directory = args.output.resolve().parent
+    for clip_id in selected:
+        row = ready[clip_id]
+        source, before = check_source(row, root)
+        try:
+            duration, video, audio = probe_media(source)
+        except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+            raise ValueError(f"Cannot probe {row['file']}. Run inspect again.") from error
+        if (abs(duration - row["duration_seconds"]) > 0.000001
+                or video["index"] != row["video_stream"]):
+            raise ValueError(f"Inventory video metadata changed: {row['file']}. Run inspect again.")
+        if any(item.get("side_data_type") == "Spherical Mapping" for item in video.get("side_data_list", [])):
+            excluded.append({"clip": clip_id, "file": row["file"], "status": "needs_reframing"})
+            continue
+        notes, mutes, review = clip_notes(
+            source, clip_id, args, duration, bool(audio), find_notes, audio_pauses, mute_end,
+        )
+        after = source.stat()
+        if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
+            raise ValueError(f"Inventory source changed while drafting: {row['file']}. Run inspect again.")
+        clips[clip_id] = {"file": os.path.relpath(source, plan_directory), "direction_notes": notes, "mute": mutes}
+        segments.append({"clip": clip_id, "start": 0.0, "end": duration})
+        warnings.extend(review)
+        if row.get("wide_frame_review"):
+            warnings.append({"clip": clip_id, "code": "wide_frame_review"})
+
+    for item in excluded:
+        print(f"Excluded {item['file']} ({item['status']}).", file=sys.stderr)
+    if not segments:
+        raise ValueError("The inventory has no selected sources available for drafting.")
+    warning_text = {
+        "transcript_missing": "no transcript supplied. Recorded direction may still be audible.",
+        "direction_unclosed": "an unresolved direction note remains audible",
+        "wide_frame_review": "check framing before export",
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("x", encoding="utf-8") as file:
+        json.dump({"version": 1, "clips": clips, "segments": segments,
+                   "draft_review": {"excluded_sources": excluded, "warnings": warnings}}, file, indent=2)
+        file.write("\n")
+    for item in warnings:
+        spot = f" at {item['start']:.3f}s" if "start" in item else ""
+        print(f"Review {item['clip']}{spot}: {warning_text[item['code']]}", file=sys.stderr)
+    print(args.output)
+
+
+def add_draft_command(commands, find_notes, probe_media, audio_pauses, mute_end):
+    draft = commands.add_parser("draft", help="Lay out full clips in a first edit from an inspect inventory")
+    draft.add_argument("inventory", type=Path, help="Version 1 inventory generated by inspect")
+    draft.add_argument("--source", type=Path, required=True, help="Original footage root used by inspect")
+    draft.add_argument("--output", type=Path, required=True, help="New version 1 plan JSON")
+    draft.add_argument("--transcripts", type=Path, help="Directory with word-timed <clip-id>.json files")
+    draft.add_argument("--clip", action="append", metavar="CLIP_ID", help="Repeat in the desired clip order")
+    draft.add_argument("--opening", default="direction on")
+    draft.add_argument("--closing", default="back to filming")
+    draft.set_defaults(handler=lambda args: draft_folder(args, find_notes, probe_media, audio_pauses, mute_end))

@@ -1,0 +1,158 @@
+"""Collect local, timecoded evidence from a folder of media."""
+from fractions import Fraction
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+
+
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".mts", ".m2ts", ".mpg", ".mpeg"}
+NATIVE_360_EXTENSIONS = {".insv", ".360"}
+COLOR_FIELDS = ("color_range", "color_space", "color_transfer", "color_primaries")
+
+
+def probe_media(source):
+    if not source.is_file():
+        raise ValueError(f"Media file does not exist: {source}")
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file",
+         "-show_format", "-show_streams", "-of", "json", str(source)],
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+    document = json.loads(result.stdout)
+    video = next((stream for stream in document["streams"]
+                  if stream["codec_type"] == "video"
+                  and not stream.get("disposition", {}).get("attached_pic")), None)
+    if video is None:
+        raise ValueError("The file contains no usable video stream.")
+    duration = video.get("duration")
+    if duration in (None, "N/A"):
+        duration = document["format"].get("duration", 0)
+    duration = float(duration)
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("The video duration is missing or invalid.")
+    audio = [stream for stream in document["streams"] if stream["codec_type"] == "audio"]
+    return duration, video, audio
+
+
+def scan_sources(root, output):
+    for directory, folders, files in os.walk(root, followlinks=False):
+        location = Path(directory)
+        folders[:] = sorted(folder for folder in folders
+                            if not folder.startswith(".") and location / folder != output)
+        for name in sorted(files):
+            source = location / name
+            if (not name.startswith(".") and not source.is_symlink() and source.is_file()
+                    and source.suffix.lower() in VIDEO_EXTENSIONS | NATIVE_360_EXTENSIONS):
+                yield source
+
+
+def inventory_row(source, root, include_hash):
+    relative = source.relative_to(root).as_posix()
+    identity = hashlib.sha256(relative.encode("utf-8", errors="surrogateescape")).hexdigest()[:16]
+    stat = source.stat()
+    row = {
+        "clip": f"clip-{identity}", "file": relative,
+        "size_bytes": stat.st_size, "modified_ns": stat.st_mtime_ns,
+    }
+    if include_hash:
+        with source.open("rb") as stream:
+            row["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+    if source.suffix.lower() in NATIVE_360_EXTENSIONS:
+        row.update(status="needs_stitching", frames=[])
+        return row
+
+    duration, video, audio = probe_media(source)
+    side_data = video.get("side_data_list", [])
+    spherical = next((entry.get("projection") for entry in side_data
+                      if entry.get("side_data_type") == "Spherical Mapping"), None)
+    rotation = next((entry.get("rotation") for entry in side_data
+                     if entry.get("side_data_type") == "Display Matrix"), None)
+    width, height = video["width"], video["height"]
+    fps = video.get("avg_frame_rate")
+    try:
+        if not fps or Fraction(fps) <= 0:
+            fps = None
+    except (ValueError, ZeroDivisionError):
+        fps = None
+    row.update(
+        status="ready", duration_seconds=round(duration, 6), video_stream=video["index"],
+        video_codec=video.get("codec_name"), encoded_size=[width, height],
+        average_frame_rate=fps, display_rotation_degrees=rotation,
+        color={name: video[name] for name in COLOR_FIELDS if name in video},
+        # Aspect ratio is a clue worth reviewing, rather than a projection declaration.
+        projection_metadata=spherical, wide_frame_review=width >= 2 * height and height > 0,
+        audio=[{key: stream[key] for key in ("index", "codec_name", "sample_rate", "channels")
+                if key in stream} for stream in audio],
+        frames=[],
+    )
+    return row
+
+
+def extract_sample(source, destination, stream, seek):
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{seek:.6f}",
+         "-protocol_whitelist", "file", "-i", str(source), "-map", f"0:{stream}",
+         "-frames:v", "1", "-vf", "scale=384:384:force_original_aspect_ratio=decrease",
+         "-an", "-sn", "-dn", "-map_metadata", "-1", "-q:v", "4", "-update", "1", str(destination)],
+        check=True, capture_output=True, timeout=45,
+    )
+    return destination.is_file() and destination.stat().st_size > 0
+
+
+def inspect_sources(args):
+    root, output = args.source.resolve(), args.output.resolve()
+    if not root.is_dir():
+        raise ValueError("Choose a directory of original footage.")
+    if not 0 <= args.frames_per_clip <= 12:
+        raise ValueError("Choose 0–12 evidence frames per clip.")
+    if root == output or output in root.parents:
+        raise ValueError("Put the evidence beside or inside the source folder.")
+    sources = list(scan_sources(root, output))
+    if not sources:
+        raise ValueError("No supported video files were found.")
+    output.mkdir(parents=True, exist_ok=False)
+    if args.frames_per_clip:
+        (output / "frames").mkdir()
+
+    rows = []
+    for source in sources:
+        try:
+            row = inventory_row(source, root, args.hash)
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+            rows.append({"file": source.relative_to(root).as_posix(), "status": "unreadable",
+                         "error": type(error).__name__})
+            continue
+        rows.append(row)
+        if row["status"] != "ready":
+            continue
+        duration = row["duration_seconds"]
+        for index in range(args.frames_per_clip):
+            seek = duration * (index + 0.5) / args.frames_per_clip
+            if index == 0 and args.frames_per_clip == 1 and duration < 0.1:
+                seek = 0
+            name = Path("frames") / f"{row['clip']}-{index + 1:02d}.jpg"
+            try:
+                made = extract_sample(source, output / name, row["video_stream"], seek)
+            except (subprocess.SubprocessError, OSError):
+                made = False
+            if made:
+                row["frames"].append({"seek_seconds": round(seek, 6), "file": name.as_posix()})
+            else:
+                row.setdefault("missing_frame_seeks", []).append(round(seek, 6))
+
+    with (output / "inventory.json").open("x", encoding="utf-8") as file:
+        json.dump({"version": 1, "sources": rows}, file, ensure_ascii=True, indent=2)
+        file.write("\n")
+    print(output / "inventory.json")
+
+
+def add_inspect_command(commands):
+    inspect = commands.add_parser("inspect", help="Build a local source inventory and timecoded samples")
+    inspect.add_argument("source", type=Path, help="Directory of original media")
+    inspect.add_argument("--output", type=Path, required=True, help="New evidence directory")
+    inspect.add_argument("--frames-per-clip", type=int, default=3, help="Use 0 for a metadata-only pass")
+    inspect.add_argument("--hash", action="store_true", help="Compute full SHA-256 source identities")
+    inspect.set_defaults(handler=inspect_sources)
