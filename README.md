@@ -19,9 +19,17 @@ While filming, you can say what you want the audience to see or hear and how a m
 2. **Get a first cut.** The agent treats direction as an editing brief. The supplied renderer can mute the direction on the soundtrack and keep the picture from the same interval. Clips without notes still contribute to the story.
 3. **Describe any changes.** Ask for a different shot, a tighter sequence or a quieter moment. The agent updates the edit plan and renders a new version from the source clips.
 
+![A vlogger speaks while filming a waterfall on the left. The edited view of the waterfall is on the right.](assets/example-spoken-direction.webp)
+
+**Spoken direction.** While filming, say “Direction on. Hold on the waterfall for a moment and bring up the sound of the water. Back to filming.” The editing agent can use the shot, mute the spoken instruction and bring in clean ambient sound from another part of the recording. *Illustrative example.*
+
 Direction can refer to an earlier shot or a moment still to come. A note can carry across clips if the subject or location clearly continues. The field test will check shortened cues, missing end cues, scene changes and how reliably spoken wishes match the intended shots.
 
 Camera movement can also give the agent a clue. Lifting a 360° camera can suggest a wider view of a beach. Lowering it can draw attention to a cat in its surroundings. The agent considers what the images show before choosing a framing. You can choose optional music, scene-specific lower thirds and other finishing choices. Use a creator profile to carry confirmed preferences into future films.
+
+![A broad riverbank view places a stone tower off to the right. A tighter view centers the tower.](assets/example-360-framing.webp)
+
+**360° reframing.** Say “Keep the tower in the center” while walking past it. The editing agent can use that direction to plan where the virtual camera should point in the final shot. *Illustrative example.*
 
 ## Use the prototype
 
