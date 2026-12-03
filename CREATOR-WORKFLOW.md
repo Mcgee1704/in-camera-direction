@@ -11,9 +11,23 @@ Give your editing assistant [SKILL.md](SKILL.md) and a folder of clips. Add this
 
 ## Pace the film for the intended audience
 
-A younger person in the footage can suggest a different point of view or a possible younger audience. Use the creator's brief, the person's role and language, the topic and any audience signals to decide whether that version fits. If the intended audience is younger, try leading with the person's action, question or reaction. Use clear context, readable captions and enough time to follow what happens. Choose pace by the scene and the channel's evidence. For an intergenerational audience, keep the same point of view and give unfamiliar viewers the context they need.
+Build a first cut from the footage provided. Use the strongest moments the recording gives you and carry the editorial decisions between any spoken notes. Identify the intended audience from the brief, topic and available audience evidence. The people on screen can shape the point of view.
+
+Choose the opening, pace, colour, graphics and effects for what this audience comes to see and the way they will watch. For a younger audience, a more immediate opening and shorter stretches of setup can be worth comparing when the material supports them. Give viewers enough time to follow dialogue, read a caption and notice a reaction at any pace. A brief hold can give a surprising line or change in expression room to land. For an intergenerational audience, give unfamiliar viewers the context they need while keeping the film's point of view.
 
 For a trip led by a returning host, a longer setup or a recurring visual can help loyal viewers. For a first-time visitor looking up the location, show what the destination offers early and give directions or access details where the footage supports them. For a short about discovering a landmark, put the discovery ahead of the travel itinerary. Check the effect in a short comparison when two versions would serve different viewers.
+
+## Choose framing and movement from everyday direction
+
+- Accept descriptions of what the viewer should notice, feel or understand. “Let me take in where we are,” “make the tower stand out” and “make this feel fast” are enough. Translate them into shot, framing and timing choices from the visible action, recorded sound and surrounding footage. Keep useful footage when there are no notes or when a camera term is imprecise. Ask only when a plausible interpretation would materially change the result.
+- Treat a direction note as a creative wish. Identify the effect the creator wants and use the proposed technique when it serves that effect. If a different framing, cut, sound choice or treatment would make the result noticeably stronger, keep the intent and use the better approach in the first cut. Respect requirements the creator explicitly makes firm. For a meaningful change in approach, identify the moment and explain briefly what the alternative gains. The creator can revise the choice after seeing it.
+- Give each picture choice a purpose. Let viewers orient themselves, follow the action or notice a detail. Use the scene's rhythm, the speaker's pauses and the subject's own movement to decide where to hold or change the view. A still frame can give a moment room. When a static view feels stiff and there is something to draw attention to, try a slow move inward with a smooth start and stop. Check that the tighter view still has enough detail.
+- For a moving view, start with the actual movement in the shot. Compare virtual framing that keeps the path ahead legible and lets nearby edges convey motion. A tighter central frame can hide those cues. Test a slight directional effect near the edges only if framing alone falls short. Ease it away as movement slows and let the view open onto the surroundings where it helps orientation. Keep the centre readable and keep action, clip duration and sound timing at their recorded speed when the request is about the impression of speed.
+- Build one continuous move across a change in pace. When following someone who walks and then stops, ease the virtual camera and any motion effect down with their last steps. Let the view widen as they slow or stop. Ease the widening into a settled hold. Review the shot through the end of the move for a visible jump in framing or effect strength.
+- In 360° footage, use the speaker's words, visible head turn, gaze or pointing gesture and the objects in the scene to identify what the viewer should see next. Use physical camera movement as supporting evidence when the creator is out of frame. Several subjects may lie in the same direction. If the evidence is unclear, hold a useful wider view until the subject is established. Time the turn or reveal so viewers can connect the subject to the relevant words. Keep the original dialogue audible in the change of view.
+- When a busy background distracts from the subject, try a soft tracked mask or depth-based blur. Keep the subject, important context and edges clean through motion. Compare the source and treatment at the intended viewing size.
+
+See the [research notes on framing and motion](FRAMING-RESEARCH.md) for the visual principles and available controls. Use the [field test comparisons](FIELD-TEST.md#compare-the-picture-treatments) to evaluate them on the creator's material.
 
 ## Develop the look with the creator
 
@@ -28,12 +42,14 @@ For a trip led by a returning host, a longer setup or a recurring visual can hel
 
 - Use a fact box for public information that materially helps the audience understand the subject. Consider facts from the broadcast dialogue and from an explicit direction note. Verify each selected claim and record its source. Exclude private information, personal anecdotes and opinions from the fact box.
 - Tie each row to the point where its relevant information is actually spoken. Use word timings and review the rendered row around that moment. Reveal rows one at a time from top to bottom and give viewers time to read them. Start the box with the first useful fact and keep later rows hidden until their own cues.
-- If a public fact appears only in the direction note, use it as an editorial instruction. It can become an optional verified insert at the relevant shot when requested. The direction recording remains outside the audience soundtrack. Check that the fact box does not compete with a lower third, captions or the subject.
+- If a public fact appears only in a direction note, it can become a verified insert at the relevant shot when requested. If the recorded remark itself fits the scene, follow the [picture and sound rules](EDITORIAL-WORKFLOW.md#picture-and-sound) for using it in the film. Check that the fact box does not compete with a lower third, captions or the subject.
 
-## Frame companions and interviews
+## Frame companions, interviews and reactions
 
 - **Companion vlog.** When a direction note says the host is travelling with someone, follow the people actually in the shot. Frame the host alone when only the host is visible. Open up to a shared frame when both are close enough to read clearly. Keep both faces and the interaction inside the frame. Use a short hold and a smooth correction so a passing movement does not cause the frame to jump. Recheck both faces in the actual delivery aspect ratio.
 - **Interview mode.** Use this treatment for a directed question-and-answer exchange. Start the question on the interviewer. Before the question finishes, move the frame or cut to the interviewee, keeping the complete question audible over their reaction. This picture change is an L-cut. Hold on the interviewee through their reaction and the start of their answer. Time the move to the exchange and the available reaction. If the source has no usable reaction shot, use the shared frame to preserve the question and answer.
+- **A striking line or a solo reaction.** Use the words, sound, gaze and change in expression to find the moment. Consider a tighter view on the speaker or person reacting, timed to the line or event. Hold long enough for the expression to register and preserve the original sound and any meaningful pause. A quick cut, a small move or a brief graphic accent can punctuate the moment. Keep the face and expression readable. Check that the crop stays sharp and keeps enough of the cause or context for the reaction to make sense.
+- **A shared reaction.** When two people near each other react to the same event, frame both faces and give their exchange room. Use their gaze and timing to judge who is part of the reaction. When only one person's response matters, give that person room in the frame and return to the shared view where the interaction resumes. A relevant reaction can guide framing in a take with no direction note.
 - Use the original dialogue as a continuous track. Split the video and audio edits when they need different timings. In a single 360 recording, this can mean changing the virtual view over the same source audio. With separate angles, check sync and keep the question's original ending under the reaction shot. Review the export against the source around the change.
 
 ## Introduce people on screen
@@ -54,8 +70,10 @@ Copy this small profile into the creator's own project folder or preferred priva
 - Typical subject matter and format, with exceptions:
 - Opening, story rhythm and ending:
 - Original sound, music and silence:
+- Camera and note timing (before a take, during a take, or at a deliberate break):
 - Transition preferences:
-- Visual framing, companion coverage, interview mode and subject lock:
+- Visual framing, automatic 360° view selection and overrides, companion coverage, interview mode and subject lock:
+- Preferences for holds, slow moves, a sense of speed and background blur:
 - Lower thirds, title hierarchy, maps, on-screen names and fact boxes:
 - Reference frames or private asset links:
 - Choices to avoid:

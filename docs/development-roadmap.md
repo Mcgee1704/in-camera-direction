@@ -1,0 +1,23 @@
+# Development roadmap
+
+The first target is a locally reproducible edit from ordinary, archived and stitched 360° footage, with a record of what the editor saw, what the creator meant and what the finished export did. Start from the creator's material and treat spoken edits as creative wishes. Deliver a coherent first cut, a short review of important editorial decisions and a version the creator can revise.
+
+## Acceptance checkpoints
+
+| Checkpoint | Evidence |
+| --- | --- |
+| Understand the sources | A local inventory with stable clip references, native media properties and representative timecoded frames. Add compatible word timings when the source has speech. Separate measurements from editorial observations about action, light, atmosphere and context. |
+| Interpret direction | Use ordinary language and accept footage with no notes. Record which shot supports a material decision, when the instruction applies and what made an alternate treatment better. Keep spoken facts where they serve the scene. Keep production speech private by default. |
+| Finish sound and picture | Test selected treatments at output size and original playback speed. Compare a simple cut with a real alternative. Reuse matching location sound when removing instructions and show a useful view during visible speech that was removed. |
+| Verify the first cut | Check playback, duration, frame rate, dialogue boundaries, transitions, source provenance and whether the effect actually helps. Show synthetic, reproducible examples in public. Review real material locally. |
+| Grow coverage | Document effects by editing problem. Add validated operations and provider adapters in small increments. Describe how to recreate each example and identify any measurement or playback test still pending. |
+
+## Model switching and data minimization
+
+1. **Measure locally.** Use conventional code for media properties, frame timestamps, levels, decoding and repeatable rendering.
+2. **Start with the smallest suitable model.** Reuse the local transcript, sampled frames, and previous observations. Start with a low-cost model for routine scene descriptions and isolated comparisons, with a compact input.
+3. **Switch for a concrete uncertainty.** Use a stronger model when an unresolved boundary, competing visual subject or multi-scene story decision could materially change the cut. Review the relevant clip ID, time range and a small set of supporting observations. Reuse the cheaper pass wherever it remains correct.
+4. **Reuse work before upgrading.** Key model evidence by source identity, range, provider/model, settings and evidence format. Reuse that evidence on subsequent cuts. Record the chosen tier, what prompted a change, and the size of the selected input. Keep routing configurable rather than tying the edit plan to one provider.
+5. **Keep source media local.** A stronger reasoning tier does not authorize an external media transfer. Primary project examples are generated for reproducibility. Real clips, private transcripts and machine-specific paths stay out of public commits.
+
+Model selection is a workflow requirement. The checkpoints describe the intended behavior as it is implemented and verified. See the [editorial workflow](../EDITORIAL-WORKFLOW.md) and [field test](../FIELD-TEST.md) for the existing editing and review process.

@@ -11,17 +11,19 @@
 
 Concept by Randolf ([Mcgee1704](https://github.com/Mcgee1704)).
 
-While filming, you can say what you want the audience to see or hear and how a moment should feel. An editing agent uses your words and camera work to make a complete cut from phone or 360° footage. You can develop the cut and visual style with the assistant by describing revisions in everyday language.
+Before or during a take, you can say what you want the audience to see or hear and how a moment should feel. An editing agent uses your words and camera work to make a complete cut from phone, conventional camera or 360° footage. You can develop the cut and visual style with the assistant by describing revisions in everyday language.
 
 ## How it works
 
+Say what you want the viewer to notice or feel in your own words. “Give me a moment to take this in” or “Make the ride feel faster” is enough to guide a first cut. Give the agent room to choose the framing, timing or treatment that best serves your wish. The agent can also find useful shots when you leave a take without notes.
+
 1. **Film normally.** Say “Direction on,” speak freely, then say “Back to filming” to return to the vlog or ambient sound. Keep the camera rolling. Choose equivalent phrases when filming in another language.
-2. **Get a first cut.** The agent treats direction as an editing brief. The supplied renderer can mute the direction on the soundtrack and keep the picture from the same interval. Clips without notes still contribute to the story.
+2. **Get a first cut.** The agent uses your notes to guide the edit and keeps the sound of the scene flowing. A relevant fact or observation spoken during a note can stay in the film where it fits. The agent needs your approval to include spoken production instructions. Clips without notes still contribute to the story.
 3. **Describe any changes.** Ask for a different shot, a tighter sequence or a quieter moment. The agent updates the edit plan and renders a new version from the source clips.
 
 ![A vlogger speaks while filming a waterfall on the left. The edited view of the waterfall is on the right.](assets/example-spoken-direction.webp)
 
-**Spoken direction.** While filming, say “Direction on. Hold on the waterfall for a moment and bring up the sound of the water. Back to filming.” The editing agent can use the shot, mute the spoken instruction and bring in clean ambient sound from another part of the recording. *Illustrative example.*
+**Spoken direction.** While filming, say “Direction on. Hold on the waterfall for a moment and bring up the sound of the water. Back to filming.” The editing agent can keep the shot and use clean sound from the scene over the spoken instruction so the water keeps flowing on the soundtrack. *Illustrative example.*
 
 Direction can refer to an earlier shot or a moment still to come. A note can carry across clips if the subject or location clearly continues. The field test will check shortened cues, missing end cues, scene changes and how reliably spoken wishes match the intended shots.
 
@@ -30,6 +32,8 @@ Camera movement can also give the agent a clue. Lifting a 360° camera can sugge
 ![A broad riverbank view places a stone tower off to the right. A tighter view centers the tower.](assets/example-360-framing.webp)
 
 **360° reframing.** Say “Keep the tower in the center” while walking past it. The editing agent can use that direction to plan where the virtual camera should point in the final shot. *Illustrative example.*
+
+When a spoken instruction is removed, the agent can look towards another subject in the 360° take while keeping the scene sound. A conventional camera can cover the same edit with a cutaway or a deliberate cut. Check close-ups at the intended delivery size and widen the view if the source cannot hold the detail.
 
 [Open the interactive 360° viewfinder](https://mcgee1704.github.io/in-camera-direction/) to point the virtual camera and see its footprint on the panorama.
 
@@ -49,6 +53,12 @@ Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. Th
 The prototype detects complete spoken cue pairs and uses a nearby quiet pause to cover the end of the last word. It can also infer the end of an open note when a supported German or English viewer-facing phrase follows a complete sentence and a clear pause. It records the result in a versioned JSON edit plan. An editing agent interprets the notes, chooses and orders shots, and checks the first cut. Ambiguous note boundaries stay open for review. Scene association and camera-gesture interpretation still need validation on real recordings. See the [field test](FIELD-TEST.md) and the [editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
 
 Run the included checks with `python3 -B -m unittest discover -s tests -v`.
+
+## Contribute
+
+See the [development roadmap](docs/development-roadmap.md) for the first-cut checkpoints and model-switching policy.
+
+Customise the workflow with the creator profile and share improvements through GitHub issues or pull requests. Useful contributions include camera workflows, framing examples, audio checks and reusable graphics or editing treatments. For a proposed change, include the input type, the expected result and what someone else can check. The versioned JSON edit plan is a shared starting point for related tools and extensions.
 
 ## Inspiration
 

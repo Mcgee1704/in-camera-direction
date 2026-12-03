@@ -5,9 +5,10 @@ Take an informal walk through town and let the subjects come naturally. The real
 ## Record
 
 1. Film and speak as you would for a normal vlog. Keep at least one clip without a direction note.
-2. When you have an idea for the edit, say the opening cue, explain the idea freely, then say the closing cue and keep filming. Capture one useful image while speaking the note.
+2. Record one note before the action starts and one during a continuous take. Say the opening cue, explain the idea freely, then say the closing cue. For the continuous take, record a visible speaking face and an alternate view of something relevant. With a fixed camera, record a separate cutaway or make a clear break around the aside.
 3. Let at least one subject or location change naturally. Record a note that applies to an earlier or upcoming shot if an opportunity arises.
 4. Save any moment when you naturally raise, lower or tilt the camera. Add a shortened or unfinished cue only as a separate test case so the complete-pair baseline has a clear result.
+5. If the walk gives you a quiet view, movement that speeds up or slows down, or a subject in front of a busy background, keep that footage for a short comparison. Give an ordinary-language direction for one shot and leave another without a direction. Film the walk normally and use the material the scene gives you.
 
 ## Check the first cut
 
@@ -17,10 +18,24 @@ Take an informal walk through town and let the subjects come naturally. The real
 - For a directed interview, check that the question begins on the interviewer and the picture moves to the interviewee before the question ends. Listen through the full question across the picture change and watch for the interviewee's reaction and first words. Compare the export with the source around the cut.
 - Can every used picture and sound be traced to the source list? Decode the exact export and watch it at normal speed before reviewing individual cuts.
 - Does the first cut tell a coherent story, including sections recorded without direction?
-- Are both spoken cues and the direction speech absent from the final soundtrack? Is the vlog speech next to the muted range clear and intact? Does the picture taken during the note remain available?
+- Check that cue words and unapproved production instructions are absent, while the picture and the sound of the scene continue. Try a note containing a useful fact or an observation that fits the moment. Check that the audience hears the relevant excerpt in context and that the surrounding vlog speech stays intact.
+- Watch the export across each removed instruction at normal speed. Confirm that the viewer sees a meaningful alternate view or a deliberate cut when the speaker would otherwise be mouthing words. Check the return to audible speech for sync. Compare a close-up with a wider candidate at the actual delivery size and keep the tighter view only if it preserves useful detail.
 - Did each note affect the intended shot? Check continuity across a clip boundary and whether a clear subject or location change ends the note's scope.
 - For an omitted closing cue, try an explicit return to the audience after a pause and an ambiguous continuation. Confirm the inferred range by listening to the original and the export. Check that the normal vlog resumes intact. With a complete pair, listen for a clipped consonant from the closing cue and check whether background noise affects the measured pause.
 - Where applicable, check whether a camera gesture leads to an appropriate framing and whether the viewer's attention stays on the intended subject.
+
+## Compare the picture treatments
+
+Use the same source range, sound and playback speed in each comparison. Judge the versions at the actual delivery size.
+
+- **Quiet view.** Compare an untouched hold with a slow, smooth move towards a detail. Check whether it puts attention in the right place and whether the crop still looks sharp.
+- **Forward movement.** Compare the ordinary framing with a view that uses nearby objects and the edges to carry motion. If needed, compare a restrained edge effect that fades as movement slows. Check that the path stays clear, the edges and horizon stay comfortable and the picture and sound still keep the original timing.
+- **Walk, stop and reveal.** Use a continuous take where someone walks, stops and mentions something outside the initial view. Check that the framing widens smoothly, movement and effects come to rest, and the next view clarifies the subject at the right moment in the sentence. Try both a clearly indicated subject and an ambiguous direction that calls for a wider view.
+- **Busy background.** Compare the original with a little background blur. Check that faces, hair and moving edges stay clean and that the viewer can still place the scene.
+- **Unscripted shot.** Check that useful footage can carry a scene with an everyday-language note or without any note. Ask viewers what they noticed and whether the movement helped.
+- **Creative interpretation.** Give the intended effect and suggest a technique, such as a close view to make a reaction clear. If a different framing would serve the wish better, compare the two and check which makes the moment clearer. Check that the edit respects any requirement the creator made firm.
+- **Reaction.** If the material contains a striking line or genuine surprise, compare the continuous view with a closer solo view or a shared view that keeps two reacting faces readable. Check whether the expression lands at the right moment, the original sound stays intact and viewers understand what prompted the reaction.
+- **Audience and pace.** If two different audience treatments suit the same passage, compare a more direct opening and brisker setup with a version that gives the scene more space. Keep the line and reaction complete in both. Check which cut is easier to follow and whether a visual accent or short hold helps the moment land.
 
 Test a spoken introduction in the ordinary vlog and a separate explicit request for a person lower third in a direction note. Confirm that only the direction request produces a graphic. For the requested graphic, verify that the portrait is the right person, the name is spelled correctly, and the frame matches the scene's tone. If the name or identity is unclear, confirm that the assistant asks the creator and leaves the name pending. If the test includes music, a map or captions, check speech and ambience against the unmixed source, confirm the location on screen and review graphics at phone size. Follow the [editorial workflow](EDITORIAL-WORKFLOW.md) for the applicable finishing checks.
 
