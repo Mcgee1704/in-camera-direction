@@ -29,9 +29,11 @@ EVENT_CODES = {
     "freeze_start": "still_picture",
     "silence_start": "audio_silence",
 }
-EVENT_FILTER_PREFIXES = ("[Parsed_blackdetect_", "[Parsed_freezedetect_", "[Parsed_silencedetect_")
-EVENT = re.compile(r"\b(black_start|freeze_start|silence_start):\s*([-+\d.eE]+)")
-LEVEL = re.compile(r"(Peak|RMS) level dB:\s*(\S+)")
+EVENT = re.compile(
+    r"\[(?:blackdetect|freezedetect|silencedetect)@vsi_\w+ @ [^\]]+\]"
+    r"[^\r\n]*?\b(black_start|freeze_start|silence_start):\s*([-+\d.eE]+)"
+)
+LEVEL = re.compile(r"\[astats@vsi_audio_levels @ [^\]]+\] (Peak|RMS) level dB:\s*(\S+)")
 ERROR_LINE = re.compile(r"error|invalid|fail|corrupt|partial|not permitted|empty|missing", re.I)
 
 
@@ -85,7 +87,7 @@ def _available_filters():
 
 def _decode(source, streams, video_filters, audio_filters, observations):
     command = [
-        "ffmpeg", "-hide_banner", "-nostats", "-loglevel", "info", "-nostdin", "-xerror",
+        "ffmpeg", "-hide_banner", "-nostats", "-loglevel", "repeat+info", "-nostdin", "-xerror",
         "-err_detect", "explode", "-protocol_whitelist", "file", "-i", str(source),
     ]
     for stream in streams:
@@ -97,16 +99,19 @@ def _decode(source, streams, video_filters, audio_filters, observations):
     command.extend(["-abort_on", "empty_output+empty_output_stream", "-f", "null", "-"])
     diagnostics = deque(maxlen=8)
     levels = {}
+    last_event = {}
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE) as process:
         while raw := process.stderr.readline(LINE_LIMIT):
             line = raw.decode("utf-8", errors="replace")
-            event = EVENT.search(line) if line.startswith(EVENT_FILTER_PREFIXES) else None
-            level = LEVEL.search(line) if line.startswith("[Parsed_astats_") else None
+            event = EVENT.search(line)
+            level = LEVEL.search(line)
             if event:
                 timestamp = float(event[2])
-                if math.isfinite(timestamp):
-                    observation = observations[EVENT_CODES[event[1]]]
+                code = EVENT_CODES[event[1]]
+                if math.isfinite(timestamp) and last_event.get(code) != timestamp:
+                    last_event[code] = timestamp
+                    observation = observations[code]
                     observation["count"] += 1
                     if len(observation["start_seconds"]) < EVENT_LIMIT:
                         observation["start_seconds"].append(timestamp)
@@ -209,7 +214,8 @@ def verify_export(source, *, size=None, fps=None, duration=None, duration_tolera
                 observations[code] = {"count": 0, "start_seconds": []}
             if status == "active":
                 target = video_filters if measures_video else audio_filters
-                target.append(filters)
+                _, options = filters.split("=", 1)
+                target.append(f"{name}@vsi_{code}={options}")
         status, levels, diagnostics = _decode(source, streams, video_filters, audio_filters, observations)
     except (OSError, ValueError) as error:
         status, levels, diagnostics = None, {}, [str(error)]
