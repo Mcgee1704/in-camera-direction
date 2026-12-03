@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Turn a virtual 360° camera and see which directions appear in the finished shot.">
+  <title>360° viewfinder | In-Camera Direction</title>
+  <link rel="stylesheet" href="./viewfinder.css">
+  <script src="./viewfinder.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="https://github.com/Mcgee1704/in-camera-direction">In-Camera Direction</a>
+    <a href="https://github.com/Mcgee1704/in-camera-direction/blob/main/docs/360-framing.md">How it works ↗</a>
+  </header>
+  <main>
+    <h1>360° viewfinder</h1>
+    <p class="intro">Turn the view and see which part of the sphere becomes the finished shot.</p>
+    <div class="workspace">
+      <section class="panel frame-panel" aria-labelledby="frame-title">
+        <div class="panel-heading"><h2 id="frame-title">Finished frame</h2><span>16:9</span></div>
+        <div class="view">
+          <canvas id="view" width="640" height="360" tabindex="0" aria-label="Perspective camera view" aria-describedby="view-help"></canvas>
+          <div class="crosshair" aria-hidden="true"></div>
+          <p id="status" role="status">Loading the panorama…</p>
+        </div>
+        <p id="view-help" class="view-help">Drag the frame or use the arrow keys to look around.</p>
+        <div class="actions">
+          <button type="button" id="path-preset">Path</button>
+          <button type="button" id="tower-preset">Clock tower</button>
+          <button type="button" id="reset" class="reset">Reset</button>
+        </div>
+      </section>
+      <section class="panel panorama-panel" aria-labelledby="panorama-title">
+        <div class="panel-heading"><h2 id="panorama-title">360° panorama</h2><span>2:1</span></div>
+        <div class="panorama">
+          <img id="panorama" src="./panorama.webp" width="1440" height="720" alt="Unwrapped synthetic park panorama with paths, trees and a clock tower">
+          <canvas id="footprint" width="800" height="400" aria-hidden="true"></canvas>
+        </div>
+        <div class="axis" aria-hidden="true"><span>−180°</span><span>−90°</span><span>0°</span><span>90°</span><span>180°</span></div>
+        <p class="map-help">The gold outline marks the visible area. Tap the panorama to aim.</p>
+        <div class="controls">
+          <div class="control">
+            <label for="yaw">Yaw <span>Left / right</span></label>
+            <input id="yaw" type="range" min="-180" max="180" step="1" value="0">
+            <output id="yaw-value" for="yaw">0°</output>
+          </div>
+          <div class="control">
+            <label for="pitch">Pitch <span>Up / down</span></label>
+            <input id="pitch" type="range" min="-89" max="89" step="1" value="0">
+            <output id="pitch-value" for="pitch">0°</output>
+          </div>
+          <div class="control">
+            <label for="fov">Field of view <span>Horizontal</span></label>
+            <input id="fov" type="range" min="25" max="115" step="1" value="75">
+            <output id="fov-value" for="fov">75°</output>
+          </div>
+        </div>
+      </section>
+    </div>
+    <noscript><p>Enable JavaScript to turn the virtual camera.</p></noscript>
+  </main>
+</body>
+</html>

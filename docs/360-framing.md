@@ -2,6 +2,8 @@
 
 A full 360° recording stores views in every direction around the camera. Reframing gives the audience one view at a time. On a walk through town, that can mean starting on the path, then turning and looking up to reveal a clock tower.
 
+[Try the interactive viewfinder](https://mcgee1704.github.io/in-camera-direction/) to turn the virtual camera and see the outline of its view move across the panorama.
+
 ## From the panorama to a flat shot
 
 ![Diagram showing how directions on a sphere map to an equirectangular panorama and how rays through a flat viewport sample that panorama.](../assets/360-science/sphere-to-view.png)
