@@ -31,6 +31,8 @@ Camera movement can also give the agent a clue. Lifting a 360° camera can sugge
 
 **360° reframing.** Say “Keep the tower in the center” while walking past it. The editing agent can use that direction to plan where the virtual camera should point in the final shot. *Illustrative example.*
 
+See [How 360° reframing works](docs/360-framing.md) for diagrams, animated examples, the projection math, and a field test for choosing the intended subject.
+
 ## Use the prototype
 
 Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. The [creator workflow and copyable profile](CREATOR-WORKFLOW.md) show how to choose an audience and format, review visual samples and carry your own style forward. Python 3.11 or newer, FFmpeg and ffprobe are required for planning and rendering. Choose the optional tools for the footage you have.
