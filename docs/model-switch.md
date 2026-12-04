@@ -12,6 +12,8 @@ Switch at a work-package boundary. Reuse the current editorial plan, verified ti
 - The minimum approved frames, audio excerpts or transcript spans needed by the receiving model. Keep the originals in their authorized workspace unless the creator chooses to share them.
 - Expected output and a check the receiving model can perform against the evidence. Save its decisions in the [same handoff format](agent-handoff.md) and render a new version when needed.
 
+With the editing computer’s `no-local-ai` setting active, `review-packet` recommends `hosted-routine` for descriptions and `hosted-focused` for questions about meaning, subjects and story. Open the packet in the authorized assistant and provide only the evidence approved for that session. Creating the packet does not transmit it. The `media-check` route still returns measured properties through `review-model` without starting a model.
+
 Record the selected model, reason and evidence size in the review notes. A provider switch can use the receiving client's supported handoff or a new conversation with the shared decision files. The handoff does not need provider credentials in the editing scripts.
 
 ## Codex controller

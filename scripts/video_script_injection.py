@@ -26,7 +26,7 @@ if __package__:
     from .local_model_review import add_review_model_command
     from .picture_transitions import render_picture_joins, validate_picture_joins
     from .render_storage import DEFAULT_RESERVE_MIB, RenderStorage
-    from .review_context import add_review_command
+    from .review_context import add_review_command, local_ai_disabled
     from .revise_cut import add_revise_cut_command
     from .source_evidence import add_inspect_command, probe_media, read_source_transcript
     from .sphere_reframe import compile_layout, compile_reframe
@@ -44,7 +44,7 @@ else:
     from local_model_review import add_review_model_command
     from picture_transitions import render_picture_joins, validate_picture_joins
     from render_storage import DEFAULT_RESERVE_MIB, RenderStorage
-    from review_context import add_review_command
+    from review_context import add_review_command, local_ai_disabled
     from revise_cut import add_revise_cut_command
     from source_evidence import add_inspect_command, probe_media, read_source_transcript
     from sphere_reframe import compile_layout, compile_reframe
@@ -591,11 +591,10 @@ def main():
     commands = parser.add_subparsers(required=True, dest="command")
 
     def execute(args):
-        marker = Path.home() / ".config" / "in-camera-direction" / "no-local-ai"
-        if marker.exists():
+        if local_ai_disabled():
             model_options = ("vision_model", "editorial_model", "scene_model", "local_model",
                              "transcribe_provider", "model")
-            if args.command in {"review-model", "sphere-plan"} or any(
+            if args.command == "sphere-plan" or any(
                     getattr(args, option, None) for option in model_options):
                 raise ValueError("Local AI is disabled on this editing computer. Supply timed words, "
                                  "framing observations or revision decisions from an authorized assistant.")
