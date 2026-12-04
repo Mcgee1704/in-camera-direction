@@ -29,6 +29,6 @@ Start the stdio server on the machine that has FFmpeg, ffprobe and the shared ed
 {"command": "uv", "args": ["run", "--script", "/absolute/skill/scripts/direction_mcp.py"]}
 ```
 
-Connect a trusted client with access to the project files. Paths refer to the server's filesystem. The client can inspect the footage, write editorial decisions using the agent handoff, call `first_cut`, and pass a parent workspace and changes file to `revise_cut`. These filesystem operations return result paths. For a planning assistant, call `get_revision_context` to receive the timing-only handoff directly in the tool response. Share the corresponding files only within the creator's approved workspace. The ordinary skill CLI also works without the MCP dependency.
+Connect a trusted client with access to the project files. Paths refer to the server's filesystem. The client can inspect the footage, write editorial decisions using the agent handoff, call `first_cut`, and pass a parent workspace and either a changes object or a changes file path to `revise_cut`. These filesystem operations return result paths. For a planning assistant, call `get_revision_context` to receive the timing-only handoff directly in the tool response. Share the corresponding files only within the creator's approved workspace. The ordinary skill CLI also works without the MCP dependency.
 
 For a stitched 360 clip without projection metadata, pass its inventory-relative filename in `stitched`. To supply timecoded framing evidence, use `observations` to map that filename to the observations JSON path.

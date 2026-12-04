@@ -4,6 +4,7 @@
 # ///
 """Start the editing tools on stdio in a trusted, shared editing workspace."""
 
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -16,10 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 server = FastMCP("In-Camera Direction")
 
 
-def run_edit(*arguments: str) -> str:
+def run_edit(*arguments: str, input_text: str | None = None) -> str:
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts/video_script_injection.py"), *arguments],
-        capture_output=True, text=True,
+        capture_output=True, text=True, input=input_text,
     )
     if result.returncode:
         raise ValueError(result.stderr.strip()[-2000:] or "The editing command failed.")
@@ -67,8 +68,10 @@ def get_revision_context(base: str) -> dict:
 
 
 @server.tool()
-def revise_cut(base: str, changes: str, output: str) -> str:
-    """Render a second version from a verified workspace and a version 1 changes JSON file. Return the review path."""
+def revise_cut(base: str, changes: str | dict, output: str) -> str:
+    """Render a revision. Pass version 1 changes as a JSON object or a path on the server. Return the review path."""
+    if isinstance(changes, dict):
+        return run_edit("revise-cut", base, "--changes-stdin", "--output", output, input_text=json.dumps(changes))
     return run_edit("revise-cut", base, "--changes", changes, "--output", output)
 
 

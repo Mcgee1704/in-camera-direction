@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import sys
 from pathlib import Path
 
 if __package__:
@@ -302,6 +303,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
             raise ValueError("Natural-language revisions require a request and an installed --local-model.")
         timeline = read(base / review["timeline"])
         changes, model = request_changes(args.port, args.local_model, request, editable, timeline, rows)
+    elif args.changes_stdin:
+        changes, model = json.load(sys.stdin), None
     else:
         changes, model = read(args.changes), None
     if isinstance(changes, dict) and "parent_timeline_sha256" in changes:
@@ -357,6 +360,7 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")
     method = parser.add_mutually_exclusive_group(required=True)
     method.add_argument("--changes", type=Path, help="Version 1 edit changes JSON")
+    method.add_argument("--changes-stdin", action="store_true", help="Read version 1 changes JSON from standard input")
     method.add_argument("--request", help="Creator request in everyday language")
     method.add_argument("--request-audio", type=Path, help="Recording of the requested changes")
     parser.add_argument("--transcribe-provider", type=Path, help="Transcription provider for the voice request")

@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from zipfile import ZipFile
@@ -42,6 +43,26 @@ async def check():
                 "version": 1, "parent_timeline_sha256": hashlib.sha256(timeline).hexdigest(),
                 "segments": [{"from": 0, "source": 0, "source_seconds": [1, 4], "film_seconds": [0, 3]}],
             }
+            footage = root / "footage"
+            footage.mkdir()
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2",
+                "-c:v", "libx264", str(footage / "demo.mp4"),
+            ], check=True)
+            first = root / "first"
+            subprocess.run([
+                sys.executable, server.with_name("video_script_injection.py"), "first-cut", footage,
+                "--size", "160x90", "--fps", "24", "--output", first,
+            ], check=True, capture_output=True)
+            context = await client.call_tool("get_revision_context", {"base": str(first)})
+            changes = {"version": 1, "request": "Trim the opening half second.",
+                       "parent_timeline_sha256": json.loads(context.content[0].text)["parent_timeline_sha256"],
+                       "segments": [{"from": 0, "start": .5}]}
+            revised = root / "revision"
+            result = await client.call_tool("revise_cut", {"base": str(first), "changes": changes, "output": str(revised)})
+            assert not result.isError, result.content
+            assert json.loads((revised / "changes.json").read_text()) == changes
+            assert json.loads((revised / "preview.timeline.json").read_text())["frame_count"] == 36
             prompt = await client.get_prompt("direction_editor")
             assert "Act as the editor" in prompt.messages[0].content.text
             result = await client.call_tool(

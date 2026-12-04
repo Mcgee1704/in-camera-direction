@@ -79,3 +79,10 @@ Have the planner copy `parent_timeline_sha256` into its version 1 changes JSON
 beside `request` and `segments`. Apply that file with `revise-cut` in the
 workspace holding the originals. The renderer checks the timeline fingerprint
 before creating a revision. Older change files without this field still work.
+
+With MCP, pass the changes object itself as the `changes` argument to
+`revise_cut`, alongside `base` and a fresh `output` workspace on the server.
+This lets the planning client submit the decision without writing a file on
+the editing machine. The CLI accepts the same object on standard input with
+`revise-cut work/first --changes-stdin --output work/second`. Both entry points
+store the applied decision in the new workspace's `changes.json`.
