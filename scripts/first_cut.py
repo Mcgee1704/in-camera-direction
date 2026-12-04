@@ -1,8 +1,16 @@
 """Orchestrate the existing local editing commands for a reviewable folder preview."""
 
+import math
 import os
 from pathlib import Path
 import shutil
+
+if __package__:
+    from .agent_edit import apply_agent_plan
+    from .editorial_cut import assemble_first_cut
+else:
+    from agent_edit import apply_agent_plan
+    from editorial_cut import assemble_first_cut
 
 
 def merge_ranges(ranges):
@@ -65,7 +73,7 @@ def neutral_observations(duration):
     return {"version": 1, "windows": [{"start": 0.0, "end": duration, "targets": []}]}
 
 
-def stage_framing(args, rows, panorama_ids, workspace, transcripts, dispatch, paths, save):
+def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, dispatch, paths, save):
     directory = workspace / "framing"
     reframes, neutral = [], []
     for row in rows:
@@ -76,7 +84,9 @@ def stage_framing(args, rows, panorama_ids, workspace, transcripts, dispatch, pa
         plan = directory / f"{clip_id}.json"
         transcript = transcripts / f"{clip_id}.json"
         evidence = ["--transcript", transcript] if transcript.is_file() else []
-        if args.vision_model:
+        if clip_id in supplied:
+            evidence += ["--observations", supplied[clip_id]]
+        elif args.vision_model:
             evidence += ["--model", args.vision_model, "--port", args.port]
             if args.cache:
                 evidence += ["--cache", args.cache]
@@ -123,6 +133,12 @@ def first_cut(args, dispatch, read, save, check_source):
     args.size = "x".join(size)
     if not 6 <= args.fps <= 240:
         raise ValueError("Choose an output rate from 6 to 240 fps.")
+    if (args.brief is not None or args.scene_model or args.target_seconds is not None) and not (args.editorial_model or args.editorial_plan):
+        raise ValueError("Supply an agent --editorial-plan or an optional --editorial-model.")
+    if args.brief is not None and not args.brief.strip():
+        raise ValueError("Describe what the viewer should see or understand in the cut.")
+    if args.target_seconds is not None and (not math.isfinite(args.target_seconds) or args.target_seconds <= 0):
+        raise ValueError("The target length must be a positive number of seconds.")
 
     workspace.mkdir(parents=True, exist_ok=False)
     evidence = workspace / "evidence"
@@ -136,8 +152,16 @@ def first_cut(args, dispatch, read, save, check_source):
     paths = {row["clip"]: check_source(row, source)[0] for row in ready}
     panorama_ids = {row["clip"] for row in ready if row["projection_metadata"] == "equirectangular"}
     panorama_ids.update(by_file[path]["clip"] for path in args.stitched)
+    supplied = {}
+    for filename, observations in args.observations:
+        row = by_file.get(filename)
+        if row is None or row["clip"] not in panorama_ids:
+            raise ValueError("Each observation file must refer to a declared stitched panorama.")
+        if row["clip"] in supplied:
+            raise ValueError("Supply at most one observation file per panorama.")
+        supplied[row["clip"]] = Path(observations)
     transcripts = stage_transcripts(args, ready, workspace, dispatch, paths)
-    reframes, neutral = stage_framing(args, ready, panorama_ids, workspace, transcripts,
+    reframes, neutral = stage_framing(args, ready, panorama_ids, supplied, workspace, transcripts,
                                      dispatch, paths, save)
 
     edit_path = workspace / "edit.json"
@@ -145,6 +169,14 @@ def first_cut(args, dispatch, read, save, check_source):
              "--opening", args.opening, "--closing", args.closing, "--output", edit_path)
     edit = read(edit_path)
     rows = {row["clip"]: row for row in ready}
+    editorial = None
+    if args.editorial_plan:
+        edit, editorial = apply_agent_plan(edit, rows, read(args.editorial_plan), args.fps)
+        editorial.update({"brief": args.brief, "target_seconds": args.target_seconds})
+    elif args.editorial_model:
+        edit, editorial = assemble_first_cut(args, edit, rows, workspace, transcripts, paths, read)
+    if editorial:
+        save(workspace / "editorial.json", editorial)
     preview, withheld = preview_edit(edit, rows)
     # Keep one exact frame grid for the preview and future revisions.
     delivery = {"version": 1, "output_size": list(map(int, size)), "fps": args.fps}
@@ -158,9 +190,15 @@ def first_cut(args, dispatch, read, save, check_source):
         "version": 1, "status": "preview_ready", "edit_plan": edit_path.name,
         **artifacts, "inventory": str(inventory.relative_to(workspace)),
         "source_root": os.path.relpath(source, workspace),
-        "picture_order": "inventory order", "default_forward_overviews": neutral,
+        "picture_order": "editorial selection" if editorial else "inventory order",
+        "default_forward_overviews": sorted({segment["clip"] for segment in edit["segments"]
+                                             if segment["clip"] in neutral
+                                             and not segment.get("editorial", {}).get("camera_override")}),
         "audio_withheld_in_preview": withheld, **edit["draft_review"],
     }
+    if editorial:
+        review["editorial_review"] = "editorial.json"
+        review["editorial_summary"] = editorial["summary"]
     save(workspace / "review.json", review)
     print(workspace / "review.json")
 
@@ -175,7 +213,15 @@ def add_first_cut_command(commands, dispatch, read, save, check_source):
     parser.add_argument("--language", help="Language code for local transcription")
     parser.add_argument("--stitched", action="append", default=[], metavar="RELATIVE_FILE",
                         help="Declare a stitched panorama that lacks equirectangular metadata")
-    parser.add_argument("--vision-model", help="Installed local Ollama model for virtual camera selection")
+    parser.add_argument("--observations", action="append", nargs=2, default=[],
+                        metavar=("RELATIVE_FILE", "JSON"), help="Agent observations for a stitched panorama")
+    parser.add_argument("--vision-model", help="Optional Ollama model for virtual camera selection")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--editorial-plan", type=Path, help="Source-time decisions from any editing agent")
+    selection.add_argument("--editorial-model", help="Optional Ollama model for scene selection and order")
+    parser.add_argument("--scene-model", help="Optional smaller local vision model for scene observations")
+    parser.add_argument("--brief", help="What viewers should see, feel or understand")
+    parser.add_argument("--target-seconds", type=float, help="Desired length for scene selection")
     parser.add_argument("--cache", type=Path, help="Local model observation cache")
     parser.add_argument("--port", type=int, default=11434)
     parser.add_argument("--opening", default="direction on")

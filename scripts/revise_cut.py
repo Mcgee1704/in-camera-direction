@@ -238,6 +238,8 @@ def revise_cut(args, dispatch, read, save, check_source):
               "request": changes["request"], "revision_model": model}
     report["inventory"] = os.path.relpath(inventory, output)
     report["source_root"] = os.path.relpath(source_root, output)
+    if report.get("editorial_review"):
+        report["editorial_review"] = os.path.relpath((base / report["editorial_review"]).resolve(), output)
     report["default_forward_overviews"] = [clip for clip in review["default_forward_overviews"]
                                             if clip in preview["clips"]]
     report["warnings"] = [item for item in review["warnings"] if item["clip"] in preview["clips"]]
