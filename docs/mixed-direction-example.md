@@ -20,4 +20,6 @@ With Python, FFmpeg and eSpeak NG installed, reproduce the example in a new dire
 python3 examples/render_mixed_direction.py /tmp/mixed-direction
 ```
 
+For a listening comparison, add `--compare-room-tone`. Play `muted-preview.mp4` and `finished.mp4` at the same volume. Both use the finished picture and retain the sentence about family visits. Compare the sound entering that sentence at 3.8 seconds and leaving it at 7.6 seconds. The muted preview drops the background during the two directions. The finished version fills those intervals with approved sound from the same recording.
+
 See the [reviewed audio controls](render-plan.md#review-spoken-direction-before-rendering) and the [interactive 360° viewfinder](https://mcgee1704.github.io/in-camera-direction/).
