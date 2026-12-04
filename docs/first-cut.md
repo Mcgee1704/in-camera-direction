@@ -61,6 +61,8 @@ The direct model sees the request, clip names, recorded editorial reasons, curre
 
 List the requested output order, with `from` as a zero-based index into the existing edit segments. Omitted bounds retain the selected segment's original source times. Supply new virtual-camera settings or effects when trimming an authored camera move, so the new segment has its own deliberate timing. The new workspace retains the previous audio restrictions and records the applied changes in `changes.json`. Both versions remain playable. Once the creator approves the cut and sound, render the revised `edit.json` with `--check-direction-audio --timeline` and the approved source audio and ambience ranges.
 
+When a revision moves a scene, find the shared moment in each `preview.timeline.json` by clip ID and source time. Use `changes.json` to distinguish repeated uses of the same take. Read the film frame separately for each version. For example, removing the opening explanation in the bridge scene moves the question at source second 9.25 from film frame 141 to frame 0 at 24 fps. Compare the picture and soundtrack from those two positions to check that the question and answer survived the trim. For the creator's viewing copies, include the old and new openings so the different entrances can be judged in context.
+
 Both preview commands accept `--reserve-mib` (default 1024). They check the output filesystem before starting and monitor it while rendering. When working across machines, check space on each destination before copying sources. Reuse an existing authorized copy when available.
 
 ## Repair a clipped line
