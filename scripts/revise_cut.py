@@ -8,16 +8,18 @@ import sys
 from pathlib import Path
 
 if __package__:
+    from .sphere_reframe import shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .first_cut import render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
+    from sphere_reframe import shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from first_cut import render_preview, withheld_in_segments
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 
 
-EDIT_FIELDS = {"from", "start", "end", "reframe", "effects"}
+EDIT_FIELDS = {"from", "start", "end", "reframe", "effects", "hfov_delta"}
 
 
 REVISION_SCHEMA = {
@@ -35,6 +37,7 @@ REVISION_SCHEMA = {
                     "source_in": {"type": "number"}, "source_out": {"type": "number"},
                     "head_trim_seconds": {"type": "number", "minimum": 0},
                     "tail_trim_seconds": {"type": "number", "minimum": 0},
+                    "hfov_delta": {"type": "number", "minimum": -112, "maximum": 112},
                     "reframe": {"type": "object", "properties": {
                         key: {"type": "number"} for key in ("yaw", "pitch", "roll", "hfov")
                     }},
@@ -100,7 +103,10 @@ def request_changes(port, model_tag, request, base, timeline, rows):
         "beginning, use head_trim_seconds and omit the other time fields. For example, 'vorne eine "
         "Sekunde weg' or 'am Anfang eine Sekunde kürzen' means head_trim_seconds=1, with the original "
         "end intact. To remove time from the end, use tail_trim_seconds. Use source_in or source_out "
-        "only for explicitly specified absolute SOURCE seconds. Reframe is for a static virtual camera "
+        "only for explicitly specified absolute SOURCE seconds. To zoom an existing virtual camera while "
+        "keeping its aim and motion, use hfov_delta in degrees. Ten degrees tighter means -10, "
+        "ten degrees wider means +10. For the entire film apply the delta to every applicable segment. "
+        "Reframe is for a static virtual camera "
         "when explicitly requested and "
         "the selected segment has a virtual camera. Use a complete effects array only if the creator "
         "asks to replace the look with warm or mono. Audio, captions, new material and unseen subjects "
@@ -116,19 +122,25 @@ def request_changes(port, model_tag, request, base, timeline, rows):
         "options": {"temperature": 0, "num_predict": 2048}, "format": REVISION_SCHEMA,
         "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": content}],
     }
+    def validated_changes(response):
+        entries = revision_entries(response, base["segments"])
+        changes = {"version": 1, "request": request, "segments": entries}
+        apply_changes(base, changes)
+        return changes
+
     response = revision_response(port, payload)
     try:
-        entries = revision_entries(response, base["segments"])
+        changes = validated_changes(response)
     except ValueError as error:
         # Give the model one chance to repair an inconsistent structured edit.
         payload["messages"].extend([
             {"role": "assistant", "content": json.dumps(response, ensure_ascii=False)},
             {"role": "user", "content": f"Validation failed: {error} Return the complete corrected "
-                                        "edit. Only retained segments may have adjustments. "
-                                        "Omit adjustments for unchanged segments."},
+                                        "edit. Keep timing fields absent for a lens-only change. "
+                                        "Only retained segments may have adjustments."},
         ])
-        entries = revision_entries(revision_response(port, payload), base["segments"])
-    return {"version": 1, "request": request, "segments": entries}, model
+        changes = validated_changes(revision_response(port, payload))
+    return changes, model
 
 
 def revision_response(port, payload):
@@ -164,13 +176,13 @@ def revision_entries(response, segments):
 
 def model_segment(entry, segments):
     fields = {"from", "source_in", "source_out", "head_trim_seconds", "tail_trim_seconds",
-              "effects", "reframe"}
+              "effects", "reframe", "hfov_delta"}
     if not isinstance(entry, dict) or entry.keys() - fields:
         raise ValueError("Local model returned an invalid picture edit.")
     index = entry.get("from")
     if type(index) is not int or not 0 <= index < len(segments):
         raise ValueError("Local model selected an unknown edit segment.")
-    normalized = {key: entry[key] for key in ("from", "effects", "reframe") if key in entry}
+    normalized = {key: entry[key] for key in ("from", "effects", "reframe", "hfov_delta") if key in entry}
     for boundary, absolute, relative, direction in (
         ("start", "source_in", "head_trim_seconds", 1),
         ("end", "source_out", "tail_trim_seconds", -1),
@@ -223,6 +235,22 @@ def apply_changes(base, changes):
         if trimmed and "effects" not in entry and any(
                 effect.get("type") == "push_in" for effect in original.get("effects", [])):
             raise ValueError("Supply updated effects when trimming an animated crop.")
+        if "hfov_delta" in entry:
+            if "reframe" in entry:
+                raise ValueError("Choose a relative field-of-view adjustment or a replacement camera.")
+            delta = entry["hfov_delta"]
+            if "spherical_layout" in original:
+                layout = original["spherical_layout"]
+                revised["spherical_layout"] = {**layout, "views": [
+                    shift_field_of_view(view, delta) for view in layout["views"]]}
+                kind = layout["kind"]
+            elif "reframe" in original:
+                revised["reframe"] = shift_field_of_view(original["reframe"], delta)
+                kind = "single"
+            else:
+                raise ValueError("A field-of-view adjustment requires a stitched panorama segment.")
+            revised["framing_diagnostics"] = {"reason": "requested field-of-view adjustment",
+                                              "layout": kind, "hfov_delta": delta}
         if "reframe" in entry:
             if "reframe" not in original and "spherical_layout" not in original:
                 raise ValueError("Virtual camera settings require a stitched panorama segment.")

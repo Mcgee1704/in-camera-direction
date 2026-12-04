@@ -61,6 +61,8 @@ Interpret the creator's words against the scene and the verified timeline. Use t
 
 Render it with `revise-cut work/first --changes revision.json --output work/second`. Retain the previous version and preview audio protections. When an existing pair of shots stays together, its transition follows the pair if the outgoing end and incoming start are unchanged. New or retimed boundaries use hard cuts. To replace the transitions, supply the complete `picture_joins` or `audio_joins` list using the revised segment indices. An explicit empty list clears the transitions.
 
+To keep the subject and camera movement while tightening an existing panorama shot, include `{"from": 1, "hfov_delta": -10}` for that segment. This subtracts ten degrees from its horizontal field of view throughout the shot. Use a positive number to widen the view. A split or inset applies the same change to each view. Each resulting lens angle must stay within 8–120 degrees. Use `reframe` for a replacement camera.
+
 ## Hand off from planning-only environments
 
 Give the creator the decision JSON, any 360 observations, available timed transcripts and the exact list of source filenames needed to render. Use the same folder structure when the files enter an execution workspace. Mark unknown source times or audio boundaries for review instead of inventing exact values. A compatible assistant or a manual invocation of the bundled commands can render and check the plan there.

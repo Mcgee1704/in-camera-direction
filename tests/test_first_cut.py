@@ -35,6 +35,29 @@ class WithheldAudioReportTests(unittest.TestCase):
         self.assertEqual(note["end"], 10)
 
 
+class LensRevisionTests(unittest.TestCase):
+    def test_relative_change_keeps_split_and_animated_camera(self):
+        view = {"projection": "equirectangular", "yaw": -130, "keyframes": [
+            {"time": .2, "yaw": -125}, {"time": .4, "hfov": 80}]}
+        layout = {"kind": "split", "views": [view, {**view, "hfov": 100}]}
+        shot = {"clip": "A", "start": 2, "end": 4, "spherical_layout": layout}
+        base = {"segments": [shot]}
+        changes = {"version": 1, "request": "Ten degrees tighter",
+                   "segments": [{"from": 0, "hfov_delta": -10}]}
+        revised = apply_changes(base, changes)["segments"][0]["spherical_layout"]
+        self.assertEqual(revised["kind"], "split")
+        self.assertEqual([v["hfov"] for v in revised["views"]], [80, 90])
+        for camera in revised["views"]:
+            self.assertEqual(camera["yaw"], -130)
+            self.assertEqual(camera["keyframes"], [{"time": .2, "yaw": -125},
+                                                    {"time": .4, "hfov": 70}])
+        self.assertEqual(view["keyframes"][-1]["hfov"], 80)
+        for adjustment in ({"hfov_delta": -73}, {"hfov_delta": True}, {"hfov_delta": 0},
+                           {"hfov_delta": -10, "reframe": {}}, {"hfov_delta": -10, "start": 3}):
+            with self.subTest(adjustment=adjustment), self.assertRaises(ValueError):
+                apply_changes(base, {**changes, "segments": [{"from": 0, **adjustment}]})
+
+
 class RevisionTransitionTests(unittest.TestCase):
     def test_existing_transition_follows_only_the_original_source_edges(self):
         shots = [{"clip": str(i), "start": 2, "end": 5} for i in range(3)]
@@ -72,6 +95,19 @@ class NaturalRevisionTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "conflicting adjustment targets"):
                         request_changes(*args)
                 self.assertEqual(route.call_count, 2)
+
+    def test_invalid_trim_can_be_repaired_as_a_lens_only_edit(self):
+        plan = {"segments": [{"clip": "one", "start": 2, "end": 3,
+                              "reframe": {"yaw": -130, "hfov": 100}}]}
+        timeline = {"segments": [{"start_seconds": 0, "end_seconds": 1}]}
+        responses = [{"status": "ready", "order": [0], "adjustments": [edit]} for edit in
+                     ({"from": 0, "source_in": 0}, {"from": 0, "hfov_delta": -20})]
+        with (patch("scripts.revise_cut.local_model", return_value={"name": "local:small"}),
+              patch("scripts.revise_cut.revision_response", side_effect=responses) as route):
+            result, _ = request_changes(11434, "local:small", "Twenty degrees tighter.",
+                                        plan, timeline, {"one": {"file": "interview.mp4"}})
+        self.assertEqual(route.call_count, 2)
+        self.assertEqual(result["segments"], [{"from": 0, "hfov_delta": -20}])
 
     def test_sends_only_bounded_picture_metadata_and_preserves_creator_request(self):
         plan = {"segments": [{"clip": "one", "start": 10, "end": 14},
