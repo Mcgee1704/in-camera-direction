@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from mcp import ClientSession, StdioServerParameters
@@ -83,6 +84,28 @@ async def check():
             report = json.loads(Path(receipt["technical_review"]).read_text())
             assert receipt["status"] == report["decode"]["status"] == "passed"
             assert report["expectations"]["duration"] == 1.5
+            assert Path(report["source"]) == Path(receipt["movie"])
+            assert not list(delivery.glob(".render-*"))
+
+            # Simulate damage after rendering so the actual verifier rejects the staged file.
+            sys.path.insert(0, str(server.parent))
+            import direction_mcp
+            render = direction_mcp.run_edit
+            def truncate_render(*args):
+                result = render(*args)
+                Path(args[-1]).write_bytes(b"truncated test fixture")
+                return result
+
+            damaged = root / "damaged"
+            with patch.object(direction_mcp, "run_edit", truncate_render):
+                try:
+                    direction_mcp.export_reviewed_cut(str(reviewed_path), str(damaged), "160x90", 24)
+                except ValueError as error:
+                    assert "Export verification failed" in str(error)
+                else:
+                    raise AssertionError("Corrupt export was accepted")
+            assert json.loads((damaged / "export-check.json").read_text())["status"] == "failed"
+            assert {item.name for item in damaged.iterdir()} == {"export-check.json", "final.timeline.json"}
             prompt = await client.get_prompt("direction_editor")
             assert "Act as the editor" in prompt.messages[0].content.text
             result = await client.call_tool(

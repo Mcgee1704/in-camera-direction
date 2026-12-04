@@ -8,8 +8,10 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from mcp.server.fastmcp import FastMCP
+from export_quality import verify_export
 from revise_cut import revision_context
 
 
@@ -83,16 +85,21 @@ def export_reviewed_cut(plan: str, output: str, size: str, fps: int) -> dict:
     movie = folder / "final.mp4"
     report = folder / "export-check.json"
     timeline = movie.with_suffix(".timeline.json")
-    run_edit("render", plan, "--check-direction-audio", "--timeline", "--size", size,
-             "--fps", str(fps), "--output", str(movie))
-    duration = json.loads(timeline.read_text(encoding="utf-8"))["duration_seconds"]
-    try:
-        run_edit("verify-export", str(movie), "--size", size, "--fps", str(fps),
-                 "--duration", str(duration), "--output", str(report))
-    except ValueError as error:
-        if report.is_file():
-            raise ValueError(f"Export verification failed. Inspect {report}") from error
-        raise
+    with tempfile.TemporaryDirectory(prefix=".render-", dir=folder) as staging:
+        candidate = Path(staging) / movie.name
+        run_edit("render", plan, "--check-direction-audio", "--timeline", "--size", size,
+                 "--fps", str(fps), "--output", str(candidate))
+        timeline.hardlink_to(candidate.with_suffix(".timeline.json"))
+        duration = json.loads(timeline.read_text(encoding="utf-8"))["duration_seconds"]
+        measurements = verify_export(candidate, size=tuple(map(int, size.lower().split("x"))),
+                                     fps=fps, duration=duration)
+        measurements["source"] = str(movie)
+        with report.open("x", encoding="utf-8") as file:
+            json.dump(measurements, file, indent=2, allow_nan=False)
+            file.write("\n")
+        if measurements["status"] != "passed":
+            raise ValueError(f"Export verification failed. Inspect {report}")
+        movie.hardlink_to(candidate)
     return {"movie": str(movie), "timeline": str(timeline), "technical_review": str(report),
             "status": "passed"}
 
