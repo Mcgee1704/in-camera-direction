@@ -48,15 +48,18 @@ def inspect_footage(source: str, output: str) -> str:
 
 @server.tool()
 def first_cut(source: str, output: str, transcripts: str | None = None,
-              editorial_plan: str | None = None, opening: str = "direction on",
+              editorial_plan: str | dict | None = None, opening: str = "direction on",
               closing: str = "back to filming", expect_direction: list[str] | None = None,
               stitched: list[str] | None = None, observations: dict[str, str] | None = None,
               vision_model: str | None = None, interview_pair: list[str] | None = None) -> str:
-    """Render a verified preview into a fresh directory. Supply shared paths to transcripts and source-time decisions."""
+    """Render a verified preview into a fresh directory. Pass source-time decisions as an object or server file path."""
     args = ["first-cut", source, "--output", output, "--hash", "--opening", opening, "--closing", closing]
     if transcripts:
         args.extend(["--transcripts", transcripts])
-    if editorial_plan:
+    inline = isinstance(editorial_plan, dict)
+    if inline:
+        args.append("--editorial-plan-stdin")
+    elif editorial_plan is not None:
         args.extend(["--editorial-plan", editorial_plan])
     for clip in expect_direction or []:
         args.extend(["--expect-direction", clip])
@@ -68,7 +71,7 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
         args.extend(["--stitched", clip])
     for clip, observation_file in (observations or {}).items():
         args.extend(["--observations", clip, observation_file])
-    return run_edit(*args)
+    return run_edit(*args, input_text=json.dumps(editorial_plan) if inline else None)
 
 
 @server.tool()

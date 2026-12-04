@@ -1,9 +1,11 @@
 """Orchestrate the existing local editing commands for a reviewable folder preview."""
 
+import json
 import math
 import os
 from pathlib import Path
 import shutil
+import sys
 
 if __package__:
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
@@ -165,7 +167,12 @@ def first_cut(args, dispatch, read, save, check_source):
     args.size = "x".join(size)
     if not 6 <= args.fps <= 240:
         raise ValueError("Choose an output rate from 6 to 240 fps.")
-    if (args.brief is not None or args.scene_model or args.target_seconds is not None) and not (args.editorial_model or args.editorial_plan):
+    has_plan = args.editorial_plan is not None or args.editorial_plan_stdin
+    if has_plan:
+        plan = json.load(sys.stdin) if args.editorial_plan_stdin else read(args.editorial_plan)
+        if not isinstance(plan, dict):
+            raise ValueError("Supply the editorial plan as a version 1 JSON object.")
+    if (args.brief is not None or args.scene_model or args.target_seconds is not None) and not (args.editorial_model or has_plan):
         raise ValueError("Supply an agent --editorial-plan or an optional --editorial-model.")
     if args.brief is not None and not args.brief.strip():
         raise ValueError("Describe what the viewer should see or understand in the cut.")
@@ -214,8 +221,8 @@ def first_cut(args, dispatch, read, save, check_source):
     edit = read(edit_path)
     rows = {row["clip"]: row for row in ready}
     editorial = None
-    if args.editorial_plan:
-        edit, editorial = apply_agent_plan(edit, rows, read(args.editorial_plan), args.fps)
+    if has_plan:
+        edit, editorial = apply_agent_plan(edit, rows, plan, args.fps)
         editorial.update({"brief": args.brief, "target_seconds": args.target_seconds})
     elif args.editorial_model:
         edit, editorial = assemble_first_cut(args, edit, rows, workspace, transcripts, paths, read)
@@ -270,6 +277,7 @@ def add_first_cut_command(commands, dispatch, read, save, check_source):
                         help="Use the vision model to frame two interviewees together in this panorama")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--editorial-plan", type=Path, help="Source-time decisions from any editing agent")
+    selection.add_argument("--editorial-plan-stdin", action="store_true", help="Read source-time decisions as JSON from stdin")
     selection.add_argument("--editorial-model", help="Optional Ollama model for scene selection and order")
     parser.add_argument("--scene-model", help="Optional smaller local vision model for scene observations")
     parser.add_argument("--brief", help="What viewers should see, feel or understand")

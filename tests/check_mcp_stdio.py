@@ -86,6 +86,15 @@ async def check():
                 "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2",
                 "-c:v", "libx264", str(footage / "demo.mp4"),
             ], check=True)
+            inline = root / "inline-first"
+            choice = {"file": "demo.mp4", "start": .5, "end": 1.5, "reason": "Keep the middle second."}
+            decision = {"version": 1, "summary": "Show one second of motion.", "choices": [choice]}
+            result = await client.call_tool("first_cut", {"source": str(footage), "output": str(inline),
+                                                         "editorial_plan": decision})
+            assert not result.isError, result.content
+            selected, = json.loads((inline / "editorial.json").read_text())["selected"]
+            assert all(selected[key] == value for key, value in choice.items())
+            assert json.loads((inline / "preview.timeline.json").read_text())["frame_count"] == 30
             first = root / "first"
             subprocess.run([
                 sys.executable, server.with_name("video_script_injection.py"), "first-cut", footage,
