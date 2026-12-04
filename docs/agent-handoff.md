@@ -103,3 +103,5 @@ For a spoken revision in an audio-capable MCP client, call `get_revision_audio` 
 
 
 For visual review in an image-capable client, call `get_preview_frame` with the verified workspace (`base`) and a zero-based output frame number (`frame`). Share only frames approved for this client. The response pairs a JPEG of the rendered cut with its frame number, frame rate and film time. Inspect adjacent frames across a disputed cut or compare matching moments in two revisions. A single frame can support a framing decision; sound and motion need separate evidence.
+
+For an audio review, call `get_preview_audio` with the verified workspace and an approved interval of up to ten seconds. Give the first film frame and the exclusive end frame. The response includes the interval and a 48 kHz stereo WAV from the rendered preview. Listen across the cut for clipped speech, audible direction and changes in ambience. Record what you heard at that film time. A client without audio input can pass the excerpt to an authorized listener and leave the listening check open.

@@ -152,9 +152,7 @@ def get_revision_context(base: str, include_camera: bool = False) -> dict:
     return revision_context(Path(base), include_camera)
 
 
-@server.tool(structured_output=False)
-def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]:
-    """Return one approved rendered preview frame by zero-based frame number, plus its film time."""
+def reviewed_preview(base: str):
     workspace = Path(base)
     review = json.loads((workspace / "review.json").read_bytes())
     if review.get("status") != "preview_ready":
@@ -163,6 +161,13 @@ def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]
     if review.get("preview") != preview.name or preview.is_symlink() or not preview.is_file():
         raise ValueError("The rendered preview must be present in its review workspace.")
     timeline = json.loads((workspace / review["timeline"]).read_bytes())
+    return preview, timeline
+
+
+@server.tool(structured_output=False)
+def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]:
+    """Return one approved rendered preview frame by zero-based frame number, plus its film time."""
+    preview, timeline = reviewed_preview(base)
     fps = timeline["fps"]
     if type(fps) is not int or fps <= 0 or not 0 <= frame < timeline["frame_count"]:
         raise ValueError("Choose an existing preview frame using its zero-based index.")
@@ -180,6 +185,40 @@ def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]
                                                       "film_seconds": frame / fps})),
             ImageContent(type="image", mimeType="image/jpeg",
                          data=base64.b64encode(result.stdout).decode("ascii"))]
+
+
+@server.tool(structured_output=False)
+def get_preview_audio(base: str, start_frame: int, end_frame: int) -> list[TextContent | AudioContent]:
+    """Return up to ten seconds of approved rendered stereo sound. The end frame is exclusive."""
+    preview, timeline = reviewed_preview(base)
+    fps = timeline["fps"]
+    if not 0 <= start_frame < end_frame <= timeline["frame_count"] or end_frame - start_frame > 10 * fps:
+        raise ValueError("Choose a nonempty interval of at most ten seconds within the preview.")
+    rate = 48000
+    first = round(start_frame * rate / fps)
+    last = round(end_frame * rate / fps)
+    # Decode some preceding AAC packets to restore the decoder's overlap state.
+    seek = max(0, start_frame // fps - 1)
+    offset = seek * rate
+    audio = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-ss", str(seek), "-protocol_whitelist", "file",
+        "-f", "mov", "-i", str(preview), "-map", "0:a:0", "-vn",
+        "-af", f"aresample={rate},atrim=start_sample={first-offset}:end_sample={last-offset}",
+        "-ac", "2", "-f", "s16le", "pipe:1",
+    ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    if audio.returncode or len(audio.stdout) != (last - first) * 4:
+        raise ValueError("Could not decode the full requested preview audio interval.")
+    label = {"start_frame": start_frame, "end_frame": end_frame, "fps": fps}
+    return [TextContent(type="text", text=json.dumps(label)), wav_content(audio.stdout, rate, 2)]
+
+
+def wav_content(samples: bytes, rate: int, channels: int) -> AudioContent:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as recording:
+        recording.setparams((channels, 2, rate, 0, "NONE", "not compressed"))
+        recording.writeframes(samples)
+    return AudioContent(type="audio", mimeType="audio/wav",
+                        data=base64.b64encode(buffer.getvalue()).decode("ascii"))
 
 
 @server.tool(structured_output=False)
@@ -201,12 +240,7 @@ def get_revision_audio(request_audio: str) -> AudioContent:
         raise ValueError("Could not decode the feedback audio. Supply a playable voice note.")
     if len(result.stdout) > seconds * rate * 2:
         raise ValueError("Split feedback longer than two minutes before submitting it.")
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as recording:
-        recording.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-        recording.writeframes(result.stdout)
-    return AudioContent(type="audio", mimeType="audio/wav",
-                        data=base64.b64encode(buffer.getvalue()).decode("ascii"))
+    return wav_content(result.stdout, rate, 1)
 
 
 @server.tool()

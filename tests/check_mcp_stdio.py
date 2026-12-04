@@ -163,6 +163,17 @@ async def check():
             assert not result.isError, result.content
             assert json.loads((revised / "changes.json").read_text()) == changes
             assert json.loads((revised / "preview.timeline.json").read_text())["frame_count"] == 36
+            audio = await client.call_tool("get_preview_audio", {"base": str(revised), "start_frame": 1,
+                                                                "end_frame": 35})
+            assert not audio.isError, audio.content
+            label, block = audio.content
+            assert json.loads(label.text) == {"start_frame": 1, "end_frame": 35, "fps": 24}
+            with wave.open(io.BytesIO(base64.b64decode(block.data)), "rb") as reader:
+                assert (reader.getnchannels(), reader.getframerate(), reader.getnframes()) == (2, 48000, 68000)
+                assert not any(reader.readframes(reader.getnframes()))
+            outside_audio = await client.call_tool("get_preview_audio", {"base": str(revised), "start_frame": 1,
+                                                                       "end_frame": 37})
+            assert outside_audio.isError
             for index in (0, 1, 23, 35):
                 result = await client.call_tool("get_preview_frame", {"base": str(revised), "frame": index})
                 label, picture = result.content
