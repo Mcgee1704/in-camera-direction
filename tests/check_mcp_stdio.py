@@ -86,6 +86,26 @@ async def check():
                 "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2",
                 "-c:v", "libx264", str(footage / "demo.mp4"),
             ], check=True)
+            inspection = await client.call_tool("inspect_footage", {"source": str(footage),
+                                                                  "output": str(root / "catalog-evidence")})
+            assert not inspection.isError, inspection.content
+            inventory = inspection.content[0].text
+            result = await client.call_tool("get_source_catalog", {"inventory": inventory, "limit": 1})
+            catalog = json.loads(result.content[0].text)
+            source, = catalog["sources"]
+            assert catalog["total"] == 1 and source["file"] == "demo.mp4" and source["duration_seconds"] == 2
+            assert len(source["sample_seconds"]) == 3 and not source["has_audio"]
+            result = await client.call_tool("get_source_sample", {"inventory": inventory,
+                                                                 "clip": source["clip"], "sample": 2})
+            label, image = result.content
+            assert json.loads(label.text)["source_seconds"] == source["sample_seconds"][2]
+            sample = json.loads(Path(inventory).read_bytes())["sources"][0]["frames"][2]
+            assert base64.b64decode(image.data) == (Path(inventory).parent / sample["file"]).read_bytes()
+            empty = await client.call_tool("get_source_catalog", {"inventory": inventory, "offset": 1})
+            assert not json.loads(empty.content[0].text)["sources"]
+            invalid = await client.call_tool("get_source_sample", {"inventory": inventory,
+                                                                  "clip": source["clip"], "sample": -1})
+            assert invalid.isError
             inline = root / "inline-first"
             choice = {"file": "demo.mp4", "start": .5, "end": 1.5, "reason": "Keep the middle second."}
             decision = {"version": 1, "summary": "Show one second of motion.", "choices": [choice]}

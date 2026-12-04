@@ -46,6 +46,52 @@ def inspect_footage(source: str, output: str) -> str:
     return run_edit("inspect", source, "--output", output, "--hash")
 
 
+def inventory_sources(inventory):
+    location = Path(inventory)
+    if location.name != "inventory.json":
+        raise ValueError("Choose the inventory.json produced by inspect_footage.")
+    document = json.loads(location.read_bytes())
+    if document.get("version") != 1 or not isinstance(document.get("sources"), list):
+        raise ValueError("Expected a version 1 footage inventory.")
+    return document["sources"]
+
+
+@server.tool()
+def get_source_catalog(inventory: str, offset: int = 0, limit: int = 50) -> dict:
+    """List relative filenames, source durations and available sample times from an approved inventory."""
+    if offset < 0 or not 1 <= limit <= 100:
+        raise ValueError("Use a nonnegative offset and a limit between 1 and 100.")
+    rows = inventory_sources(inventory)
+    sources = []
+    for row in rows[offset:offset + limit]:
+        item = {key: row[key] for key in ("file", "clip", "status", "duration_seconds",
+                                          "encoded_size", "projection_metadata") if key in row}
+        item["sample_seconds"] = [frame["seek_seconds"] for frame in row.get("frames", [])]
+        if "audio" in row:
+            item["has_audio"] = bool(row["audio"])
+        sources.append(item)
+    return {"version": 1, "total": len(rows), "offset": offset, "sources": sources}
+
+
+@server.tool(structured_output=False)
+def get_source_sample(inventory: str, clip: str, sample: int) -> list[TextContent | ImageContent]:
+    """Return one approved source JPEG and its source time using the zero-based catalog sample index."""
+    row = next((row for row in inventory_sources(inventory) if row.get("clip") == clip), None)
+    if not row or not 0 <= sample < len(row.get("frames", [])):
+        raise ValueError("Choose a clip and an existing sample index from get_source_catalog.")
+    frame = row["frames"][sample]
+    directory = Path(inventory).resolve().parent
+    path = (directory / frame["file"]).resolve(strict=True)
+    if path.parent != directory / "frames" or path.suffix != ".jpg":
+        raise ValueError("The sample must be an inventory JPEG in the frames directory.")
+    data = path.read_bytes()
+    if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
+        raise ValueError("The inventory sample is not a complete JPEG.")
+    label = {"clip": clip, "sample": sample, "source_seconds": frame["seek_seconds"]}
+    return [TextContent(type="text", text=json.dumps(label)),
+            ImageContent(type="image", mimeType="image/jpeg", data=base64.b64encode(data).decode("ascii"))]
+
+
 @server.tool()
 def first_cut(source: str, output: str, transcripts: str | None = None,
               editorial_plan: str | dict | None = None, opening: str = "direction on",
