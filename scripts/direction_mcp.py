@@ -163,6 +163,37 @@ def get_revision_context(base: str, include_camera: bool = False) -> dict:
     return revision_context(Path(base), include_camera)
 
 
+@server.tool()
+def get_shot_history(base: str, segment: int) -> dict:
+    """Trace one shot through verified parent workspaces to locate an earlier trim boundary."""
+    workspace = Path(base).resolve()
+    seen = set()
+    history = []
+    clip_id = None
+    while workspace not in seen:
+        seen.add(workspace)
+        _, timeline = reviewed_preview(str(workspace))
+        if not 0 <= segment < len(timeline["segments"]):
+            raise ValueError("Choose an existing segment from the revision context.")
+        shot = timeline["segments"][segment]
+        if clip_id is not None and shot["clip"] != clip_id:
+            raise ValueError("The recorded revision chain refers to a different source clip.")
+        clip_id = shot["clip"]
+        history.append({"base": str(workspace), "segment": segment,
+                        "source_seconds": shot["source_range"],
+                        "film_seconds": [shot["start_seconds"], shot["end_seconds"]]})
+        review = json.loads((workspace / "review.json").read_bytes())
+        if "parent" not in review:
+            return {"version": 1, "history": history}
+        changes = json.loads((workspace / "changes.json").read_bytes())
+        segment = changes["segments"][segment]["from"]
+        workspace = (workspace / review["parent"]).resolve()
+        if "parent_timeline_sha256" in changes:
+            if revision_context(workspace)["parent_timeline_sha256"] != changes["parent_timeline_sha256"]:
+                raise ValueError("The recorded parent timeline has changed.")
+    raise ValueError("The revision history contains a cycle.")
+
+
 def reviewed_preview(base: str):
     workspace = Path(base)
     review = json.loads((workspace / "review.json").read_bytes())

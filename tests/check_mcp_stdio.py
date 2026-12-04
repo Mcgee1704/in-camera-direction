@@ -172,6 +172,11 @@ async def check():
             assert not result.isError, result.content
             assert json.loads((revised / "changes.json").read_text()) == changes
             assert json.loads((revised / "preview.timeline.json").read_text())["frame_count"] == 36
+            lineage = await client.call_tool("get_shot_history", {"base": str(revised), "segment": 0})
+            assert not lineage.isError, lineage.content
+            history = json.loads(lineage.content[0].text)["history"]
+            assert [(step["base"], step["segment"], step["source_seconds"]) for step in history] == [
+                (str(revised), 0, [.5, 2]), (str(first), 0, [0, 2])]
             audio = await client.call_tool("get_preview_audio", {"base": str(revised), "start_frame": 1,
                                                                 "end_frame": 35})
             assert not audio.isError, audio.content
