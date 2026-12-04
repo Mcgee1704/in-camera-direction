@@ -393,7 +393,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
     # Older review versions store their transcripts next to the original evidence folder.
     transcripts = ((base / review["transcripts"]).resolve() if "transcripts" in review
                    else inventory.parent.parent / "transcripts")
-    artifacts = render_preview(output, preview, dispatch, read, save, args.reserve_mib, transcripts)
+    artifacts = render_preview(output, preview, dispatch, read, save, args.reserve_mib, transcripts,
+                               check_audio=review.get("direction_audio_checked", False))
     report = {**review, **artifacts, "status": "preview_ready", "edit_plan": "edit.json",
               "parent": os.path.relpath(base, output), "picture_order": "creator revision",
               "request": changes["request"], "revision_model": model}

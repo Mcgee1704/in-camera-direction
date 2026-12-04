@@ -186,6 +186,12 @@ async def check():
             assert not finished.isError, finished.content
             assert json.loads(finished.content[0].text)["status"] == "passed"
             assert json.loads((final / "film.timeline.json").read_bytes())["frame_count"] == 36
+            next_cut = root / "after-master"
+            clipped = await client.call_tool("revise_cut", {"base": str(final), "output": str(next_cut),
+                "changes": {"version": 1, "request": "Trim the last half second.", "segments": [{"from": 0, "end": 1.5}]}})
+            assert not clipped.isError, clipped.content
+            assert json.loads((next_cut / "review.json").read_bytes())["direction_audio_checked"]
+            assert json.loads((next_cut / "preview.timeline.json").read_bytes())["frame_count"] == 24
             lineage = await client.call_tool("get_shot_history", {"base": str(revised), "segment": 0})
             assert not lineage.isError, lineage.content
             history = json.loads(lineage.content[0].text)["history"]

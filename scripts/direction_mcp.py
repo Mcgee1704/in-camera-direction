@@ -19,7 +19,9 @@ import wave
 from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
-from folder_draft import check_source
+from dialogue_edges import review_dialogue_edges
+from first_cut import withheld_in_segments
+from folder_draft import check_source, load_json
 from revise_cut import rebase_sources, revision_context
 from source_evidence import NATIVE_360_EXTENSIONS, probe_media
 
@@ -201,8 +203,10 @@ def reviewed_preview(base: str):
     review = json.loads((workspace / "review.json").read_bytes())
     if review.get("status") != "preview_ready":
         raise ValueError("Choose a verified preview workspace.")
-    preview = workspace / "preview.mp4"
-    if review.get("preview") != preview.name or preview.is_symlink() or not preview.is_file():
+    if review.get("preview") not in ("preview.mp4", "film.mp4"):
+        raise ValueError("Choose a rendered preview or reviewed film.")
+    preview = workspace / review["preview"]
+    if preview.is_symlink() or not preview.is_file():
         raise ValueError("The rendered preview must be present in its review workspace.")
     timeline = json.loads((workspace / review["timeline"]).read_bytes())
     return preview, timeline
@@ -352,6 +356,31 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
     run_edit("verify-export", str(movie), "--size", size, "--fps", str(timeline["fps"]),
              "--duration", str(timeline["duration_seconds"]), "--output", str(report))
     verification = json.loads(report.read_bytes())
+    # Keep a revision-ready workspace around the same media export.
+    (destination / "preview-plan.json").write_bytes(edit.read_bytes())
+    mapping = load_json(movie.with_suffix(".timeline.json"))
+    repairs = {clip: [{"start": r["start"], "end": r["end"], "reason": "ambience_replacement"}
+                      for r in data.get("ambience", [])] for clip, data in plan["clips"].items()}
+    inventory_path = (workspace / review["inventory"]).resolve()
+    transcripts = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
+                   else inventory_path.parent.parent / "transcripts")
+    final_review = {**review, "direction_audio_checked": True, "preview": movie.name,
+                    "timeline": movie.with_suffix(".timeline.json").name, "technical_review": report.name,
+                    "parent": os.path.relpath(workspace, destination),
+                    "inventory": os.path.relpath(inventory_path, destination),
+                    "source_root": os.path.relpath(source_root, destination),
+                    "transcripts": os.path.relpath(transcripts, destination),
+                    "dialogue_review": review_dialogue_edges(mapping, transcripts, load_json),
+                    "audio_withheld_in_preview": withheld_in_segments(repairs, plan["segments"])}
+    for key in ("editorial_review", "request_transcript"):
+        if key in review:
+            final_review[key] = os.path.relpath(workspace / review[key], destination)
+    changes = {"version": 1, "request": "Apply the reviewed soundtrack.",
+               "parent_preview_sha256": parent_preview_sha256,
+               "parent_timeline_sha256": revision_context(workspace)["parent_timeline_sha256"],
+               "segments": [{"from": i} for i in range(len(plan["segments"]))]}
+    (destination / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
+    (destination / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
     return {"movie": str(movie), "plan": str(edit), "timeline": str(movie.with_suffix(".timeline.json")),
             "verification": str(report), "status": verification["status"], "warnings": verification["warnings"]}
 

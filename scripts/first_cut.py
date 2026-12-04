@@ -133,12 +133,13 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
     return reframes, neutral
 
 
-def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transcripts):
+def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transcripts, check_audio=False):
     preview_plan = workspace / "preview-plan.json"
     save(preview_plan, preview)
     output = workspace / "preview.mp4"
     report = workspace / "export-check.json"
-    dispatch("render", preview_plan, "--timeline", "--reserve-mib", str(reserve_mib), "--output", output)
+    audio_flags = ["--check-direction-audio"] if check_audio else []
+    dispatch("render", preview_plan, "--timeline", *audio_flags, "--reserve-mib", str(reserve_mib), "--output", output)
     timeline = output.with_suffix(".timeline.json")
     mapping = read(timeline)
     duration = mapping["duration_seconds"]
