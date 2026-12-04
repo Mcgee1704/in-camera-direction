@@ -14,6 +14,8 @@ With `--editorial-plan`, the current assistant's [source-time handoff](agent-han
 
 Supply word-timed transcripts as `<clip-id>.json` files. Use the same letter case and paths as the source inventory. You can also supply `--transcribe-provider` with the [video-cut transcription provider](https://github.com/broomva/skills/tree/main/skills/video/video-cut) and `--language` when needed. A confirmed speech-free clip can use a transcript with an empty `words` array. The preview silences detected direction cues and withholds uncertain source audio. Its review report identifies those source intervals. Make an audience-ready soundtrack from approved dialogue and matched room tone after listening. See [reviewed audio controls](render-plan.md#review-spoken-direction-before-rendering).
 
+For clips known to contain spoken direction, pass one `--expect-direction RELATIVE_FILE` per source. If the transcript misses the opening cue entirely, the preview withholds that source's audio and records `expected_direction_not_found` in `review.json`. Check the recording and correct the timed transcript before restoring audio. A detected cue does not establish that every other cue in the same take was detected.
+
 | Artifact | Use |
 | --- | --- |
 | `preview.mp4` | Watch the first review version |

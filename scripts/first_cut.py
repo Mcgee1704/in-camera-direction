@@ -49,6 +49,8 @@ def preview_edit(edit, inventory_rows):
     withheld = {}
     missing = {item["clip"] for item in edit["draft_review"]["warnings"]
                if item["code"] == "transcript_missing"}
+    unmatched = {item["clip"] for item in edit["draft_review"]["warnings"]
+                 if item["code"] == "expected_direction_not_found"}
     clips = {}
     for clip_id, clip in edit["clips"].items():
         row = inventory_rows[clip_id]
@@ -63,6 +65,8 @@ def preview_edit(edit, inventory_rows):
                 restrictions.append((note["start"], duration, "unconfirmed_direction_boundary"))
         if clip_id in missing:
             restrictions = [(0, duration, "speech_not_reviewed")]
+        elif clip_id in unmatched:
+            restrictions = [(0, duration, "expected_direction_not_found")]
         if restrictions:
             withheld[clip_id] = [{"start": start, "end": end, "reason": reason}
                                  for start, end, reason in restrictions]
@@ -171,6 +175,9 @@ def first_cut(args, dispatch, read, save, check_source):
     by_file = {row["file"]: row for row in ready}
     if set(args.stitched) - by_file.keys():
         raise ValueError("Each --stitched path must name a ready file relative to the footage folder.")
+    if any(path not in by_file or not by_file[path].get("audio") for path in args.expect_direction):
+        raise ValueError("Each --expect-direction path must name a ready source with audio.")
+    expected_direction = {by_file[path]["clip"] for path in args.expect_direction}
     # Check against the same source identity and path rules used by the folder draft.
     paths = {row["clip"]: check_source(row, source)[0] for row in ready}
     panorama_ids = {row["clip"] for row in ready if row["projection_metadata"] == "equirectangular"}
@@ -200,6 +207,9 @@ def first_cut(args, dispatch, read, save, check_source):
         edit, editorial = assemble_first_cut(args, edit, rows, workspace, transcripts, paths, read)
     if editorial:
         save(workspace / "editorial.json", editorial)
+    for clip_id in sorted(expected_direction.intersection(edit["clips"])):
+        if not edit["clips"][clip_id]["direction_notes"]:
+            edit["draft_review"]["warnings"].append({"clip": clip_id, "code": "expected_direction_not_found"})
     preview, withheld = preview_edit(edit, rows)
     # Keep one exact frame grid for the preview and future revisions.
     delivery = {"version": 1, "output_size": list(map(int, size)), "fps": args.fps}
@@ -250,6 +260,8 @@ def add_first_cut_command(commands, dispatch, read, save, check_source):
     parser.add_argument("--target-seconds", type=float, help="Desired length for scene selection")
     parser.add_argument("--cache", type=Path, help="Local model observation cache")
     parser.add_argument("--port", type=int, default=11434)
+    parser.add_argument("--expect-direction", action="append", default=[], metavar="RELATIVE_FILE",
+                        help="Withhold preview audio if this source has no recognized direction note")
     parser.add_argument("--opening", default="direction on")
     parser.add_argument("--closing", default="back to filming")
     parser.add_argument("--size", default="1920x1080")

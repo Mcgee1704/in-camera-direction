@@ -169,6 +169,33 @@ class FirstCutTests(unittest.TestCase):
             self.assertNotEqual(duplicate.returncode, 0)
             self.assertEqual(json.loads((workspace / "review.json").read_text()), review)
 
+    def test_preview_withholds_audio_when_transcript_misses_expected_cue(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            footage, transcripts = root / "footage", root / "transcripts"
+            footage.mkdir()
+            transcripts.mkdir()
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1",
+                            "-f", "lavfi", "-i", "sine=frequency=340:duration=1",
+                            "-c:v", "libx264", "-c:a", "aac", footage / "scene.mp4"], check=True)
+            clip_id = stable_id("scene.mp4")
+            (transcripts / f"{clip_id}.json").write_text(json.dumps({
+                "words": [{"word": "Hier", "start": .1, "end": .4}]}))
+            out = root / "first"
+            result = run_cli("first-cut", footage, "--size", "160x90", "--transcripts", transcripts,
+                             "--expect-direction", "scene.mp4", "--output", out)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            edit = json.loads((out / "edit.json").read_text())
+            self.assertIn({"clip": clip_id, "code": "expected_direction_not_found"},
+                          edit["draft_review"]["warnings"])
+            report = json.loads((out / "review.json").read_text())
+            self.assertEqual(report["audio_withheld_in_preview"][clip_id],
+                             [{"start": 0, "end": 1, "reason": "expected_direction_not_found"}])
+            samples = subprocess.check_output(["ffmpeg", "-v", "error", "-i", out / "preview.mp4",
+                                               "-vn", "-f", "s16le", "-"])
+            self.assertTrue(samples)
+            self.assertFalse(any(samples))
+
     def test_space_preflight_leaves_no_partial_workspace(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
