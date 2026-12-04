@@ -5,6 +5,7 @@
 """Start the editing tools on stdio in a trusted, shared editing workspace."""
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -18,7 +19,8 @@ import wave
 from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
-from revise_cut import revision_context
+from folder_draft import check_source
+from revise_cut import rebase_sources, revision_context
 from source_evidence import NATIVE_360_EXTENSIONS, probe_media
 
 
@@ -318,6 +320,40 @@ def revise_cut(base: str, changes: str | dict, output: str) -> str:
     if isinstance(changes, dict):
         return run_edit("revise-cut", base, "--changes-stdin", "--output", output, input_text=json.dumps(changes))
     return run_edit("revise-cut", base, "--changes", changes, "--output", output)
+
+
+@server.tool()
+def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, sound_reviews: dict[str, dict]) -> dict:
+    """Finish the verified picture cut with reviewed source-time audio decisions keyed by clip ID."""
+    workspace = Path(base).resolve()
+    destination = Path(output).resolve()
+    _, timeline = reviewed_preview(str(workspace))
+    review = json.loads((workspace / "review.json").read_bytes())
+    raw_plan = (workspace / "preview-plan.json").read_bytes()
+    if hashlib.sha256(raw_plan).hexdigest() != parent_preview_sha256:
+        raise ValueError("Sound review refers to a different preview plan.")
+    inventory = json.loads((workspace / review["inventory"]).read_bytes())
+    rows = {row["clip"]: row for row in inventory["sources"] if row["status"] == "ready"}
+    source_root = (workspace / review["source_root"]).resolve()
+    if destination.is_relative_to(source_root):
+        raise ValueError("Choose a fresh export folder outside the source material.")
+    plan = rebase_sources(json.loads(raw_plan), workspace, destination, source_root, rows, check_source)
+    for clip, decision in sound_reviews.items():
+        if clip not in plan["clips"] or decision.keys() - {"direction_review", "ambience", "mute"}:
+            raise ValueError("Supply only reviewed audio fields for clips in the current picture cut.")
+        plan["clips"][clip].update(decision)
+    destination.mkdir(parents=True, exist_ok=False)
+    edit = destination / "edit.json"
+    edit.write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    movie = destination / "film.mp4"
+    run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
+    report = destination / "export-check.json"
+    size = "x".join(map(str, plan["delivery"]["output_size"]))
+    run_edit("verify-export", str(movie), "--size", size, "--fps", str(timeline["fps"]),
+             "--duration", str(timeline["duration_seconds"]), "--output", str(report))
+    verification = json.loads(report.read_bytes())
+    return {"movie": str(movie), "plan": str(edit), "timeline": str(movie.with_suffix(".timeline.json")),
+            "verification": str(report), "status": verification["status"], "warnings": verification["warnings"]}
 
 
 @server.tool()

@@ -178,6 +178,14 @@ async def check():
             assert review["frame_count"] == 36 and review["export_status"] == "passed"
             assert review["dialogue_review"]["possible_word_cuts"] == [] and review["withheld_audio"] == []
             assert "audio_silence" in [w["code"] for w in review["technical_warnings"]]
+            linked = await client.call_tool("get_revision_context", {"base": str(revised), "include_camera": True})
+            fingerprint = json.loads(linked.content[0].text)["parent_preview_sha256"]
+            final = root / "master"
+            finished = await client.call_tool("export_reviewed_cut", {"base": str(revised), "output": str(final),
+                "parent_preview_sha256": fingerprint, "sound_reviews": {}})
+            assert not finished.isError, finished.content
+            assert json.loads(finished.content[0].text)["status"] == "passed"
+            assert json.loads((final / "film.timeline.json").read_bytes())["frame_count"] == 36
             lineage = await client.call_tool("get_shot_history", {"base": str(revised), "segment": 0})
             assert not lineage.isError, lineage.content
             history = json.loads(lineage.content[0].text)["history"]
