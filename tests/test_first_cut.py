@@ -26,7 +26,8 @@ def stable_id(name):
 class NaturalRevisionTests(unittest.TestCase):
     def test_sends_only_bounded_picture_metadata_and_preserves_creator_request(self):
         plan = {"segments": [{"clip": "one", "start": 10, "end": 14},
-                             {"clip": "two", "start": 0, "end": 5}],
+                             {"clip": "two", "start": 0, "end": 5,
+                              "editorial": {"reason": "The clock tower fills the frame."}}],
                 "clips": {"one": {"file": "/private/source.mp4", "direction_notes": ["private words"]}}}
         timeline = {"segments": [{"start_seconds": 0, "end_seconds": 4},
                                  {"start_seconds": 4, "end_seconds": 9}]}
@@ -45,6 +46,9 @@ class NaturalRevisionTests(unittest.TestCase):
         self.assertEqual(selected, model)
         request = route.call_args.args[2]
         self.assertEqual(request["model"], "local:small:local")
+        scenes = json.loads(request["messages"][1]["content"])["segments"]
+        self.assertEqual(scenes[1]["editorial_reason"], "The clock tower fills the frame.")
+        self.assertIsNone(scenes[0]["editorial_reason"])
         self.assertNotIn("/private/", str(request))
         self.assertNotIn("private words", str(request))
         self.assertNotIn("images", request["messages"][1])

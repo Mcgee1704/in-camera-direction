@@ -16,4 +16,4 @@ Record the selected model, reason and evidence size in the review notes. A provi
 
 ## Codex controller
 
-If Codex has the existing `model-switch` skill and its controller, use that skill for same-task Sol/Luna transitions. Apply its package boundaries, controller checks and verification before describing a transfer as complete. A hosted client can use the portable evidence handoff above even when that Codex controller is unavailable. The editing skill does not register controllers or initiate cross-provider transfers.
+If Codex has the existing `model-switch` skill and its controller, use that skill for same-task model changes. Choose Sol or Luna for suitable implementation and routine packages. Use Astra for a scoped audit when the registered controller supports it. Apply its package boundaries, controller checks and verification before describing a transfer as complete. A hosted client can use the portable evidence handoff above even when that Codex controller is unavailable. The editing skill does not register controllers or initiate cross-provider transfers.

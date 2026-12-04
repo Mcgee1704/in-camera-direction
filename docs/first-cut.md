@@ -32,7 +32,9 @@ python3 scripts/video_script_injection.py revise-cut work/first \
   --local-model MODEL --output work/revision-02
 ```
 
-The direct model sees the request, clip names, current treatments and the corresponding source and film times. For decisions that need visible scene evidence or audio review, have the assistant inspect the relevant source moments and supply a deterministic `--changes` file:
+For recorded feedback, transcribe the voice note in its original language and check that the scene names, order and quantities are intelligible. Pass the transcript as the request. Keep the recording separate from the film soundtrack.
+
+The direct model sees the request, clip names, recorded editorial reasons, current treatments and the corresponding source and film times. For decisions that need visible scene evidence or audio review, have the assistant inspect the relevant source moments and supply a deterministic `--changes` file:
 
 ```json
 {
