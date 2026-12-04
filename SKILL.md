@@ -23,6 +23,8 @@ Accept requests such as “Open on the bench, stay on the reaction a little long
 
 For audience-ready output, preserve suitable location sound and viewer-facing dialogue. Cut around private direction or use a reviewed same-scene ambience replacement. If the removed speaker would be visible, choose a useful alternate view with appropriate timing. A preview can withhold uncertain audio pending this review. Read [render plan and reviewed audio](docs/render-plan.md#review-spoken-direction-before-rendering) when preparing the final soundtrack.
 
+Check `dialogue_review.possible_word_cuts` in the preview report. Listen on both sides of each flagged edge and decide which complete phrase belongs in the scene. When a trim removed the opening or ending of a line, recover it from the version that still contains the line, following [dialogue repair](docs/first-cut.md#repair-a-clipped-line). Render and check the correction before delivery.
+
 Decode the export and check the intended dimensions, rate and duration. Review picture continuity, speech, ambience and framing at the intended viewing size. Preserve the editable version and explain the important decisions or remaining issues by clip and time.
 
 For a model change, follow the [model switch](docs/model-switch.md). Reuse the verified cut and relevant evidence. In Codex, follow the installed `model-switch` skill when using its controller.
