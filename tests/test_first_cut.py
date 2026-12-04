@@ -150,6 +150,20 @@ class FirstCutTests(unittest.TestCase):
             self.assertGreater(peak(revised_samples, 2.91, 3), 1000)
             self.assertEqual(json.loads((version / "export-check.json").read_text())["status"], "passed")
 
+            # An audio-only request with no recognized words must stop before model selection.
+            voice = root / "feedback.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc",
+                            "-t", "0.1", voice], check=True)
+            provider = root / "empty_provider.py"
+            provider.write_text("import sys\nfrom pathlib import Path\n"
+                                "d = Path(sys.argv[sys.argv.index('--edit-dir')+1]) / 'transcripts'\n"
+                                "d.mkdir()\n(d / 'feedback.json').write_text('{\"words\": []}')\n")
+            silent = root / "silent-revision"
+            failed = run_cli("revise-cut", workspace, "--request-audio", voice,
+                             "--local-model", "unused", "--transcribe-provider", provider, "--output", silent)
+            self.assertIn("No words were recognized", failed.stderr)
+            self.assertFalse(silent.exists())
+
             change.write_text(json.dumps({"version": 1, "request": "Extend the clip.",
                                           "segments": [{"from": 0, "start": 0, "end": 10}]}))
             invalid = workspace / "invalid"

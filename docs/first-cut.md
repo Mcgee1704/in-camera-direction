@@ -34,7 +34,15 @@ python3 scripts/video_script_injection.py revise-cut work/first \
   --local-model MODEL --output work/revision-02
 ```
 
-For recorded feedback, transcribe the voice note in its original language and check that the scene names, order and quantities are intelligible. Pass the transcript as the request. Keep the recording separate from the film soundtrack.
+For recorded feedback, give the voice note directly to the local revision workflow. Use a transcription provider compatible with the first-cut command and an installed revision model:
+
+```bash
+python3 scripts/video_script_injection.py revise-cut work/first \
+  --request-audio feedback.wav --transcribe-provider /path/to/transcribe_local.py \
+  --language de --local-model MODEL --output work/revision-02
+```
+
+Compare the recognized words in `request-transcript.json` with the recording, especially scene names, order and quantities. The recording stays separate from the film soundtrack. Assistants with their own speech tools can interpret the recording and supply the same source-time changes through `--changes`.
 
 The direct model sees the request, clip names, recorded editorial reasons, current treatments and the corresponding source and film times. For decisions that need visible scene evidence or audio review, have the assistant inspect the relevant source moments and supply a deterministic `--changes` file:
 

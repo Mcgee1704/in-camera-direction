@@ -209,7 +209,7 @@ def rebase_sources(plan, base, output, source_root, rows, check_source):
 
 
 
-def revise_cut(args, dispatch, read, save, check_source):
+def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
     base, output = args.base.resolve(), args.output.resolve()
     check_workspace_space(output, args.reserve_mib)
     review = read(base / "review.json")
@@ -222,11 +222,21 @@ def revise_cut(args, dispatch, read, save, check_source):
     inventory = (base / review["inventory"]).resolve()
     source_root = (base / review["source_root"]).resolve()
     rows = {row["clip"]: row for row in read(inventory)["sources"] if row["status"] == "ready"}
-    if args.request is not None:
-        if not args.local_model or not args.request.strip():
+    request = args.request
+    transcript = None
+    if args.request_audio is not None:
+        if not args.transcribe_provider or not args.local_model:
+            raise ValueError("A voice revision requires --transcribe-provider and --local-model.")
+        transcript = transcribe_words(args.request_audio, args.transcribe_provider, args.speech_model,
+                                      args.language, output.parent)
+        request = " ".join(entry["word"].strip() for entry in transcript["words"]).strip()
+        if not any(char.isalnum() for char in request):
+            raise ValueError("No words were recognized in the revision recording.")
+    if request is not None:
+        if not args.local_model or not request.strip():
             raise ValueError("Natural-language revisions require a request and an installed --local-model.")
         timeline = read(base / review["timeline"])
-        changes, model = request_changes(args.port, args.local_model, args.request, editable, timeline, rows)
+        changes, model = request_changes(args.port, args.local_model, request, editable, timeline, rows)
     else:
         changes, model = read(args.changes), None
     revision = rebase_sources(apply_changes(editable, changes), base, output, source_root, rows, check_source)
@@ -240,6 +250,11 @@ def revise_cut(args, dispatch, read, save, check_source):
     report = {**review, **artifacts, "status": "preview_ready", "edit_plan": "edit.json",
               "parent": os.path.relpath(base, output), "picture_order": "creator revision",
               "request": changes["request"], "revision_model": model}
+    if transcript is not None:
+        save(output / "request-transcript.json", {"words": transcript["words"]})
+        report["request_transcript"] = "request-transcript.json"
+    else:
+        report.pop("request_transcript", None)
     report["inventory"] = os.path.relpath(inventory, output)
     report["source_root"] = os.path.relpath(source_root, output)
     selected = [{"clip": segment["clip"], "file": rows[segment["clip"]]["file"],
@@ -261,15 +276,19 @@ def revise_cut(args, dispatch, read, save, check_source):
     print(output / "review.json")
 
 
-def add_revise_cut_command(commands, dispatch, read, save, check_source):
+def add_revise_cut_command(commands, dispatch, read, save, check_source, transcribe_words):
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")
     method = parser.add_mutually_exclusive_group(required=True)
     method.add_argument("--changes", type=Path, help="Version 1 edit changes JSON")
     method.add_argument("--request", help="Creator request in everyday language")
+    method.add_argument("--request-audio", type=Path, help="Recording of the requested changes")
+    parser.add_argument("--transcribe-provider", type=Path, help="Transcription provider for the voice request")
+    parser.add_argument("--speech-model", default="small")
+    parser.add_argument("--language", help="Language code of the voice request")
     parser.add_argument("--local-model", help="Installed Ollama model for natural-language revisions")
     parser.add_argument("--port", type=int, default=11434)
     parser.add_argument("--reserve-mib", type=int, default=DEFAULT_RESERVE_MIB,
                         help="Free space to retain on the workspace filesystem during rendering")
     parser.add_argument("--output", type=Path, required=True, help="New workspace for the new version")
-    parser.set_defaults(handler=lambda args: revise_cut(args, dispatch, read, save, check_source))
+    parser.set_defaults(handler=lambda args: revise_cut(args, dispatch, read, save, check_source, transcribe_words))

@@ -220,26 +220,36 @@ def prepare(args):
     print(args.output)
 
 
-def transcribe(args):
-    source = args.source.resolve()
-    target = args.output.resolve()
-    if target.exists():
-        raise ValueError(f"Output already exists: {target}")
-    media_info(source)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="vsi-transcript-", dir=target.parent) as work:
+def transcribe_words(source, provider, model, language, scratch):
+    source = source.resolve(strict=True)
+    if not provider.is_file():
+        raise ValueError("Choose an existing transcription provider.")
+    audio = run("ffprobe", "-v", "error", "-protocol_whitelist", "file", "-select_streams", "a:0",
+                "-show_entries", "stream=index", "-of", "csv=p=0", source)
+    if not audio.strip():
+        raise ValueError("The transcription source has no audio stream.")
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="vsi-transcript-", dir=scratch) as work:
         command = [
-            sys.executable, str(args.provider.resolve()), str(source),
-            "--model", args.model, "--edit-dir", work,
+            sys.executable, str(provider.resolve()), str(source),
+            "--model", model, "--edit-dir", work,
         ]
-        if args.language:
-            command += ["--language", args.language]
+        if language:
+            command += ["--language", language]
         env = os.environ.copy()
         env.setdefault("CUDA_VISIBLE_DEVICES", "")
         subprocess.run(command, check=True, capture_output=True, text=True, env=env)
         document = read_json(Path(work) / "transcripts" / f"{source.stem}.json")
         list(timed_words(document))
-        save_new(target, document)
+        return document
+
+
+def transcribe(args):
+    target = args.output.resolve()
+    if target.exists():
+        raise ValueError(f"Output already exists: {target}")
+    document = transcribe_words(args.source, args.provider, args.model, args.language, target.parent)
+    save_new(target, document)
     print(target)
 
 
@@ -585,7 +595,7 @@ def main():
         execution.handler(execution)
 
     add_first_cut_command(commands, dispatch, read_json, save_new, check_source)
-    add_revise_cut_command(commands, dispatch, read_json, save_new, check_source)
+    add_revise_cut_command(commands, dispatch, read_json, save_new, check_source, transcribe_words)
     add_auto_reframe_command(commands, probe_media, read_json, save_new, timed_words,
                              find_notes, audio_pauses, mute_end)
     add_ambience_candidates_command(commands, probe_media, read_json, save_new)
