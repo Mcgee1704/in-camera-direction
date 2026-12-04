@@ -12,10 +12,10 @@ import sys
 
 if __package__:
     from .sphere_reframe import compile_layout, compile_reframe
-    from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
+    from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, read_source_transcript
 else:
     from sphere_reframe import compile_layout, compile_reframe
-    from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
+    from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, read_source_transcript
 
 
 CLIP_ID = re.compile(r"clip-[0-9a-f]{16}\Z")
@@ -74,7 +74,7 @@ def ready_rows(inventory, reframes):
     return ready, excluded
 
 
-def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pauses, mute_end):
+def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pauses, mute_end, verified_sha256):
     transcript = args.transcripts / f"{clip_id}.json" if args.transcripts is not None else None
     if transcript is None or not (transcript.exists() or transcript.is_symlink()):
         warnings = [{"clip": clip_id, "code": "transcript_missing"}] if has_audio else []
@@ -82,7 +82,8 @@ def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pau
     if transcript.is_symlink() or not transcript.is_file():
         raise ValueError(f"Expected a regular transcript file: {transcript}")
     try:
-        notes = find_notes(load_json(transcript), args.opening, args.closing)
+        document = read_source_transcript(transcript, source, verified_sha256)
+        notes = find_notes(document, args.opening, args.closing)
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise ValueError(f"Invalid transcript {transcript}: {error}") from error
     for note in notes:
@@ -198,7 +199,7 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
             excluded.append({"clip": clip_id, "file": row["file"], "status": "needs_reframing"})
             continue
         notes, mutes, review = clip_notes(
-            source, clip_id, args, duration, bool(audio), find_notes, audio_pauses, mute_end,
+            source, clip_id, args, duration, bool(audio), find_notes, audio_pauses, mute_end, row.get("sha256"),
         )
         clip_segments = [{"clip": clip_id, "start": 0.0, "end": duration}]
         if framing_path is not None:

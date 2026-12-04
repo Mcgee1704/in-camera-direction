@@ -13,6 +13,17 @@ NATIVE_360_EXTENSIONS = {".insv", ".360"}
 COLOR_FIELDS = ("color_range", "color_space", "color_transfer", "color_primaries")
 
 
+def read_source_transcript(path, source, verified_sha256=None):
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if "source_hash" in document:
+        if verified_sha256 is None:
+            with source.open("rb") as stream:
+                verified_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+        if document["source_hash"] != verified_sha256:
+            raise ValueError(f"Transcript source_hash does not match the footage: {source.name}")
+    return document
+
+
 def probe_media(source):
     if not source.is_file():
         raise ValueError(f"Media file does not exist: {source}")

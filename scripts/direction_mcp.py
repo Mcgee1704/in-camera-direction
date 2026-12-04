@@ -69,7 +69,7 @@ def get_source_catalog(inventory: str, offset: int = 0, limit: int = 50) -> dict
     sources = []
     for row in rows[offset:offset + limit]:
         item = {key: row[key] for key in ("file", "clip", "status", "duration_seconds",
-                                          "encoded_size", "projection_metadata") if key in row}
+                                          "encoded_size", "projection_metadata", "sha256") if key in row}
         item["sample_seconds"] = [frame["seek_seconds"] for frame in row.get("frames", [])]
         if "audio" in row:
             item["has_audio"] = bool(row["audio"])

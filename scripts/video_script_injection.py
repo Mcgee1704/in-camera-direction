@@ -28,7 +28,7 @@ if __package__:
     from .render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from .review_context import add_review_command
     from .revise_cut import add_revise_cut_command
-    from .source_evidence import add_inspect_command, probe_media
+    from .source_evidence import add_inspect_command, probe_media, read_source_transcript
     from .sphere_reframe import compile_layout, compile_reframe
     from .visual_effects import compile_effects
 else:
@@ -46,7 +46,7 @@ else:
     from render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from review_context import add_review_command
     from revise_cut import add_revise_cut_command
-    from source_evidence import add_inspect_command, probe_media
+    from source_evidence import add_inspect_command, probe_media, read_source_transcript
     from sphere_reframe import compile_layout, compile_reframe
     from visual_effects import compile_effects
 
@@ -199,7 +199,7 @@ def prepare(args):
         source = Path(source).resolve()
         duration, _, has_audio = media_info(source)
         notes = [] if transcript == "-" else find_notes(
-            read_json(Path(transcript)), args.opening, args.closing
+            read_source_transcript(Path(transcript), source), args.opening, args.closing
         )
         clip_id = f"clip-{index}"
         for note in notes:

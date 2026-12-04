@@ -109,11 +109,18 @@ async def check():
             inline = root / "inline-first"
             choice = {"file": "demo.mp4", "start": .5, "end": 1.5, "reason": "Keep the middle second."}
             decision = {"version": 1, "summary": "Show one second of motion.", "choices": [choice]}
+            assert source["sha256"] == hashlib.sha256((footage / "demo.mp4").read_bytes()).hexdigest()
+            stale = root / "stale"
+            refused = await client.call_tool("first_cut", {"source": str(footage), "output": str(stale),
+                "transcripts": {source["clip"]: {"source_hash": "0" * 64, "words": []}}})
+            assert refused.isError and "source_hash does not match" in refused.content[0].text
+            assert not (stale / "preview.mp4").exists()
+            transcript = {"source_hash": source["sha256"], "words": []}
             result = await client.call_tool("first_cut", {"source": str(footage), "output": str(inline),
                                                          "editorial_plan": decision,
-                                                         "transcripts": {source["clip"]: {"words": []}}})
+                                                         "transcripts": {source["clip"]: transcript}})
             assert not result.isError, result.content
-            assert json.loads((inline / "transcripts" / (source["clip"] + ".json")).read_bytes()) == {"words": []}
+            assert json.loads((inline / "transcripts" / (source["clip"] + ".json")).read_bytes()) == transcript
             selected, = json.loads((inline / "editorial.json").read_text())["selected"]
             assert all(selected[key] == value for key, value in choice.items())
             assert json.loads((inline / "preview.timeline.json").read_text())["frame_count"] == 30

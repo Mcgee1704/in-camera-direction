@@ -12,10 +12,12 @@ from pathlib import Path
 if __package__:
     from .local_model_review import bounded_read, json_object, local_model, ollama, write_json
     from .review_context import digest
+    from .source_evidence import read_source_transcript
     from .sphere_reframe import compile_reframe
 else:
     from local_model_review import bounded_read, json_object, local_model, ollama, write_json
     from review_context import digest
+    from source_evidence import read_source_transcript
     from sphere_reframe import compile_reframe
 
 
@@ -782,7 +784,7 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
         size = tuple(map(int, args.size.split("x")))
         if any(value < 64 or value > 32766 or value % 2 for value in size):
             raise ValueError("Output dimensions must be even and between 64 and 32766")
-        transcript = read(args.transcript) if args.transcript else {"words": []}
+        transcript = read_source_transcript(args.transcript, source) if args.transcript else {"words": []}
         list(timed_words(transcript))  # Validate the existing transcript contract.
         words = [{"word": entry["word"][:150], "start": float(entry["start"]),
                   "end": float(entry["end"]), **({"speaker": str(entry["speaker"])[:80]}
