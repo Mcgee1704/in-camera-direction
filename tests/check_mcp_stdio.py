@@ -105,6 +105,18 @@ async def check():
             assert not result.isError, result.content
             assert json.loads((revised / "changes.json").read_text()) == changes
             assert json.loads((revised / "preview.timeline.json").read_text())["frame_count"] == 36
+            for index in (0, 1, 23, 35):
+                result = await client.call_tool("get_preview_frame", {"base": str(revised), "frame": index})
+                label, picture = result.content
+                assert not result.isError and json.loads(label.text) == {
+                    "frame": index, "fps": 24, "film_seconds": index / 24}
+                reference = subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-i", str(revised / "preview.mp4"), "-map", "0:v:0",
+                    "-vf", f"select=eq(n\\,{index}),scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                    "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe", "pipe:1"])
+                assert picture.type == "image" and base64.b64decode(picture.data) == reference
+            outside = await client.call_tool("get_preview_frame", {"base": str(revised), "frame": 36})
+            assert outside.isError
             prompt = await client.get_prompt("direction_editor")
             assert "Act as the editor" in prompt.messages[0].content.text
             result = await client.call_tool(

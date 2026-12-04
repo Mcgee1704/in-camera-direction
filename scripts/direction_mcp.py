@@ -13,7 +13,7 @@ import subprocess
 import sys
 import wave
 
-from mcp.types import AudioContent
+from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from revise_cut import revision_context
 
@@ -75,6 +75,36 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
 def get_revision_context(base: str, include_camera: bool = False) -> dict:
     """Return source and film times. Optionally include camera geometry and the parent preview fingerprint."""
     return revision_context(Path(base), include_camera)
+
+
+@server.tool(structured_output=False)
+def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]:
+    """Return one approved rendered preview frame by zero-based frame number, plus its film time."""
+    workspace = Path(base)
+    review = json.loads((workspace / "review.json").read_bytes())
+    if review.get("status") != "preview_ready":
+        raise ValueError("Choose a verified preview workspace.")
+    preview = workspace / "preview.mp4"
+    if review.get("preview") != preview.name or preview.is_symlink() or not preview.is_file():
+        raise ValueError("The rendered preview must be present in its review workspace.")
+    timeline = json.loads((workspace / review["timeline"]).read_bytes())
+    fps = timeline["fps"]
+    if type(fps) is not int or fps <= 0 or not 0 <= frame < timeline["frame_count"]:
+        raise ValueError("Choose an existing preview frame using its zero-based index.")
+    # Seek between consecutive frame timestamps so rounding cannot skip the requested frame.
+    seek = max(0, (frame - .5) / fps)
+    result = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-ss", f"{seek:.9f}", "-protocol_whitelist", "file",
+        "-f", "mov", "-i", str(preview), "-map", "0:v:0", "-frames:v", "1",
+        "-vf", "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2",
+        "-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe", "pipe:1",
+    ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    if result.returncode or not result.stdout:
+        raise ValueError("Could not decode the requested preview frame.")
+    return [TextContent(type="text", text=json.dumps({"frame": frame, "fps": fps,
+                                                      "film_seconds": frame / fps})),
+            ImageContent(type="image", mimeType="image/jpeg",
+                         data=base64.b64encode(result.stdout).decode("ascii"))]
 
 
 @server.tool(structured_output=False)

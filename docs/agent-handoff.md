@@ -93,3 +93,6 @@ store the applied decision in the new workspace's `changes.json`.
 
 
 For a spoken revision in an audio-capable MCP client, call `get_revision_audio` with the approved feedback recording’s `request_audio` path. It returns a mono 16 kHz WAV audio block, with a two-minute limit per recording. Combine the heard instruction with `get_revision_context` and submit the changes to `revise_cut`. The client needs permission to receive that recording and the ability to interpret audio content blocks. If the client omits audio, supply an authorized transcript before making a decision. This route uses FFmpeg for decoding on the editing computer.
+
+
+For visual review in an image-capable client, call `get_preview_frame` with the verified workspace (`base`) and a zero-based output frame number (`frame`). Share only frames approved for this client. The response pairs a JPEG of the rendered cut with its frame number, frame rate and film time. Inspect adjacent frames across a disputed cut or compare matching moments in two revisions. A single frame can support a framing decision; sound and motion need separate evidence.
