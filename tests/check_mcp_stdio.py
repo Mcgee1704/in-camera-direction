@@ -24,11 +24,12 @@ async def check():
         with ZipFile(archive) as distribution:
             distribution.extractall(root)
         server = root / SKILL / "scripts/direction_mcp.py"
-        process = StdioServerParameters(command=sys.executable, args=[str(server)])
+        process = StdioServerParameters(command=sys.executable, args=[str(server)],
+                                        env={"IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER": ""})
         async with stdio_client(process) as streams, ClientSession(*streams) as client:
             await client.initialize()
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-            assert {"inspect_footage", "first_cut", "revise_cut"} <= tools.keys()
+            assert {"inspect_footage", "first_cut", "revise_cut", "revise_cut_from_voice"} <= tools.keys()
             assert {"stitched", "observations", "vision_model", "interview_pair"} <= tools["first_cut"].inputSchema["properties"].keys()
             assert "get_revision_context" in tools
             parent = root / "parent"
@@ -37,6 +38,13 @@ async def check():
             timeline = json.dumps({"segments": [{"clip": "private filename", "source_range": [1, 4],
                                   "start_seconds": 0, "end_seconds": 3, "note": "private direction"}]}).encode()
             (parent / "timeline.json").write_bytes(timeline)
+            voice_output = root / "voice-revision"
+            missing_provider = await client.call_tool("revise_cut_from_voice", {
+                "base": str(parent), "request_audio": str(root / "feedback.wav"),
+                "local_model": "local:small", "output": str(voice_output),
+            })
+            assert missing_provider.isError and not voice_output.exists()
+            assert "IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER" in missing_provider.content[0].text
             context = await client.call_tool("get_revision_context", {"base": str(parent)})
             assert not context.isError
             assert json.loads(context.content[0].text) == {

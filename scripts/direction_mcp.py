@@ -5,6 +5,7 @@
 """Start the editing tools on stdio in a trusted, shared editing workspace."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -78,6 +79,21 @@ def revise_cut(base: str, changes: str | dict, output: str) -> str:
     if isinstance(changes, dict):
         return run_edit("revise-cut", base, "--changes-stdin", "--output", output, input_text=json.dumps(changes))
     return run_edit("revise-cut", base, "--changes", changes, "--output", output)
+
+
+@server.tool()
+def revise_cut_from_voice(base: str, request_audio: str, output: str, local_model: str,
+                          language: str | None = None, speech_model: str = "small") -> str:
+    """Transcribe a recorded change request and render its revision into a fresh server workspace."""
+    provider = os.environ.get("IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER")
+    if not provider or not Path(provider).is_absolute() or not Path(provider).is_file():
+        raise ValueError("Configure IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER with the absolute path "
+                         "of the server's installed transcription provider.")
+    args = ["revise-cut", base, "--request-audio", request_audio, "--local-model", local_model,
+            "--transcribe-provider", provider, "--speech-model", speech_model, "--output", output]
+    if language:
+        args.extend(["--language", language])
+    return run_edit(*args)
 
 
 if __name__ == "__main__":
