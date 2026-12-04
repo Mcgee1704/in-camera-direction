@@ -29,6 +29,18 @@ Start the stdio server on the machine that has FFmpeg, ffprobe and the shared ed
 {"command": "uv", "args": ["run", "--script", "/absolute/skill/scripts/direction_mcp.py"]}
 ```
 
+For a shared user installation in `~/.agents/skills`, register the server with each CLI you use. Supply the actual absolute paths returned by your shell.
+
+```bash
+server="$HOME/.agents/skills/in-camera-direction/scripts/direction_mcp.py"
+launcher="$(command -v uv)"
+codex mcp add in-camera-direction -- "$launcher" run --script "$server"
+claude mcp add --scope user --transport stdio in-camera-direction -- "$launcher" run --script "$server"
+gemini mcp add --scope user --transport stdio in-camera-direction "$launcher" run --script "$server"
+```
+
+Check the registration with `codex mcp get in-camera-direction`, `claude mcp get in-camera-direction` or `gemini mcp list`. Claude reports connection status. Gemini CLI can list the skill as enabled while suppressing MCP servers in an untrusted folder. Verify the connection in an authorized workspace with the client's normal authentication configured. Gemini CLI discovers the shared user skill in `~/.agents/skills`; installing the same skill again in `~/.gemini/skills` produces a duplicate-name warning.
+
 Connect a trusted client with access to the project files. Paths refer to the server's filesystem. The client can inspect the footage, write editorial decisions using the agent handoff, call `first_cut`, and pass a parent workspace and either a changes object or a changes file path to `revise_cut`. These filesystem operations return result paths. For a planning assistant, call `get_revision_context` to receive the timing-only handoff directly in the tool response. Share the corresponding files only within the creator's approved workspace. The ordinary skill CLI also works without the MCP dependency.
 
 For a stitched 360 clip without projection metadata, pass its inventory-relative filename in `stitched`. To supply timecoded framing evidence, use `observations` to map that filename to a version 1 observations object or to its JSON path on the server. An assistant can send both the editorial plan and its observations inline in one call.
