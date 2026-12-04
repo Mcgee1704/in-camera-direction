@@ -70,7 +70,7 @@ Interpret the creator's words against the scene and the verified timeline. Use t
 
 Render it with `revise-cut work/first --changes revision.json --output work/second`. Retain the previous version and preview audio protections. When an existing pair of shots stays together, its transition follows the pair if the outgoing end and incoming start are unchanged. New or retimed boundaries use hard cuts. To replace the transitions, supply the complete `picture_joins` or `audio_joins` list using the revised segment indices. An explicit empty list clears the transitions.
 
-To keep the subject and camera movement while tightening an existing panorama shot, include `{"from": 1, "hfov_delta": -10}` for that segment. This subtracts ten degrees from its horizontal field of view throughout the shot. Use a positive number to widen the view. A split or inset applies the same change to each view. Each resulting lens angle must stay within 8–120 degrees. Use `reframe` for a replacement camera.
+To keep the subject and camera movement while tightening an existing panorama shot, include `{"from": 1, "hfov_delta": -10}` for that segment. This subtracts ten degrees from its horizontal field of view throughout the shot. Use a positive number to widen the view. A split or inset applies the same change to each view. Each resulting lens angle must stay within 8–120 degrees. Use `reframe` for a replacement camera. For a simultaneous split, supply e.g. `{"from": 1, "spherical_layout": {"kind": "split", "views": [{"yaw": -23, "pitch": 37, "hfov": 46}, {"yaw": 2, "pitch": -7, "hfov": 42}]}}`. Choose the angles from the shot evidence. Views appear left to right and share the original source time and audio.
 
 ## Hand off from planning-only environments
 

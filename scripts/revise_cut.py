@@ -8,18 +8,18 @@ import sys
 from pathlib import Path
 
 if __package__:
-    from .sphere_reframe import shift_field_of_view
+    from .sphere_reframe import compile_layout, shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .first_cut import render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
-    from sphere_reframe import shift_field_of_view
+    from sphere_reframe import compile_layout, shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from first_cut import render_preview, withheld_in_segments
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 
 
-EDIT_FIELDS = {"from", "start", "end", "reframe", "effects", "hfov_delta"}
+EDIT_FIELDS = {"from", "start", "end", "reframe", "spherical_layout", "effects", "hfov_delta"}
 
 
 REVISION_SCHEMA = {
@@ -269,14 +269,15 @@ def apply_changes(base, changes):
             raise ValueError("Revision trims must stay inside the selected source segment.")
         revised = {**original, "start": start, "end": end}
         trimmed = (start, end) != (original["start"], original["end"])
-        if trimmed and "reframe" not in entry and camera_moves(original):
+        camera_fields = entry.keys() & {"reframe", "spherical_layout", "hfov_delta"}
+        if len(camera_fields) > 1:
+            raise ValueError("Choose one virtual camera adjustment per segment.")
+        if trimmed and not camera_fields & {"reframe", "spherical_layout"} and camera_moves(original):
             raise ValueError("Supply updated virtual camera settings when trimming a moving view.")
         if trimmed and "effects" not in entry and any(
                 effect.get("type") == "push_in" for effect in original.get("effects", [])):
             raise ValueError("Supply updated effects when trimming an animated crop.")
         if "hfov_delta" in entry:
-            if "reframe" in entry:
-                raise ValueError("Choose a relative field-of-view adjustment or a replacement camera.")
             delta = entry["hfov_delta"]
             if "spherical_layout" in original:
                 layout = original["spherical_layout"]
@@ -298,6 +299,26 @@ def apply_changes(base, changes):
             revised.pop("spherical_layout", None)
             revised["reframe"] = {**entry["reframe"], "projection": "equirectangular"}
             revised["framing_diagnostics"] = {"reason": "requested revision", "layout": "single"}
+        if "spherical_layout" in entry:
+            if "reframe" not in original and "spherical_layout" not in original:
+                raise ValueError("A multi-view layout requires a stitched panorama segment.")
+            layout = entry["spherical_layout"]
+            if not isinstance(layout, dict) or not isinstance(layout.get("views"), list):
+                raise ValueError("Provide a layout and two virtual camera views.")
+            if not all(isinstance(view, dict) for view in layout["views"]):
+                raise ValueError("Each virtual camera view must be an object.")
+            layout = {**layout, "views": [{**view, "projection": "equirectangular"}
+                                         for view in layout["views"]]}
+            delivery = base.get("delivery", {})
+            width, height = delivery.get("output_size", [1280, 720])
+            try:
+                compile_layout(layout, width=width, height=height, fps=delivery.get("fps", 30),
+                               duration=end - start)
+            except KeyError as error:
+                raise ValueError(f"Missing spherical layout field {error}.") from error
+            revised.pop("reframe", None)
+            revised["spherical_layout"] = layout
+            revised["framing_diagnostics"] = {"reason": "requested revision", "layout": layout["kind"]}
         if "effects" in entry:
             if not isinstance(entry["effects"], list):
                 raise ValueError("Provide a list of supported picture effects.")

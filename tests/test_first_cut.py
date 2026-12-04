@@ -1,6 +1,7 @@
 from array import array
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,6 +37,22 @@ class WithheldAudioReportTests(unittest.TestCase):
 
 
 class LensRevisionTests(unittest.TestCase):
+    def test_replace_single_view_with_simultaneous_split(self):
+        shot = {"clip": "A", "start": 2, "end": 4, "reframe": {"yaw": 20}}
+        layout = {"kind": "split", "views": [{"yaw": 10}, {"pitch": -20}]}
+        changes = {"version": 1, "request": "Show face and hands",
+                   "segments": [{"from": 0, "spherical_layout": layout}]}
+        revised = apply_changes({"segments": [shot]}, changes)["segments"][0]
+        self.assertNotIn("reframe", revised)
+        self.assertEqual(revised["spherical_layout"]["views"],
+                         [{**view, "projection": "equirectangular"} for view in layout["views"]])
+        self.assertEqual((revised["start"], revised["end"]), (2, 4))
+        with self.assertRaises(ValueError):
+            apply_changes({"segments": [{"clip": "A", "start": 2, "end": 4}]}, changes)
+        with self.assertRaises(ValueError):
+            apply_changes({"segments": [shot]}, {**changes, "segments": [
+                {**changes["segments"][0], "reframe": {"yaw": 1}}]})
+
     def test_relative_change_keeps_split_and_animated_camera(self):
         view = {"projection": "equirectangular", "yaw": -130, "keyframes": [
             {"time": .2, "yaw": -125}, {"time": .4, "hfov": 80}]}
@@ -243,8 +260,9 @@ class FirstCutTests(unittest.TestCase):
                                 "d = Path(sys.argv[sys.argv.index('--edit-dir')+1]) / 'transcripts'\n"
                                 "d.mkdir()\n(d / 'feedback.json').write_text('{\"words\": []}')\n")
             silent = root / "silent-revision"
-            failed = run_cli("revise-cut", workspace, "--request-audio", voice,
-                             "--local-model", "unused", "--transcribe-provider", provider, "--output", silent)
+            with patch.dict(os.environ, {"HOME": str(root)}):
+                failed = run_cli("revise-cut", workspace, "--request-audio", voice,
+                                 "--local-model", "unused", "--transcribe-provider", provider, "--output", silent)
             self.assertIn("No words were recognized", failed.stderr)
             self.assertFalse(silent.exists())
 
