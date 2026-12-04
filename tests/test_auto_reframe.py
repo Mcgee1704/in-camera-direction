@@ -76,6 +76,20 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(results["targets"][0]["visibility"], .9)
         self.assertTrue(results["observation_warnings"])
 
+    def test_model_gaze_needs_a_visible_person_in_the_same_window(self):
+        gaze = {"head": [0, 0, 1]}
+        for visibility in (0, .2, .8):
+            with self.subTest(visibility=visibility):
+                result = normalize_model_window({
+                    "targets": [target("workpiece"), target("host", "person", visibility=visibility)],
+                    "gaze": gaze,
+                })
+                if visibility < .45:
+                    self.assertNotIn("gaze", result)
+                    self.assertIn("model gaze without a visible person discarded", result["observation_warnings"])
+                else:
+                    self.assertEqual(result["gaze"], gaze)
+
     def test_gaze_uses_eye_origin_and_uncertain_depth(self):
         # The +x eye position sees the object diagonally to the left.
         gaze = {"origin": [1, 0, 0], "head": [-1, 0, 1]}
