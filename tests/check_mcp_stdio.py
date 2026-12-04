@@ -110,8 +110,10 @@ async def check():
             choice = {"file": "demo.mp4", "start": .5, "end": 1.5, "reason": "Keep the middle second."}
             decision = {"version": 1, "summary": "Show one second of motion.", "choices": [choice]}
             result = await client.call_tool("first_cut", {"source": str(footage), "output": str(inline),
-                                                         "editorial_plan": decision})
+                                                         "editorial_plan": decision,
+                                                         "transcripts": {source["clip"]: {"words": []}}})
             assert not result.isError, result.content
+            assert json.loads((inline / "transcripts" / (source["clip"] + ".json")).read_bytes()) == {"words": []}
             selected, = json.loads((inline / "editorial.json").read_text())["selected"]
             assert all(selected[key] == value for key, value in choice.items())
             assert json.loads((inline / "preview.timeline.json").read_text())["frame_count"] == 30

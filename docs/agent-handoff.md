@@ -35,6 +35,8 @@ Use optional `reframe` with `yaw`, `pitch`, `roll` or `hfov` only for confirmed 
 
 For a client without shared file access, call `inspect_footage`, then pass the returned inventory path to `get_source_catalog`. Its pages list relative filenames, clip IDs, source durations and the available sample times in seconds. Use `get_source_sample` with that inventory path, clip ID and zero-based sample index to inspect an approved image before choosing a source interval. A sample is evidence at that time only; use approved audio or timed transcripts for dialogue edits.
 
+Pass approved timed transcripts directly to MCP `first_cut` as a `transcripts` object keyed by catalog clip ID. Each value has a `words` array with `word`, `start` and `end` in source seconds per entry. A server-side transcript directory is also accepted. Use `expect_direction` for takes known to contain private cues and supply the recorded opening and closing phrases. Check the withheld source intervals in the returned review.
+
 For a confirmed stitched panorama, call `get_panorama_sample` with the approved server-side source filename and a source time in seconds. Compare sheets from several times around a candidate action. Read tiles left to right across each row (yaw 0°, +90°, 180°, −90°). Express target coordinates relative to the selected tile. Send the time windows to `first_cut` as inline observations. When the images cannot resolve the eyes or contact point, leave those measurements unspecified and keep the work area wide.
 
 

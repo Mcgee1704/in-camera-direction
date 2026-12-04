@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -114,15 +115,15 @@ def get_panorama_sample(source: str, source_seconds: float) -> list[TextContent 
 
 
 @server.tool()
-def first_cut(source: str, output: str, transcripts: str | None = None,
+def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | None = None,
               editorial_plan: str | dict | None = None, opening: str = "direction on",
               closing: str = "back to filming", expect_direction: list[str] | None = None,
               stitched: list[str] | None = None, observations: dict[str, str | dict] | None = None,
               vision_model: str | None = None, interview_pair: list[str] | None = None) -> str:
-    """Render a verified preview into a fresh directory. Pass decisions and each clip’s framing observations as JSON objects or server file paths."""
+    """Render a verified preview. Pass transcripts as a server directory or timed-word objects keyed by catalog clip ID.
+    Pass editorial decisions and per-clip observations as JSON objects or server file paths.
+    """
     args = ["first-cut", source, "--output", output, "--hash", "--opening", opening, "--closing", closing]
-    if transcripts:
-        args.extend(["--transcripts", transcripts])
     inline = isinstance(editorial_plan, dict)
     if inline:
         args.append("--editorial-plan-stdin")
@@ -137,6 +138,16 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
     for clip in stitched or []:
         args.extend(["--stitched", clip])
     with tempfile.TemporaryDirectory() as scratch:
+        if isinstance(transcripts, dict):
+            directory = Path(scratch) / "transcripts"
+            directory.mkdir()
+            for clip_id, transcript in transcripts.items():
+                if not re.fullmatch(r"clip-[0-9a-f]{16}", clip_id):
+                    raise ValueError("Key each timed transcript by the clip ID from get_source_catalog.")
+                (directory / f"{clip_id}.json").write_text(json.dumps(transcript, allow_nan=False), encoding="utf-8")
+            args.extend(["--transcripts", str(directory)])
+        elif transcripts is not None:
+            args.extend(["--transcripts", transcripts])
         for index, (clip, evidence) in enumerate((observations or {}).items()):
             if isinstance(evidence, dict):
                 path = Path(scratch) / f"observations-{index}.json"
