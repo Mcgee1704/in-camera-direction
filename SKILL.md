@@ -17,9 +17,11 @@ Apply the source, picture and sound rules in [Editorial workflow](EDITORIAL-WORK
 
 - Identify the ordered source files and the recording language. The default opening cue is “Direction on” and the closing cue is “Back to filming.” Pass the speaker's actual cue phrases for other languages or custom wording.
 - Use a separate working directory for the source list, evidence, plans and exports. Verify the origin of the material used. Sort by capture time where possible and check ambiguous order against the images and sound.
-- For raw dual-fisheye footage, stitch it with the camera's exporter or an existing stitcher. For a stitched 360 MP4, use the Kinocut workflow below before choosing the final flat clips. Preserve the angle that serves the spoken direction.
+- Stitch raw dual-fisheye footage with the camera exporter or a compatible stitcher. For a stitched mono equirectangular file, choose and review a virtual camera using the [local render plan](docs/render-plan.md#spherical-shots-and-transitions) or the optional Kinocut workflow below.
 
 ## Collect evidence and plan
+
+Start with `inspect FOOTAGE --output EVIDENCE` for local technical facts and timecoded thumbnails. Use `draft EVIDENCE/inventory.json --source FOOTAGE --output work/edit.json` for the first technical layout. Add `--transcripts` when word-level transcripts are ready. Keep notes, evidence and caches in the working directory. Send a bounded `review-packet` to `review-model` only when model interpretation would help. Prefer the deterministic route for measurements, then the small local model for a description. Use the focused tier for a particular uncertain decision. See the [local walkthrough](docs/local-review.md).
 
 1. Run `transcribe` for spoken footage. The provider is `skills/video/video-cut/scripts/transcribe_local.py` from the linked [video-cut repository](https://github.com/broomva/skills/tree/main/skills/video/video-cut). Use a Python environment with `faster-whisper==1.2.1` and `av<19`. The wrapper defaults to CPU and honors an explicit CUDA device selection. The first run may download model weights. Existing JSON with a top-level `words` array is also accepted. Each entry supplies `word`, `start` and `end` in source seconds.
 2. Run `frames` with OpenMontage's `.agents/skills/video-understand/scripts/understand_video.py` to see what's visible before and after each note. Use `shots` with the installed detection CLI for measured cut and dissolve boundaries. Install the upstream package with its `shots` extra and make its FFmpeg skill dependency discoverable with `FFMPEG_SKILL_DIR` if needed. A hard cut is evidence of a shot boundary. Determine scene and location continuity from the images and sound. For uncertain speech boundaries, inspect the audio and images in the relevant range, optionally with video-cut's `timeline_view.py`.
@@ -67,7 +69,9 @@ python3 scripts/video_script_injection.py render work/edit.json \
   --size 1920x1080 --fps 30 --output work/first-cut.mp4
 ```
 
-Decode the exact output from start to finish. Watch it at normal speed and listen around each muted range and uncertain join, comparing cut dialogue with the original. Check that useful pictures can remain during removed direction speech. Review any added graphics, music or chapters against this export. Report unresolved issues with the output version, film time, clip name and source time.
+For a reviewed export, use `--check-direction-audio --timeline` with the [approved source ranges](docs/render-plan.md#review-spoken-direction-before-rendering). Keep relevant audience facts when they serve the film. Confirm creator approval before allowing production instructions themselves into the audience soundtrack. Use a clean, reviewed ambience donor over private speech when available. Choose a cutaway or reframe if the visible host would appear to speak silently.
+
+Use `verify-export` to decode the exact output from start to finish and compare it with the intended dimensions, frame rate and duration. Watch it at normal speed and listen around each muted range and uncertain join, comparing cut dialogue with the original. Check that useful pictures can remain during removed direction speech. Review any added graphics, music or chapters against this export. Report unresolved issues with the output version, film time, clip name and source time.
 
 ```bash
 ffmpeg -v error -xerror -i work/first-cut.mp4 -map 0:v:0 -map 0:a:0 -f null -

@@ -131,7 +131,7 @@ def _filtergraph(counts: tuple[int, ...], fps: int, joins: tuple[PictureJoin, ..
 
 
 def render_picture_joins(
-    pieces: list[Path], durations: list[float], fps: int, joins: object, output: Path,
+    pieces: list[Path], durations: list[float], fps: int, joins: object, output: Path, *, storage=None,
 ) -> None:
     """Render a sequence of normalized H.264/CFR and 48 kHz stereo PCM pieces.
 
@@ -162,5 +162,8 @@ def render_picture_joins(
         command += ["-c:a", "pcm_s16le"]
     with tempfile.TemporaryDirectory(prefix=".picture-join-", dir=output.parent) as directory:
         temporary = Path(directory) / output.name
-        subprocess.run([*command, str(temporary)], check=True)
+        if storage:
+            storage.run([*command, temporary])
+        else:
+            subprocess.run([*command, str(temporary)], check=True)
         os.link(temporary, output)

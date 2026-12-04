@@ -107,20 +107,23 @@ def _append_segment(source, segment, track):
         raise ValueError(f"could not read the planned audio length from {source}")
 
 
-def join_audio(sources: list[Path], durations: list[float], joins: list[dict], output: Path) -> None:
+def join_audio(sources: list[Path], durations: list[float], joins: list[dict], output: Path, *, storage=None) -> None:
     """Write joined stereo WAV from rendered segments with one audio stream each."""
     segments = validate_audio_joins(durations, joins)
     if len(sources) != len(segments):
         raise ValueError("supply one audio source per segment")
     if any(source.resolve() == output.resolve() for source in sources):
         raise ValueError("joined audio output must be separate from input segments")
+    total_frames = sum(segment.frames for segment in segments)
+    if storage:
+        storage.check(total_frames * FRAME_WIDTH + 44)
     with tempfile.TemporaryDirectory(prefix=".audio-join-", dir=output.parent) as directory:
         temporary = Path(directory) / "joined.wav"
         with wave.open(str(temporary), "wb") as track:
             track.setnchannels(CHANNELS)
             track.setsampwidth(SAMPLE_WIDTH)
             track.setframerate(SAMPLE_RATE)
-            track.setnframes(sum(segment.frames for segment in segments))
+            track.setnframes(total_frames)
             for source, segment in zip(sources, segments):
                 _append_segment(source, segment, track)
         temporary.replace(output)

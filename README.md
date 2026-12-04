@@ -52,7 +52,7 @@ Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. Th
 
 The prototype detects complete spoken cue pairs and uses a nearby quiet pause to cover the end of the last word. It can also infer the end of an open note when a supported German or English viewer-facing phrase follows a complete sentence and a clear pause. It records the result in a versioned JSON edit plan. An editing agent interprets the notes, chooses and orders shots, and checks the first cut. Ambiguous note boundaries stay open for review. Scene association and camera-gesture interpretation still need validation on real recordings. See the [field test](FIELD-TEST.md) and the [editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
 
-See the [reproducible first cut](docs/synthetic-example.md) for a side-by-side edit with spherical reframing and measurable ambience repair. The [render plan](docs/render-plan.md) documents the local fields and checks.
+See the [reproducible first cut](docs/synthetic-example.md) for a side-by-side edit with spherical reframing and measurable ambience repair. The [mixed direction example](docs/mixed-direction-example.md) keeps a spoken fact between two removed production lines using one mixed track. The [render plan](docs/render-plan.md) documents the local fields and checks.
 
 Run the included checks with `python3 -B -m unittest discover -s tests -v`.
 

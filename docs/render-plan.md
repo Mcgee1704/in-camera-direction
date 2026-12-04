@@ -45,8 +45,12 @@ Segment `effects` is an optional ordered list of at most eight operations. Each 
 | `blur` | `radius`: integer 1–8 |
 | `directional_blur` | `radius`: integer 1–8; `direction`: `horizontal` or `vertical` |
 | `flip` | `axis`: `horizontal` or `vertical` |
+| `region_blur` | `rect`: normalized top-left x, y, width and height; `radius`: integer 1–32; `feather`: 0–0.45 of shorter side (default 0.12) |
+| `vignette` | `strength`: 0–1 (default 0.4); `x` and `y`: normalized center from 0 to 1 (default 0.5) |
 
 Unknown operation types, extra fields, and out-of-range values are rejected. Operations are applied in listed order. Effects operate on normalized square-pixel SDR video at the requested even output dimensions and constant frame rate; they do not declare or convert spherical projection.
+
+A regional blur stays fixed at its position in the effects chain. Position it after a crop or virtual-camera move to operate on those output coordinates. It snaps outwards to even pixel boundaries. Review coverage throughout the shot when obscuring an identity or detail.
 
 ## Spherical shots and transitions
 
@@ -71,13 +75,27 @@ Alternatively, set top-level `picture_joins` to entries such as `{"after_segment
 | `subject-choice` | focused | 5 | 1600 |
 | `story-decision` | focused | 5 | 3600 |
 
-These are recommendations and packet limits, not automatic model calls or proof that a tier is available. Packet boundaries constrain supplied evidence; they do not make editorial judgments or prove what a shot depicts.
+Pass the packet to `review-model PACKET --evidence-root INVENTORY_FOLDER --output REPORT` to apply the selected tier. A deterministic check reports technical fields without an HTTP request. For the other tiers, select an installed model using `--small-model` or `--focused-model`. The client verifies frame digests and limits inputs, then sends the selected evidence to a locally installed Ollama model over loopback. With `--cache DIR`, identical model, evidence and settings reuse the local advisory without rerunning inference. Treat advisory observations as leads and confirm them with the picture and sound. See the [local model walkthrough](local-review.md).
 
 ## Folder drafts and export checks
 
 Use `draft INVENTORY --source FOOTAGE --output PLAN` to put ready full clips into a version 1 technical draft. Repeat `--clip ID` to choose their order and add `--transcripts DIR` to read word-timed files named by clip ID. Unsupported clips and incomplete direction cues are flagged for review. Review the story, cues and spherical settings before treating the plan as a finished edit.
 
 Use `verify-export OUTPUT --size 480x270 --fps 24 --duration 5.5` after rendering. The check fully decodes the video and audio, reports technical mismatches and records observations such as very dark frames, a sustained still image, digital silence and sample levels. Intentional stillness and quiet can produce observations. Review creative framing, intelligibility and ambience by watching the result.
+
+## Review spoken direction before rendering
+
+Run `render --check-direction-audio` to require explicit reviewed audio ranges for each used clip with sound. Declare the original source audio allowed to remain audible in `clips[clip_id].direction_review.approved` as a list of half-open timestamp pairs. Add a `notes` array to classify a detected note when its boundary or content needs review. Each entry has a zero-based `index` into `direction_notes` and a `decision`.
+
+| Decision | Requirements |
+| --- | --- |
+| `remove` | Treat the full note as private. Give the reviewed `end` when the note was unclosed. |
+| `mixed` | Supply `private` timestamp pairs for the production speech. The remainder of the note must be covered by approved ranges. Narrow the clip's original mute and repair ranges to match the private words. |
+| `keep` | The entire note must be covered by approved ranges. Use `"approval": "creator"` after the creator has explicitly agreed to include the production speech. |
+
+An audible private span needs an ambience repair covering the complete private range. Its donor and crossfade handles must lie inside approved source audio. Unresolved open or inferred notes block intersecting output. You can cut around private material when you have no suitable donor. This check validates the plan's classifications and ranges. It cannot determine what the recording says or authenticate who approved it.
+
+Use `render --timeline` for a companion `.timeline.json` with measured frame counts, source time ranges, overlap ownership and audio treatments. Output seconds use the nominal frame rate and source seconds follow the segment seek. The table excludes original paths and transcript words. The renderer monitors free disk space on the output filesystem, where it also stages temporary media. The default reserve is 1024 MiB and can be set with `--reserve-mib`.
 
 ## Privacy and limits
 

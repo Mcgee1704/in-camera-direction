@@ -146,22 +146,29 @@ def _blend(source, donor, output, start, donor_start, frames, toward_donor):
         output.writeframesraw(mixed)
 
 
-def repair_track(source: Path, duration: float, replacements: list, output: Path) -> None:
+def repair_track(source: Path, duration: float, replacements: list, output: Path, *, storage=None) -> None:
     """Write an aligned 48 kHz stereo WAV, with fades outside each removed span."""
     repairs = validate_replacements(duration, replacements)
     frames = _frame_count(duration)
     if source.resolve() == output.resolve():
         raise ValueError("repair output must be separate from the source")
+    if storage:
+        storage.check(2 * frames * FRAME_WIDTH + 44)
     with tempfile.TemporaryDirectory(prefix=".audio-repair-", dir=output.parent) as directory:
         decoded = Path(directory) / "source.pcm"
         result = Path(directory) / "result.wav"
-        subprocess.run([
+        command = [
             "ffmpeg", "-v", "error", "-nostdin", "-xerror",
             "-protocol_whitelist", "file", "-i", str(source),
             "-map", "0:a:0", "-af",
             f"aresample={SAMPLE_RATE}:async=1:first_pts=0,atrim=end_sample={frames}",
             "-ac", str(CHANNELS), "-c:a", "pcm_s16le", "-f", "s16le", str(decoded),
-        ], check=True)
+        ]
+        if storage:
+            storage.run(command)
+            storage.check(frames * FRAME_WIDTH + 44)
+        else:
+            subprocess.run(command, check=True)
         decoded_frames = decoded.stat().st_size // FRAME_WIDTH
         if any(repair.donor_end + repair.fade > decoded_frames for repair in repairs):
             raise ValueError("replacement donor and fade must fit within the decoded audio")

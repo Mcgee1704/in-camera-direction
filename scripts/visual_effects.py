@@ -3,6 +3,11 @@
 import math
 import sys
 
+if __package__:
+    from .visual_masks import MASK_TYPES, compile_visual_mask
+else:
+    from visual_masks import MASK_TYPES, compile_visual_mask
+
 
 _MAX_EFFECTS = 8
 _GRADE_BOUNDS = {
@@ -112,6 +117,9 @@ def compile_effects(
             if not isinstance(effect, dict):
                 raise ValueError("expected an operation object")
             kind = effect.get("type")
+            if isinstance(kind, str) and kind in MASK_TYPES:
+                filters.append(compile_visual_mask(effect, width=width, height=height, index=index))
+                continue
             if not isinstance(kind, str) or kind not in _FIELDS:
                 raise ValueError("unknown or missing operation type")
             if effect.keys() - {"type"} - _FIELDS[kind]:

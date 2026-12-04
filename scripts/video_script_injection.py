@@ -16,9 +16,13 @@ from decimal import Decimal
 if __package__:
     from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from .audio_transitions import join_audio, validate_audio_joins
+    from .direction_audio_review import validate_direction_audio_review
+    from .edit_timeline import build_edit_timeline
     from .export_quality import add_verify_command
     from .folder_draft import add_draft_command
+    from .local_model_review import add_review_model_command
     from .picture_transitions import render_picture_joins, validate_picture_joins
+    from .render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from .review_context import add_review_command
     from .source_evidence import add_inspect_command, probe_media
     from .sphere_reframe import compile_reframe
@@ -26,9 +30,13 @@ if __package__:
 else:
     from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from audio_transitions import join_audio, validate_audio_joins
+    from direction_audio_review import validate_direction_audio_review
+    from edit_timeline import build_edit_timeline
     from export_quality import add_verify_command
     from folder_draft import add_draft_command
+    from local_model_review import add_review_model_command
     from picture_transitions import render_picture_joins, validate_picture_joins
+    from render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from review_context import add_review_command
     from source_evidence import add_inspect_command, probe_media
     from sphere_reframe import compile_reframe
@@ -317,7 +325,7 @@ def interval(bounds, duration):
 
 
 def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
-                   video_effects, audio_effects, repaired, projection):
+                   video_effects, audio_effects, repaired, projection, storage):
     width, height = size
     length = end - start
     fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
@@ -348,7 +356,7 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
         "-c:a", "pcm_s16le", str(output),
     ]
-    subprocess.run(command, check=True)
+    storage.run(command)
 
 
 def remaining_mutes(mutes, repairs):
@@ -367,11 +375,23 @@ def remaining_mutes(mutes, repairs):
     return remaining
 
 
+def count_video_frames(path):
+    count = int(run("ffprobe", "-v", "error", "-protocol_whitelist", "file",
+                    "-select_streams", "v:0", "-count_frames",
+                    "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", path))
+    if count < 1:
+        raise ValueError("A rendered video has no decoded frames.")
+    return count
+
+
 def render(args):
     if args.output.suffix.lower() != ".mp4":
         raise ValueError("Render output must have an .mp4 extension")
     if args.output.exists():
         raise ValueError(f"Output already exists: {args.output}")
+    timeline = args.output.with_suffix(".timeline.json") if args.timeline else None
+    if timeline and os.path.lexists(timeline):
+        raise ValueError(f"Timeline output already exists: {timeline}")
     size = tuple(int(axis) for axis in args.size.lower().split("x"))
     if len(size) != 2 or any(axis < 2 or axis % 2 for axis in size) or args.fps < 1:
         raise ValueError("Use a positive frame rate and an even size such as 1920x1080")
@@ -408,12 +428,19 @@ def render(args):
         projection = compile_reframe(segment["reframe"], width=size[0], height=size[1],
                                      fps=args.fps, duration=end - start) if "reframe" in segment else []
         jobs.append((clip_id, source, start, end, stream, audio, mutes, picture, sound, projection))
+    if args.check_direction_audio:
+        validate_direction_audio_review(
+            plan, {clip_id: clip[1] for clip_id, clip in clips.items()},
+            {clip_id: clip[3] for clip_id, clip in clips.items()},
+        )
     planned_lengths = [job[3] - job[2] for job in jobs]
     if joins != []:
         validate_audio_joins(planned_lengths, joins)
     if picture_joins != []:
         validate_picture_joins(planned_lengths, args.fps, picture_joins)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    storage = RenderStorage(args.output.parent, args.reserve_mib)
+    storage.check()
     with tempfile.TemporaryDirectory(prefix="vsi-", dir=args.output.parent) as temp:
         folder = Path(temp)
         repaired = {}
@@ -421,35 +448,49 @@ def render(args):
             source, duration, _, _, _, ambience = clip
             if ambience:
                 target = folder / f"ambience-{index}.wav"
-                repair_track(source, duration, ambience, target)
+                repair_track(source, duration, ambience, target, storage=storage)
                 repaired[clip_id] = target
         pieces = []
         for index, (clip_id, source, start, end, stream, audio, mutes, picture, sound, projection) in enumerate(jobs):
             target = folder / f"{index}.mkv"
             render_segment(source, target, start, end, stream, audio,
-                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection)
+                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage)
             pieces.append(target)
         manifest = folder / "concat.txt"
         entries = [f"file '{piece.name}'" for piece in pieces]
         final = folder / "final.mp4"
-        if joins or picture_joins:
-            durations = [int(run("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
-                                 "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", piece))
-                         / args.fps for piece in pieces]
+        if joins or picture_joins or timeline:
+            frame_counts = [count_video_frames(piece) for piece in pieces]
+            durations = [count / args.fps for count in frame_counts]
         if picture_joins:
-            render_picture_joins(pieces, durations, args.fps, picture_joins, final)
+            render_picture_joins(pieces, durations, args.fps, picture_joins, final, storage=storage)
         else:
             mux = ["ffmpeg", "-v", "error", "-nostdin", "-f", "concat", "-safe", "1", "-i", manifest]
             if joins:
                 joined = folder / "joined.wav"
-                join_audio(pieces, durations, joins, joined)
+                join_audio(pieces, durations, joins, joined, storage=storage)
                 entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
                 mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
-            run(*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final)
+            storage.run([*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final])
         media_info(final)
-        os.link(final, args.output)
+        if timeline:
+            timeline_data = build_edit_timeline(
+                plan, frame_counts, args.fps, final_frame_count=count_video_frames(final),
+                source_ranges=[(job[2], job[3]) for job in jobs], source_has_audio=[job[5] for job in jobs],
+            )
+            staged_timeline = folder / "timeline.json"
+            save_new(staged_timeline, timeline_data)
+            os.link(staged_timeline, timeline)
+        try:
+            os.link(final, args.output)
+        except OSError:
+            if timeline and timeline.exists() and timeline.samefile(staged_timeline):
+                timeline.unlink()
+            raise
     print(args.output)
+    if timeline:
+        print(timeline)
 
 
 def main():
@@ -457,6 +498,7 @@ def main():
     commands = parser.add_subparsers(required=True)
     add_inspect_command(commands)
     add_review_command(commands)
+    add_review_model_command(commands)
     add_draft_command(commands, find_notes, probe_media, audio_pauses, mute_end)
     add_verify_command(commands)
 
@@ -508,6 +550,12 @@ def main():
     export.add_argument("plan", type=Path)
     export.add_argument("--size", default="1920x1080")
     export.add_argument("--fps", type=int, default=30)
+    export.add_argument("--timeline", action="store_true",
+                        help="Write an adjacent .timeline.json from decoded frame counts")
+    export.add_argument("--check-direction-audio", action="store_true",
+                        help="Require reviewed speech ranges and ambience coverage for known direction")
+    export.add_argument("--reserve-mib", type=int, default=DEFAULT_RESERVE_MIB,
+                        help="Free space to preserve on the output filesystem (default: %(default)s MiB)")
     export.add_argument("--output", type=Path, required=True)
     export.set_defaults(handler=render)
 
