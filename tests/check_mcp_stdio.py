@@ -1,6 +1,9 @@
 """Verify the shipped MCP entry point using a client over real stdio."""
 
 import asyncio
+import base64
+import io
+import wave
 import hashlib
 import json
 from pathlib import Path
@@ -62,6 +65,21 @@ async def check():
             assert handoff["parent_preview_sha256"] == hashlib.sha256(raw_plan).hexdigest()
             assert handoff["segments"][0]["camera"] == {"layout": "single", "views": [
                 {"yaw": -130, "pitch": 0, "roll": 0, "hfov": 90, "keyframes": [{"time": .5, "hfov": 70}]}]}
+            note = root / "note.wav"
+            samples = bytes(range(256)) * 125
+            with wave.open(str(note), "wb") as writer:
+                writer.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                writer.writeframes(samples)
+            reply = await client.call_tool("get_revision_audio", {"request_audio": str(note)})
+            block, = reply.content
+            assert not reply.isError and block.type == "audio" and block.mimeType == "audio/wav"
+            with wave.open(io.BytesIO(base64.b64decode(block.data)), "rb") as reader:
+                assert reader.getframerate() == 16000 and reader.readframes(reader.getnframes()) == samples
+            with wave.open(str(note), "wb") as writer:
+                writer.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                writer.writeframes(samples * 121)
+            rejected = await client.call_tool("get_revision_audio", {"request_audio": str(note)})
+            assert rejected.isError and "two minutes" in rejected.content[0].text
             footage = root / "footage"
             footage.mkdir()
             subprocess.run([

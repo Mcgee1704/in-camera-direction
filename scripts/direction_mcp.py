@@ -4,12 +4,16 @@
 # ///
 """Start the editing tools on stdio in a trusted, shared editing workspace."""
 
+import base64
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import wave
 
+from mcp.types import AudioContent
 from mcp.server.fastmcp import FastMCP
 from revise_cut import revision_context
 
@@ -71,6 +75,33 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
 def get_revision_context(base: str, include_camera: bool = False) -> dict:
     """Return source and film times. Optionally include camera geometry and the parent preview fingerprint."""
     return revision_context(Path(base), include_camera)
+
+
+@server.tool(structured_output=False)
+def get_revision_audio(request_audio: str) -> AudioContent:
+    """Return a creator-approved feedback recording (up to two minutes) for an audio-capable client."""
+    source = Path(request_audio)
+    if not source.is_file():
+        raise ValueError("Choose a recorded feedback file in the shared workspace.")
+    rate = 16000
+    seconds = 120
+    # Feed only this file. A playlist may not fetch other local files or network resources.
+    with source.open("rb") as stream:
+        result = subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "pipe",
+            "-i", "pipe:0", "-map", "0:a:0", "-vn", "-ar", str(rate), "-ac", "1",
+            "-t", str(seconds + 1), "-f", "s16le", "pipe:1",
+        ], stdin=stream, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    if result.returncode or not result.stdout:
+        raise ValueError("Could not decode the feedback audio. Supply a playable voice note.")
+    if len(result.stdout) > seconds * rate * 2:
+        raise ValueError("Split feedback longer than two minutes before submitting it.")
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as recording:
+        recording.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        recording.writeframes(result.stdout)
+    return AudioContent(type="audio", mimeType="audio/wav",
+                        data=base64.b64encode(buffer.getvalue()).decode("ascii"))
 
 
 @server.tool()

@@ -90,3 +90,6 @@ This lets the planning client submit the decision without writing a file on
 the editing machine. The CLI accepts the same object on standard input with
 `revise-cut work/first --changes-stdin --output work/second`. Both entry points
 store the applied decision in the new workspace's `changes.json`.
+
+
+For a spoken revision in an audio-capable MCP client, call `get_revision_audio` with the approved feedback recording’s `request_audio` path. It returns a mono 16 kHz WAV audio block, with a two-minute limit per recording. Combine the heard instruction with `get_revision_context` and submit the changes to `revise_cut`. The client needs permission to receive that recording and the ability to interpret audio content blocks. If the client omits audio, supply an authorized transcript before making a decision. This route uses FFmpeg for decoding on the editing computer.
