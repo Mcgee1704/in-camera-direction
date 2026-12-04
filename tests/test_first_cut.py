@@ -127,6 +127,12 @@ class FirstCutTests(unittest.TestCase):
             self.assertEqual(revision["segments"][0]["reframe"]["yaw"], 40)
             self.assertEqual((version / revision["clips"][ids[0]]["file"]).resolve(), footage / names[0])
             self.assertEqual(json.loads((workspace / "edit.json").read_text()), plan)
+            revised_report = json.loads((version / "review.json").read_text())
+            selections = json.loads((version / revised_report["editorial_review"]).read_text())
+            self.assertEqual(selections["summary"], revised_report["editorial_summary"])
+            self.assertEqual([(shot["file"], shot["start"], shot["end"])
+                              for shot in selections["selected"]],
+                             [(names[2], 0, 2.12), (names[0], .5, 1.5)])
             revised_samples = mono_samples(version / "preview.mp4")
             self.assertLess(peak(revised_samples, 2.3, 2.6), 20)
             self.assertGreater(peak(revised_samples, 2.91, 3), 1000)
