@@ -10,6 +10,12 @@ MIB = 1024 ** 2
 DEFAULT_RESERVE_MIB = 1024
 
 
+def check_workspace_space(workspace, reserve_mib):
+    """Check the destination filesystem before creating nested workspace folders."""
+    folder = next(path for path in (workspace, *workspace.parents) if path.exists())
+    RenderStorage(folder, reserve_mib).check()
+
+
 @dataclass(frozen=True)
 class RenderStorage:
     folder: Path

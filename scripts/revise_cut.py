@@ -6,9 +6,11 @@ import os
 from pathlib import Path
 
 if __package__:
+    from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .first_cut import render_preview
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
+    from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from first_cut import render_preview
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 
@@ -209,6 +211,7 @@ def rebase_sources(plan, base, output, source_root, rows, check_source):
 
 def revise_cut(args, dispatch, read, save, check_source):
     base, output = args.base.resolve(), args.output.resolve()
+    check_workspace_space(output, args.reserve_mib)
     review = read(base / "review.json")
     if review.get("status") != "preview_ready":
         raise ValueError("Choose a verified first-cut or revision workspace.")
@@ -233,7 +236,7 @@ def revise_cut(args, dispatch, read, save, check_source):
         raise ValueError("The revision contains no changes to the current cut.")
     output.mkdir(parents=True, exist_ok=False)
     save(output / "edit.json", revision)
-    artifacts = render_preview(output, preview, dispatch, read, save)
+    artifacts = render_preview(output, preview, dispatch, read, save, args.reserve_mib)
     report = {**review, **artifacts, "status": "preview_ready", "edit_plan": "edit.json",
               "parent": os.path.relpath(base, output), "picture_order": "creator revision",
               "request": changes["request"], "revision_model": model}
@@ -273,5 +276,7 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source):
     method.add_argument("--request", help="Creator request in everyday language")
     parser.add_argument("--local-model", help="Installed Ollama model for natural-language revisions")
     parser.add_argument("--port", type=int, default=11434)
+    parser.add_argument("--reserve-mib", type=int, default=DEFAULT_RESERVE_MIB,
+                        help="Free space to retain on the workspace filesystem during rendering")
     parser.add_argument("--output", type=Path, required=True, help="New workspace for the new version")
     parser.set_defaults(handler=lambda args: revise_cut(args, dispatch, read, save, check_source))

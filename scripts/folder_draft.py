@@ -37,7 +37,8 @@ def check_source(row, root):
         raise ValueError(f"Inventory source is unavailable: {relative}. Run inspect again.") from error
     if not source.is_relative_to(root) or source != candidate or not stat.S_ISREG(current.st_mode):
         raise ValueError(f"Expected a regular footage file inside the source folder: {relative}")
-    if (row.get("size_bytes"), row.get("modified_ns")) != (current.st_size, current.st_mtime_ns):
+    if row.get("size_bytes") != current.st_size or (
+            "sha256" not in row and row.get("modified_ns") != current.st_mtime_ns):
         raise ValueError(f"Inventory source changed: {relative}. Run inspect again.")
     if "sha256" in row:
         with source.open("rb") as stream:

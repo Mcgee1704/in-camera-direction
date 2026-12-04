@@ -157,6 +157,20 @@ class FirstCutTests(unittest.TestCase):
             self.assertNotEqual(duplicate.returncode, 0)
             self.assertEqual(json.loads((workspace / "review.json").read_text()), review)
 
+    def test_space_preflight_leaves_no_partial_workspace(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            footage = root / "footage"
+            footage.mkdir()
+            output = root / "new" / "workspace"
+            for command in (("first-cut", footage),
+                            ("revise-cut", root, "--changes", root / "changes.json")):
+                with self.subTest(command=command[0]):
+                    result = run_cli(*command, "--output", output, "--reserve-mib", str(2**60))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("protect disk space", result.stderr)
+                    self.assertFalse(output.parent.exists())
+
     def test_does_not_create_workspace_inside_footage(self):
         with tempfile.TemporaryDirectory() as work:
             footage = Path(work)

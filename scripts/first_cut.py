@@ -6,9 +6,11 @@ from pathlib import Path
 import shutil
 
 if __package__:
+    from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .agent_edit import apply_agent_plan
     from .editorial_cut import assemble_first_cut
 else:
+    from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from agent_edit import apply_agent_plan
     from editorial_cut import assemble_first_cut
 
@@ -102,12 +104,12 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
     return reframes, neutral
 
 
-def render_preview(workspace, preview, dispatch, read, save):
+def render_preview(workspace, preview, dispatch, read, save, reserve_mib):
     preview_plan = workspace / "preview-plan.json"
     save(preview_plan, preview)
     output = workspace / "preview.mp4"
     report = workspace / "export-check.json"
-    dispatch("render", preview_plan, "--timeline", "--output", output)
+    dispatch("render", preview_plan, "--timeline", "--reserve-mib", str(reserve_mib), "--output", output)
     timeline = output.with_suffix(".timeline.json")
     duration = read(timeline)["duration_seconds"]
     size = "x".join(map(str, preview["delivery"]["output_size"]))
@@ -140,9 +142,11 @@ def first_cut(args, dispatch, read, save, check_source):
     if args.target_seconds is not None and (not math.isfinite(args.target_seconds) or args.target_seconds <= 0):
         raise ValueError("The target length must be a positive number of seconds.")
 
+    check_workspace_space(workspace, args.reserve_mib)
     workspace.mkdir(parents=True, exist_ok=False)
     evidence = workspace / "evidence"
-    dispatch("inspect", source, "--output", evidence)
+    inspect_options = ["--hash"] if args.hash else []
+    dispatch("inspect", source, "--output", evidence, *inspect_options)
     inventory = evidence / "inventory.json"
     ready = [row for row in read(inventory)["sources"] if row["status"] == "ready"]
     by_file = {row["file"]: row for row in ready}
@@ -185,7 +189,7 @@ def first_cut(args, dispatch, read, save, check_source):
     temporary = workspace / "edit-with-delivery.json"
     save(temporary, edit)
     temporary.replace(edit_path)
-    artifacts = render_preview(workspace, preview, dispatch, read, save)
+    artifacts = render_preview(workspace, preview, dispatch, read, save, args.reserve_mib)
     review = {
         "version": 1, "status": "preview_ready", "edit_plan": edit_path.name,
         **artifacts, "inventory": str(inventory.relative_to(workspace)),
@@ -206,9 +210,12 @@ def first_cut(args, dispatch, read, save, check_source):
 def add_first_cut_command(commands, dispatch, read, save, check_source):
     parser = commands.add_parser("first-cut", help="Build and verify a local first-cut preview from a footage folder")
     parser.add_argument("source", type=Path)
+    parser.add_argument("--reserve-mib", type=int, default=DEFAULT_RESERVE_MIB,
+                        help="Free space to retain on the workspace filesystem during rendering")
     parser.add_argument("--output", type=Path, required=True, help="New workspace beside the footage folder")
     parser.add_argument("--transcripts", type=Path, help="Existing word-timed transcripts named by inventory clip ID")
     parser.add_argument("--transcribe-provider", type=Path, help="Local provider for missing transcripts")
+    parser.add_argument("--hash", action="store_true", help="Verify original contents across workspace transfers with SHA-256")
     parser.add_argument("--speech-model", default="small")
     parser.add_argument("--language", help="Language code for local transcription")
     parser.add_argument("--stitched", action="append", default=[], metavar="RELATIVE_FILE",

@@ -48,3 +48,5 @@ The direct model sees the request, clip names, recorded editorial reasons, curre
 ```
 
 List the requested output order, with `from` as a zero-based index into the existing edit segments. Omitted bounds retain the selected segment's original source times. Supply new virtual-camera settings or effects when trimming an authored camera move, so the new segment has its own deliberate timing. The new workspace retains the previous audio restrictions and records the applied changes in `changes.json`. Both versions remain playable. Once the creator approves the cut and sound, render the revised `edit.json` with `--check-direction-audio --timeline` and the approved source audio and ambience ranges.
+
+Both preview commands accept `--reserve-mib` (default 1024). They check the output filesystem before starting and monitor it while rendering. When working across machines, check space on each destination before copying sources. Reuse an existing authorized copy when available.
