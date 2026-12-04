@@ -21,6 +21,8 @@ Choose available resources for each step. Check which tools can access the appro
 
 Accept requests such as “Open on the bench, stay on the reaction a little longer, then show the tool” with ordinary language. Locate the affected scene and source interval from the timeline and evidence. Save the changes using the [revision handoff](docs/agent-handoff.md#revise-an-existing-version) and keep the previous version accessible.
 
+For a scene-level revision, bring the creator directly to the affected scene. Export short A/B viewing copies of the previous and proposed edits with the same lead-in and comparable playback levels. Name them for the editorial difference, keep the editable timelines, and say which version you recommend and why. After the choice, carry the selected cut into the full film.
+
 For audience-ready output, preserve suitable location sound and viewer-facing dialogue. Cut around private direction or use a reviewed same-scene ambience replacement. If the removed speaker would be visible, choose a useful alternate view with appropriate timing. A preview can withhold uncertain audio pending this review. Read [render plan and reviewed audio](docs/render-plan.md#review-spoken-direction-before-rendering) when preparing the final soundtrack.
 
 Check `dialogue_review.possible_word_cuts` in the preview report. Listen on both sides of each flagged edge and decide which complete phrase belongs in the scene. When a trim removed the opening or ending of a line, recover it from the version that still contains the line, following [dialogue repair](docs/first-cut.md#repair-a-clipped-line). Render and check the correction before delivery.
