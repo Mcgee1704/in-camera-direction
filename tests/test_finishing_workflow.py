@@ -60,6 +60,21 @@ class FinishingWorkflowTests(unittest.TestCase):
             self.assertLess(tone_level(samples, .82, 1.26, 1000), 40)
             self.assertGreater(tone_level(samples, 2.2, 2.7, 300), 1000)
 
+            reviewed = dict(plan["clips"]["fixture"])
+            del reviewed["mute"]
+            reviewed["direction_notes"] = [{"start": 1, "end": 1.6, "status": "closed"}]
+            reviewed["direction_review"] = {"approved": [[0, 1], [1.6, 4]]}
+            reviewed_plan = {**plan, "clips": {"fixture": reviewed}}
+            plan_path.write_text(json.dumps(reviewed_plan))
+            checked = [*command[:-1], str(root / "reviewed.mp4"), "--check-direction-audio"]
+            subprocess.run(checked, check=True, capture_output=True)
+            del reviewed["ambience"]
+            plan_path.write_text(json.dumps(reviewed_plan))
+            checked[-2] = str(root / "unprotected.mp4")
+            invalid = subprocess.run(checked, capture_output=True, text=True)
+            self.assertIn("needs a full ambience replacement", invalid.stderr)
+            self.assertFalse(Path(checked[-2]).exists())
+
             plan["clips"]["fixture"]["mute"].append([2.9,3.1])
             plan_path.write_text(json.dumps(plan))
             command[-1] = str(root / "rejected.mp4")
