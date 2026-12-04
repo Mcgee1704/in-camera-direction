@@ -31,7 +31,7 @@ def review_dialogue_edges(timeline, transcripts, read):
             if (i, side) not in continuous and audible_edge(segment, side):
                 edges[segment["clip"]].append((segment["source_range"][side], i, side, segment[field]))
 
-    findings, missing = [], []
+    findings, trailing, missing = [], [], []
     tolerance = .5 / timeline["fps"]
     for clip, candidates in edges.items():
         path = transcripts / f"{clip}.json"
@@ -40,7 +40,8 @@ def review_dialogue_edges(timeline, transcripts, read):
             continue
         candidates.sort()
         times = [entry[0] for entry in candidates]
-        for word in read(path)["words"]:
+        words = read(path)["words"]
+        for index, word in enumerate(words):
             start, end = float(word["start"]), float(word["end"])
             first = bisect_right(times, start + tolerance)
             last = bisect_left(times, end - tolerance)
@@ -48,5 +49,22 @@ def review_dialogue_edges(timeline, transcripts, read):
                 findings.append({"clip": clip, "segment_index": i, "edge": "end" if side else "start",
                                  "output_frame": frame, "source_seconds": point,
                                  "word_range": [start, end]})
+            # A cut on an ellipsis can leave a reply hanging even when every word is intact.
+            if index + 1 == len(words) or not word["word"].rstrip().endswith(("…", "...")):
+                continue
+            next_start = float(words[index + 1]["start"])
+            first = bisect_left(times, end - tolerance)
+            last = bisect_left(times, next_start)
+            for point, i, side, frame in candidates[first:last]:
+                segment = segments[i]
+                if not side or start < segment["source_range"][0] or end > point + tolerance:
+                    continue
+                audio = segment["audio"]
+                if any(a < end and start < b for a, b in
+                       (*audio["mute_source_ranges"], *audio["ambience_source_ranges"])):
+                    continue
+                trailing.append({"clip": clip, "segment_index": i, "output_frame": frame,
+                                 "source_seconds": point, "word_range": [start, end]})
     return {"possible_word_cuts": sorted(findings, key=lambda x: x["output_frame"]),
+            "trailing_ellipsis": sorted(trailing, key=lambda x: x["output_frame"]),
             "missing_transcripts": sorted(missing)}
