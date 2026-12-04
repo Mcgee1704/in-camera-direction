@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, direction, gaze_fit, normalize_model_window, plan_segments, window_observation
+from scripts.auto_reframe import align_windows, direction, gaze_fit, normalize_model_window, plan_segments, tile_box_target, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -59,6 +59,17 @@ class ChoiceTests(unittest.TestCase):
                     self.assertFalse(window_observation(args, source, 0, changed_source,
                                                         changed_model, changed_context)[1])
                 self.assertEqual(infer.call_count, 4)
+
+    def test_tile_box_converts_to_angular_coverage(self):
+        item = {"id": "person", "kind": "person", "tile": 3, "visibility": 1}
+        small = tile_box_target({**item, "bbox": [.25, .25, .75, .75]})
+        self.assertEqual((small["x"], small["y"], small["tile"]), (.5, .5, 3))
+        self.assertAlmostEqual(small["span"], 90.56, delta=.2)
+        for box in ([.4, .4, .4, .6], [0, -.1, 1, 1]):
+            with self.assertRaises(ValueError):
+                tile_box_target({**item, "bbox": box})
+        with self.assertRaises(ValueError):
+            tile_box_target({**small, "bbox": [0, 0, 1, 1]})
 
     def test_fractional_analysis_boundaries_snap_to_output_frames(self):
         rows = [{"start": start, "end": end, "targets": []}

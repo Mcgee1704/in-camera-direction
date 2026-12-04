@@ -97,6 +97,26 @@ def tile_ray(target):
     return unit((math.sin(yaw) + x * math.cos(yaw), y, math.cos(yaw) - x * math.sin(yaw)))
 
 
+def tile_box_target(target):
+    """Convert an external tracker's tile-local bounds to a center and angular span."""
+    if "bbox" not in target:
+        return target
+    box = target["bbox"]
+    if (not isinstance(box, list) or len(box) != 4
+            or any(field in target for field in ("x", "y", "span"))):
+        raise ValueError("Supply a tile bbox [left, top, right, bottom] or center and span.")
+    left, top, right, bottom = map(score, box)
+    if left >= right or top >= bottom:
+        raise ValueError("Tile bbox must have positive width and height.")
+    center = {key: value for key, value in target.items() if key != "bbox"}
+    center.update(x=(left + right) / 2, y=(top + bottom) / 2)
+    ray = tile_ray(center)
+    # A cone enclosing all four corners also covers boxes away from the tile axis.
+    center["span"] = 2 * max(angle(ray, tile_ray({**center, "x": x, "y": y}))
+                             for x in (left, right) for y in (top, bottom))
+    return center
+
+
 def score(value):
     if type(value) not in (int, float) or not 0 <= value <= 1:
         raise ValueError("Evidence scores and normalized coordinates must be numbers from 0 to 1")
@@ -687,6 +707,8 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
             if evidence["version"] != 1:
                 raise ValueError("Unsupported observation format version")
             windows = evidence["windows"]
+            for window in windows:
+                window["targets"] = [tile_box_target(target) for target in window["targets"]]
         else:
             windows = list(analysis_windows(args, source, stream["index"], duration, words, notes))
         check_windows(windows, duration)
