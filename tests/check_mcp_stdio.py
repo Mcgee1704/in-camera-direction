@@ -115,6 +115,22 @@ async def check():
             selected, = json.loads((inline / "editorial.json").read_text())["selected"]
             assert all(selected[key] == value for key, value in choice.items())
             assert json.loads((inline / "preview.timeline.json").read_text())["frame_count"] == 30
+            panorama = root / "panorama"
+            panorama.mkdir()
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=192x96:r=24:d=2",
+                            "-c:v", "libx264", str(panorama / "demo.mp4")], check=True)
+            bench = {"id": "bench", "kind": "area", "tile": 1, "x": .5, "y": .5,
+                     "visibility": 1, "span": 60}
+            observations = {"version": 1, "windows": [{"start": 0, "end": 2, "targets": [bench]}]}
+            framed = root / "framed"
+            result = await client.call_tool("first_cut", {"source": str(panorama), "output": str(framed),
+                "stitched": ["demo.mp4"], "observations": {"demo.mp4": observations}, "editorial_plan": decision})
+            assert not result.isError, result.content
+            plan, = (framed / "framing").glob("*.json")
+            window, = json.loads(plan.read_bytes())["framing_analysis"]["windows"]
+            assert window["targets"][0]["id"] == "bench"
+            shot, = json.loads((framed / "preview-plan.json").read_bytes())["segments"]
+            assert shot["reframe"]["yaw"] == 90 and shot["start"] == .5 and shot["end"] == 1.5
             first = root / "first"
             subprocess.run([
                 sys.executable, server.with_name("video_script_injection.py"), "first-cut", footage,

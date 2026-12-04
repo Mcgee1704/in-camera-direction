@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import wave
 
 from mcp.types import AudioContent, ImageContent, TextContent
@@ -96,9 +97,9 @@ def get_source_sample(inventory: str, clip: str, sample: int) -> list[TextConten
 def first_cut(source: str, output: str, transcripts: str | None = None,
               editorial_plan: str | dict | None = None, opening: str = "direction on",
               closing: str = "back to filming", expect_direction: list[str] | None = None,
-              stitched: list[str] | None = None, observations: dict[str, str] | None = None,
+              stitched: list[str] | None = None, observations: dict[str, str | dict] | None = None,
               vision_model: str | None = None, interview_pair: list[str] | None = None) -> str:
-    """Render a verified preview into a fresh directory. Pass source-time decisions as an object or server file path."""
+    """Render a verified preview into a fresh directory. Pass decisions and each clip’s framing observations as JSON objects or server file paths."""
     args = ["first-cut", source, "--output", output, "--hash", "--opening", opening, "--closing", closing]
     if transcripts:
         args.extend(["--transcripts", transcripts])
@@ -115,9 +116,14 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
         args.extend(["--interview-pair", clip])
     for clip in stitched or []:
         args.extend(["--stitched", clip])
-    for clip, observation_file in (observations or {}).items():
-        args.extend(["--observations", clip, observation_file])
-    return run_edit(*args, input_text=json.dumps(editorial_plan) if inline else None)
+    with tempfile.TemporaryDirectory() as scratch:
+        for index, (clip, evidence) in enumerate((observations or {}).items()):
+            if isinstance(evidence, dict):
+                path = Path(scratch) / f"observations-{index}.json"
+                path.write_text(json.dumps(evidence, allow_nan=False), encoding="utf-8")
+                evidence = str(path)
+            args.extend(["--observations", clip, evidence])
+        return run_edit(*args, input_text=json.dumps(editorial_plan) if inline else None)
 
 
 @server.tool()
