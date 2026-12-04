@@ -525,7 +525,8 @@ class Framing:
             return interview
 
         best = sorted(selectable, key=lambda ident: self.smoothed[ident], reverse=True)
-        potential = best[0] if best and self.smoothed[best[0]] >= .38 and (len(best) == 1 or
+        supported = bool(best) and self.smoothed[best[0]] >= .38
+        potential = best[0] if supported and (len(best) == 1 or
                      self.smoothed[best[0]] - self.smoothed[best[1]] >= self.margin) else None
         prior, since = self.detail_candidate
         self.detail_candidate = potential, since if prior == potential else start
@@ -537,12 +538,20 @@ class Framing:
         elif potential and end - self.detail_candidate[1] >= self.hold:
             ident = potential
             target, confidence = targets[ident], self.smoothed[ident]
-            reason = "sustained visual and speech evidence"
+            reason = "sustained support for the selected target"
         else:
             if self.previous and self.previous[0] in ("detail", "split", "inset") and start < self.supported_until:
                 old = self.previous
                 return (*old[:3], "holding through brief uncertainty", old[4] * .8)
-            return "overview", area_ids, [wide], "uncertain target or wide camera gesture", .25
+            if not best:
+                reason = "no sufficiently visible object or label"
+            elif not supported:
+                reason = "insufficient support for the leading target"
+            elif potential is None:
+                reason = "competing targets too close in score"
+            else:
+                reason = "leading target has not held long enough"
+            return "overview", area_ids, [wide], reason, .25
         def depth_score(candidate, depth):
             observed = targets[candidate]
             return self.smoothed[candidate] + .24 * observed["visibility"] * (
