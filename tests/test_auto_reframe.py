@@ -1,6 +1,8 @@
 from array import array
 import math
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 import json
 import shutil
 import subprocess
@@ -8,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, direction, gaze_fit, normalize_model_window, plan_segments
+from scripts.auto_reframe import align_windows, direction, gaze_fit, normalize_model_window, plan_segments, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -34,6 +36,30 @@ def decisions(segments):
 
 
 class ChoiceTests(unittest.TestCase):
+    def test_model_cache_skips_frames_and_inference_and_checks_source_context_model(self):
+        with tempfile.TemporaryDirectory() as work:
+            args = SimpleNamespace(cache=Path(work), port=11434)
+            model = {"name": "local:small", "digest": "1" * 64}
+            context = {"sample_times": (.2, .7), "words": []}
+            source = Path("unused.mp4")
+            with (patch("scripts.auto_reframe.visual_sample", return_value="jpeg") as frame,
+                  patch("scripts.auto_reframe.model_window", return_value={"targets": []}) as infer):
+                result, hit = window_observation(args, source, 0, "source-one", model, context)
+                self.assertFalse(hit)
+                self.assertEqual(frame.call_count, 2)
+                self.assertEqual(window_observation(args, source, 0, "source-one", model, context),
+                                 (result, True))
+                self.assertEqual(frame.call_count, 2)
+                self.assertEqual(infer.call_count, 1)
+                for changed_source, changed_model, changed_context in (
+                    ("source-two", model, context),
+                    ("source-one", {**model, "digest": "2" * 64}, context),
+                    ("source-one", model, {**context, "words": ["new"]}),
+                ):
+                    self.assertFalse(window_observation(args, source, 0, changed_source,
+                                                        changed_model, changed_context)[1])
+                self.assertEqual(infer.call_count, 4)
+
     def test_fractional_analysis_boundaries_snap_to_output_frames(self):
         rows = [{"start": start, "end": end, "targets": []}
                 for start, end in zip((0, .25, .51, .77), (.25, .51, .77, .79))]

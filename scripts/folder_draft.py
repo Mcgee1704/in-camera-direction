@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -10,8 +11,10 @@ import subprocess
 import sys
 
 if __package__:
+    from .sphere_reframe import compile_layout, compile_reframe
     from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
 else:
+    from sphere_reframe import compile_layout, compile_reframe
     from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
 
 
@@ -44,7 +47,7 @@ def check_source(row, root):
     return source, current
 
 
-def ready_rows(inventory):
+def ready_rows(inventory, reframes):
     if (not isinstance(inventory, dict) or type(inventory.get("version")) is not int
             or inventory["version"] != 1 or not isinstance(inventory.get("sources"), list)):
         raise ValueError("Expected a version 1 source inventory from inspect.")
@@ -57,7 +60,7 @@ def ready_rows(inventory):
             raise ValueError(f"Unknown inventory status for {row['file']}: {status}")
         if status == "ready" and Path(row["file"]).suffix.lower() in NATIVE_360_EXTENSIONS:
             status = "needs_stitching"
-        if status == "ready" and row.get("projection_metadata"):
+        if status == "ready" and row.get("projection_metadata") and row.get("clip") not in reframes:
             status = "needs_reframing"
         clip_id = row.get("clip")
         if status == "ready":
@@ -98,6 +101,60 @@ def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pau
     return notes, mutes, warnings
 
 
+
+def reframe_settings(path, document):
+    settings = document.get("framing_analysis")
+    if document.get("version") != 1 or not isinstance(settings, dict) or settings.get("version") != 1:
+        raise ValueError(f"Expected a version 1 auto-reframe plan: {path}")
+    size, fps = settings.get("output_size"), settings.get("fps")
+    if (not isinstance(size, list) or len(size) != 2 or
+            any(type(axis) is not int or axis < 64 or axis > 32766 or axis % 2 for axis in size) or
+            type(fps) is not int or not 6 <= fps <= 240):
+        raise ValueError(f"Invalid framing delivery settings: {path}")
+    return {"output_size": size, "fps": fps}
+
+
+def import_reframe(path, source, information, clip_id):
+    document = load_json(path)
+    settings = reframe_settings(path, document)
+    width, height = settings["output_size"]
+    fps = settings["fps"]
+    duration, video = information
+    if video["width"] != 2 * video["height"] or len(document["clips"]) != 1:
+        raise ValueError(f"Expected a single stitched 2:1 source in {path}")
+    old_id, original = next(iter(document["clips"].items()))
+    if (path.parent / original["file"]).resolve() != source:
+        raise ValueError(f"Auto-reframe plan refers to a different source: {path}")
+    identity = document["framing_analysis"].get("source_identity")
+    if identity is not None:
+        current = source.stat()
+        if identity != {"size_bytes": current.st_size, "modified_ns": current.st_mtime_ns}:
+            raise ValueError(f"Source changed since automatic framing: {source}")
+
+    segments = []
+    position = 0.0
+    for segment in document["segments"]:
+        start, end = segment["start"], segment["end"]
+        if (segment["clip"] != old_id or type(start) not in (int, float)
+                or type(end) not in (int, float) or not abs(position - start) < 1e-6
+                or not math.isfinite(end) or not start < end <= duration + 1e-6):
+            raise ValueError(f"Expected contiguous source-time framing in {path}")
+        options = {"width": width, "height": height, "fps": fps, "duration": end - start}
+        if ("reframe" in segment) == ("spherical_layout" in segment):
+            raise ValueError(f"Expected exactly one virtual camera layout per segment: {path}")
+        if "reframe" in segment:
+            compile_reframe(segment["reframe"], **options)
+        else:
+            compile_layout(segment["spherical_layout"], **options)
+        fields = ("reframe", "spherical_layout", "framing_diagnostics")
+        segments.append({"clip": clip_id, "start": start, "end": end,
+                         **{key: segment[key] for key in fields if key in segment}})
+        position = end
+    if not segments or abs(position - duration) > 1e-6:
+        raise ValueError(f"Framing plan must cover the entire inventory clip: {path}")
+    return original, segments, settings
+
+
 def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
     root = args.source.resolve()
     if not root.is_dir():
@@ -107,7 +164,10 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
     # Validate the markers even when none of the selected clips has a transcript.
     find_notes({"words": []}, args.opening, args.closing)
     inventory = load_json(args.inventory)
-    ready, excluded = ready_rows(inventory)
+    reframes = {clip_id: Path(path).resolve() for clip_id, path in args.reframe}
+    if len(reframes) != len(args.reframe):
+        raise ValueError("Supply at most one framing plan per inventory clip.")
+    ready, excluded = ready_rows(inventory, reframes)
     selected = args.clip if args.clip is not None else list(ready)
     if len(set(selected)) != len(selected):
         raise ValueError("Choose each clip ID at most once in the draft order.")
@@ -115,7 +175,10 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
         if clip_id not in ready:
             raise ValueError(f"Clip ID is absent or unavailable for drafting: {clip_id}")
 
+    if reframes.keys() - set(selected):
+        raise ValueError("Each framing plan must refer to a selected, ready inventory clip.")
     clips, segments, warnings = {}, [], []
+    delivery = None
     plan_directory = args.output.resolve().parent
     for clip_id in selected:
         row = ready[clip_id]
@@ -127,19 +190,34 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
         if (abs(duration - row["duration_seconds"]) > 0.000001
                 or video["index"] != row["video_stream"]):
             raise ValueError(f"Inventory video metadata changed: {row['file']}. Run inspect again.")
-        if any(item.get("side_data_type") == "Spherical Mapping" for item in video.get("side_data_list", [])):
+        spherical = any(item.get("side_data_type") == "Spherical Mapping"
+                        for item in video.get("side_data_list", []))
+        framing_path = reframes.get(clip_id)
+        if spherical and framing_path is None:
             excluded.append({"clip": clip_id, "file": row["file"], "status": "needs_reframing"})
             continue
         notes, mutes, review = clip_notes(
             source, clip_id, args, duration, bool(audio), find_notes, audio_pauses, mute_end,
         )
+        clip_segments = [{"clip": clip_id, "start": 0.0, "end": duration}]
+        if framing_path is not None:
+            framed, clip_segments, settings = import_reframe(
+                framing_path, source, (duration, video), clip_id)
+            if delivery is not None and delivery != settings:
+                raise ValueError("Use the same output dimensions and frame rate for all framing plans.")
+            delivery = settings
+            if args.transcripts is None or any(w["code"] == "transcript_missing" for w in review):
+                notes, mutes = framed["direction_notes"], framed["mute"]
+                if notes:
+                    review = [{"clip": clip_id, "code": "direction_unclosed", "start": note["start"]}
+                              for note in notes if note["end"] is None]
         after = source.stat()
         if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
             raise ValueError(f"Inventory source changed while drafting: {row['file']}. Run inspect again.")
         clips[clip_id] = {"file": os.path.relpath(source, plan_directory), "direction_notes": notes, "mute": mutes}
-        segments.append({"clip": clip_id, "start": 0.0, "end": duration})
+        segments.extend(clip_segments)
         warnings.extend(review)
-        if row.get("wide_frame_review"):
+        if row.get("wide_frame_review") and framing_path is None:
             warnings.append({"clip": clip_id, "code": "wide_frame_review"})
 
     for item in excluded:
@@ -151,10 +229,13 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
         "direction_unclosed": "an unresolved direction note remains audible",
         "wide_frame_review": "check framing before export",
     }
+    plan = {"version": 1, "clips": clips, "segments": segments,
+            "draft_review": {"excluded_sources": excluded, "warnings": warnings}}
+    if delivery:
+        plan["framing_analysis"] = {"version": 1, **delivery}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as file:
-        json.dump({"version": 1, "clips": clips, "segments": segments,
-                   "draft_review": {"excluded_sources": excluded, "warnings": warnings}}, file, indent=2)
+        json.dump(plan, file, indent=2)
         file.write("\n")
     for item in warnings:
         spot = f" at {item['start']:.3f}s" if "start" in item else ""
@@ -169,6 +250,8 @@ def add_draft_command(commands, find_notes, probe_media, audio_pauses, mute_end)
     draft.add_argument("--output", type=Path, required=True, help="New version 1 plan JSON")
     draft.add_argument("--transcripts", type=Path, help="Directory with word-timed <clip-id>.json files")
     draft.add_argument("--clip", action="append", metavar="CLIP_ID", help="Repeat in the desired clip order")
+    draft.add_argument("--reframe", action="append", nargs=2, default=[], metavar=("CLIP_ID", "PLAN"),
+                       help="Reuse a matching auto-reframe plan for a selected inventory clip")
     draft.add_argument("--opening", default="direction on")
     draft.add_argument("--closing", default="back to filming")
     draft.set_defaults(handler=lambda args: draft_folder(args, find_notes, probe_media, audio_pauses, mute_end))

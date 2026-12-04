@@ -1,4 +1,6 @@
+from array import array
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -101,6 +103,68 @@ class FolderDraftCommandTests(unittest.TestCase):
             render = root / "draft.mp4"
             run_cli("render", output, "--size", "128x72", "--fps", "24", "--output", render, check=True)
             self.assertGreater(render.stat().st_size, 0)
+
+
+    def test_imports_stitched_clip_into_mixed_folder_and_renders_with_stable_clip_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            footage = root / "footage"
+            footage.mkdir()
+            flat = footage / "a.mp4"
+            panorama = footage / "b.mp4"
+            for target, dimensions in ((flat, "160x90"), (panorama, "320x160")):
+                subprocess.run([
+                    "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={dimensions}:r=24:d=2",
+                    "-f", "lavfi", "-i", "sine=frequency=340:duration=2",
+                    "-c:v", "mpeg4", "-c:a", "aac", target,
+                ], check=True)
+            evidence = root / "evidence"
+            run_cli("inspect", footage, "--output", evidence, "--frames-per-clip", "0", check=True)
+            inventory = evidence / "inventory.json"
+            first, second = json.loads(inventory.read_text())["sources"]
+            observations = root / "observations.json"
+            observations.write_text(json.dumps({"version": 1, "windows": [
+                {"start": 0, "end": 1, "targets": []}, {"start": 1, "end": 2, "targets": []},
+            ]}))
+            spherical_plan = root / "sphere.json"
+            run_cli("auto-reframe", panorama, "--stitched", "--observations", observations,
+                    "--size", "160x90", "--fps", "24", "--output", spherical_plan, check=True)
+            draft = root / "draft.json"
+            command = ["draft", inventory, "--source", footage, "--reframe", second["clip"], spherical_plan]
+            run_cli(*command, "--output", draft, check=True)
+            plan = json.loads(draft.read_text())
+            self.assertEqual([segment["clip"] for segment in plan["segments"]],
+                             [first["clip"], second["clip"], second["clip"]])
+            self.assertIn("reframe", plan["segments"][1])
+            self.assertEqual(plan["framing_analysis"]["fps"], 24)
+            output = root / "render.mp4"
+            render_result = run_cli("render", draft, "--timeline", "--output", output)
+            self.assertEqual(render_result.returncode, 0, render_result.stderr or render_result.stdout)
+            review = run_cli("verify-export", output, "--size", "160x90", "--fps", "24", "--duration", "4")
+            self.assertEqual(review.returncode, 0, review.stderr or review.stdout)
+
+            def mono_samples(path):
+                return array("h", subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-i", path, "-map", "0:a:0", "-ac", "1",
+                    "-ar", "48000", "-f", "s16le", "-",
+                ]))
+
+            original_audio, rendered_audio = mono_samples(panorama), mono_samples(output)
+            original_slice = original_audio[46800:49200]
+            rendered_slice = rendered_audio[142800:145200]
+            norm = math.sqrt(sum(x * x for x in original_slice) * sum(y * y for y in rendered_slice))
+            self.assertGreater(sum(x * y for x, y in zip(original_slice, rendered_slice)) / norm, .99)
+
+
+            misassigned = run_cli("draft", inventory, "--source", footage, "--reframe", first["clip"],
+                                  spherical_plan, "--output", root / "bad.json")
+            self.assertNotEqual(misassigned.returncode, 0)
+            self.assertFalse((root / "bad.json").exists())
+            original = json.loads(spherical_plan.read_text())
+            original["framing_analysis"]["source_identity"]["modified_ns"] -= 1
+            spherical_plan.write_text(json.dumps(original))
+            stale = run_cli(*command, "--output", root / "stale.json")
+            self.assertIn("Source changed since automatic framing", stale.stderr)
 
 
 if __name__ == "__main__":

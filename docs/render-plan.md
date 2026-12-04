@@ -83,7 +83,7 @@ Pass the packet to `review-model PACKET --evidence-root INVENTORY_FOLDER --outpu
 
 ## Folder drafts and export checks
 
-Use `draft INVENTORY --source FOOTAGE --output PLAN` to put ready full clips into a version 1 technical draft. Repeat `--clip ID` to choose their order and add `--transcripts DIR` to read word-timed files named by clip ID. Unsupported clips and incomplete direction cues are flagged for review. Review the story, cues and spherical settings before treating the plan as a finished edit.
+Use `draft INVENTORY --source FOOTAGE --output PLAN` to put ready full clips into a version 1 technical draft. Repeat `--clip ID` to choose their order and add `--transcripts DIR` to read word-timed files named by clip ID. Repeat `--reframe ID PLAN` to import the virtual cameras from a matching single-source automatic plan at the same delivery size and frame rate. A supplied folder transcript takes precedence over the imported direction cues. Successive virtual views of the same continuous source keep a single audio decode in the default hard-cut render, including inside a mixed folder draft. Unsupported clips and incomplete direction cues are flagged for review. Review the story, cues and spherical settings before treating the plan as a finished edit.
 
 Use `verify-export OUTPUT --size 480x270 --fps 24 --duration 5.5` after rendering. The check fully decodes the video and audio, reports technical mismatches and records observations such as very dark frames, a sustained still image, digital silence and sample levels. Intentional stillness and quiet can produce observations. Review creative framing, intelligibility and ambience by watching the result.
 
@@ -96,6 +96,16 @@ Run `render --check-direction-audio` to require explicit reviewed audio ranges f
 | `remove` | Treat the full note as private. Give the reviewed `end` when the note was unclosed. |
 | `mixed` | Supply `private` timestamp pairs for the production speech. The remainder of the note must be covered by approved ranges. Narrow the clip's original mute and repair ranges to match the private words. |
 | `keep` | The entire note must be covered by approved ranges. Use `"approval": "creator"` after the creator has explicitly agreed to include the production speech. |
+
+For a private span, `suggest-ambience` can rank source windows you have already listened to and identified as speech-free location sound. Provide those ranges with repeatable `--room-tone START END`. They must be inside approved source audio, with space for the full replacement and crossfade handles.
+
+```bash
+python3 scripts/video_script_injection.py suggest-ambience work/edit.json \
+  --clip CLIP_ID --replace 1.0 3.8 --room-tone 10.1 16.9 \
+  --output work/location-sound-candidates.json
+```
+
+The report compares level, short-term texture and distance from the edit. Listen to the candidates before putting a suggested `replacement` in the clip's `ambience` list. Keep the existing approval and export checks.
 
 An audible private span needs an ambience repair covering the complete private range. Its donor and crossfade handles must lie inside approved source audio. Unresolved open or inferred notes block intersecting output. You can cut around private material when you have no suitable donor. This check validates the plan's classifications and ranges. It cannot determine what the recording says or authenticate who approved it.
 
