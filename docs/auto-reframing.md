@@ -24,7 +24,20 @@ The planner back-projects target points to spherical rays. In the camera coordin
 
 Each segment's `framing_diagnostics` records source start and end via the parent segment, selected regions, layout, reason, relative confidence and camera angles with horizontal and vertical fields of view. Keyframes document eased movements. A relative confidence is a decision score, not a calibrated probability. Split and inset views come from one source timestamp and use a single audio track. Resolved spoken direction cues retain the existing audio treatment.
 
+## Combine flat and 360 clips
+
+Inspect the original media folder, then pass the stitched clip's inventory ID and its automatic framing plan to the folder draft. Repeat `--reframe CLIP_ID PLAN` for additional panoramas, using matching delivery dimensions and frame rates. The draft keeps the requested shot order, stable clip IDs, source timestamps and framing diagnostics.
+
+```bash
+python3 scripts/video_script_injection.py inspect footage --output work/evidence
+python3 scripts/video_script_injection.py draft work/evidence/inventory.json \
+  --source footage --reframe CLIP_ID work/take-framing.json --output work/edit.json
+python3 scripts/video_script_injection.py render work/edit.json --timeline --output work/first-cut.mp4
+```
+
 ## Reuse observations
+
+With `--cache DIR`, the planner can reuse identical model observations without decoding or sending sample frames again. The local key includes the source content digest, sample times, nearby speech, prior target evidence, projection settings, model digest and prompt. The plan reports `cache_hit` and `sample_frames_sent` for each window. Keep this cache alongside local work files.
 
 Pass `--observations observations.json` in place of `--model` to use a different tracker or rerun the same measurements. Extract the `framing_analysis` object from an existing plan as a standalone JSON file to reuse its windows. Supply version 1 and consecutive `windows` covering the full source from 0 to its video duration. Each window has `start`, `end` and `targets`. An empty target list is valid.
 

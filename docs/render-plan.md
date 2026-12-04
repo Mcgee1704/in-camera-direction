@@ -83,7 +83,7 @@ Pass the packet to `review-model PACKET --evidence-root INVENTORY_FOLDER --outpu
 
 ## Folder drafts and export checks
 
-Use `draft INVENTORY --source FOOTAGE --output PLAN` to put ready full clips into a version 1 technical draft. Repeat `--clip ID` to choose their order and add `--transcripts DIR` to read word-timed files named by clip ID. Unsupported clips and incomplete direction cues are flagged for review. Review the story, cues and spherical settings before treating the plan as a finished edit.
+Use `draft INVENTORY --source FOOTAGE --output PLAN` to put ready full clips into a version 1 technical draft. Repeat `--clip ID` to choose their order and add `--transcripts DIR` to read word-timed files named by clip ID. Repeat `--reframe ID PLAN` to import the virtual cameras from a matching single-source automatic plan at the same delivery size and frame rate. A supplied folder transcript takes precedence over the imported direction cues. Successive virtual views of the same continuous source keep a single audio decode in the default hard-cut render, including inside a mixed folder draft. Unsupported clips and incomplete direction cues are flagged for review. Review the story, cues and spherical settings before treating the plan as a finished edit.
 
 Use `verify-export OUTPUT --size 480x270 --fps 24 --duration 5.5` after rendering. The check fully decodes the video and audio, reports technical mismatches and records observations such as very dark frames, a sustained still image, digital silence and sample levels. Intentional stillness and quiet can produce observations. Review creative framing, intelligibility and ambience by watching the result.
 

@@ -397,6 +397,43 @@ def count_video_frames(path):
     return count
 
 
+def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage):
+    """Reuse one uninterrupted audio decode across successive virtual-camera views."""
+    groups = []
+    for index, (clip_id, _, start, _, _, has_audio, _, _, sound, projection) in enumerate(jobs):
+        contiguous = index > 0 and abs(jobs[index - 1][3] - start) < 1e-6
+        if (contiguous and has_audio and not sound and projection and clip_id not in repaired
+                and jobs[index - 1][0] == clip_id and not jobs[index - 1][8]
+                and jobs[index - 1][9]):
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    if len(groups) == len(jobs):
+        return None
+
+    audio_sources, durations = [], []
+    for group in groups:
+        first, last = group[0], group[-1]
+        duration = sum(lengths[index] for index in group)
+        if first == last:
+            audio_sources.append(pieces[first])
+        else:
+            _, source, start, _, _, _, mutes, _, _, _ = jobs[first]
+            end = jobs[last][3]
+            audio = folder / f"camera-audio-{first}.wav"
+            storage.run([
+                "ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
+                "-protocol_whitelist", "file", "-i", str(source), "-map", "0:a:0",
+                "-af", segment_audio_filters(start, end, mutes, []),
+                "-t", f"{end - start:.6f}", "-c:a", "pcm_s16le", audio,
+            ])
+            audio_sources.append(audio)
+        durations.append(duration)
+    joined = folder / "continuous-camera-audio.wav"
+    join_audio(audio_sources, durations, [], joined, storage=storage)
+    return joined
+
+
 def render(args):
     if args.output.suffix.lower() != ".mp4":
         raise ValueError("Render output must have an .mp4 extension")
@@ -498,16 +535,10 @@ def render(args):
                 join_audio(pieces, durations, joins, joined, storage=storage)
                 entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
                 mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
-            elif (planned_size and jobs[0][5] and all(job[0] == jobs[0][0] and not job[8]
-                    for job in jobs) and not clips[jobs[0][0]][5] and all(
-                    abs(first[3] - second[2]) < 1e-6 for first, second in zip(jobs, jobs[1:]))):
-                # The panorama runs continuously even when its virtual camera cuts.
-                # Decode and encode the original audio once across all view changes.
-                source, start, end = jobs[0][1], jobs[0][2], jobs[-1][3]
-                mux += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(source),
-                        "-map", "0:v:0", "-map", "1:a:0",
-                        "-af", segment_audio_filters(start, end, jobs[0][6], []),
-                        "-t", f"{end - start:.6f}"]
+            elif planned_size:
+                continuous = continuous_camera_audio(jobs, pieces, planned_lengths, repaired, folder, storage)
+                if continuous is not None:
+                    mux += ["-i", continuous, "-map", "0:v:0", "-map", "1:a:0"]
             if not joins and planned_fps:
                 entries = [f"{entry}\nduration {duration:.9f}"
                            for entry, duration in zip(entries, planned_lengths)]
