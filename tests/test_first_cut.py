@@ -52,6 +52,27 @@ class RevisionTransitionTests(unittest.TestCase):
 
 
 class NaturalRevisionTests(unittest.TestCase):
+    def test_repairs_a_removed_adjustment_target_only_once(self):
+        plan = {"segments": [{"clip": "one", "start": i, "end": i + 1} for i in range(3)]}
+        timeline = {"segments": [{"start_seconds": i, "end_seconds": i + 1} for i in range(3)]}
+        rows = {"one": {"file": "scene.mp4"}}
+        def reply(adjustments):
+            return {"done": True, "message": {"role": "assistant", "content": json.dumps(
+                {"status": "ready", "order": [1, 2], "adjustments": adjustments})}}
+        invalid = reply([{"from": 0, "head_trim_seconds": .2}])
+        for repaired in (True, False):
+            with (self.subTest(repaired=repaired),
+                  patch("scripts.revise_cut.local_model", return_value={"name": "local:small"}),
+                  patch("scripts.revise_cut.ollama", side_effect=[invalid, reply([]) if repaired else invalid]) as route):
+                args = (11434, "local:small", "Remove the first segment.", plan, timeline, rows)
+                if repaired:
+                    changes, _ = request_changes(*args)
+                    self.assertEqual(changes["segments"], [{"from": 1}, {"from": 2}])
+                else:
+                    with self.assertRaisesRegex(ValueError, "conflicting adjustment targets"):
+                        request_changes(*args)
+                self.assertEqual(route.call_count, 2)
+
     def test_sends_only_bounded_picture_metadata_and_preserves_creator_request(self):
         plan = {"segments": [{"clip": "one", "start": 10, "end": 14},
                              {"clip": "two", "start": 0, "end": 5,
