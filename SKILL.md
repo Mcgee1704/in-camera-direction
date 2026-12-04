@@ -71,7 +71,7 @@ python3 scripts/video_script_injection.py render work/edit.json \
   --size 1920x1080 --fps 30 --output work/first-cut.mp4
 ```
 
-For a reviewed export, use `--check-direction-audio --timeline` with the [approved source ranges](docs/render-plan.md#review-spoken-direction-before-rendering). Keep relevant audience facts when they serve the film. Confirm creator approval before allowing production instructions themselves into the audience soundtrack. Use a clean, reviewed ambience donor over private speech when available. Choose a cutaway or reframe if the visible host would appear to speak silently.
+For a reviewed export, use `--check-direction-audio --timeline` with the [approved source ranges](docs/render-plan.md#review-spoken-direction-before-rendering). Keep relevant audience facts when they serve the film. Confirm creator approval before allowing production instructions themselves into the audience soundtrack. Use a clean, reviewed ambience donor over private speech when available. Use `suggest-ambience` to compare already-listened speech-free donor windows before choosing one. Choose a cutaway or reframe if the visible host would appear to speak silently.
 
 Use `verify-export` to decode the exact output from start to finish and compare it with the intended dimensions, frame rate and duration. Watch it at normal speed and listen around each muted range and uncertain join, comparing cut dialogue with the original. Check that useful pictures can remain during removed direction speech. Review any added graphics, music or chapters against this export. Report unresolved issues with the output version, film time, clip name and source time.
 

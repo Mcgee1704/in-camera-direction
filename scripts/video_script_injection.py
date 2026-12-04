@@ -14,6 +14,7 @@ from pathlib import Path
 from decimal import Decimal
 
 if __package__:
+    from .ambience_candidates import add_ambience_candidates_command
     from .auto_reframe import add_auto_reframe_command
     from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from .audio_transitions import join_audio, validate_audio_joins
@@ -29,6 +30,7 @@ if __package__:
     from .sphere_reframe import compile_layout, compile_reframe
     from .visual_effects import compile_effects
 else:
+    from ambience_candidates import add_ambience_candidates_command
     from auto_reframe import add_auto_reframe_command
     from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from audio_transitions import join_audio, validate_audio_joins
@@ -515,8 +517,11 @@ def render(args):
                 repair_track(source, duration, ambience, target, storage=storage)
                 repaired[clip_id] = target
         pieces = []
+        # MOV keeps an exact frame grid for planned rates such as 24 fps.
+        # FFmpeg 6 rounds Matroska packet times to milliseconds before concatenation.
+        extension = "mov" if planned_fps else "mkv"
         for index, (clip_id, source, start, end, stream, audio, mutes, picture, sound, projection) in enumerate(jobs):
-            target = folder / f"{index}.mkv"
+            target = folder / f"{index}.{extension}"
             render_segment(source, target, start, end, stream, audio,
                            mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage)
             pieces.append(target)
@@ -569,6 +574,7 @@ def main():
     commands = parser.add_subparsers(required=True)
     add_auto_reframe_command(commands, probe_media, read_json, save_new, timed_words,
                              find_notes, audio_pauses, mute_end)
+    add_ambience_candidates_command(commands, probe_media, read_json, save_new)
     add_inspect_command(commands)
     add_review_command(commands)
     add_review_model_command(commands)

@@ -97,6 +97,16 @@ Run `render --check-direction-audio` to require explicit reviewed audio ranges f
 | `mixed` | Supply `private` timestamp pairs for the production speech. The remainder of the note must be covered by approved ranges. Narrow the clip's original mute and repair ranges to match the private words. |
 | `keep` | The entire note must be covered by approved ranges. Use `"approval": "creator"` after the creator has explicitly agreed to include the production speech. |
 
+For a private span, `suggest-ambience` can rank source windows you have already listened to and identified as speech-free location sound. Provide those ranges with repeatable `--room-tone START END`. They must be inside approved source audio, with space for the full replacement and crossfade handles.
+
+```bash
+python3 scripts/video_script_injection.py suggest-ambience work/edit.json \
+  --clip CLIP_ID --replace 1.0 3.8 --room-tone 10.1 16.9 \
+  --output work/location-sound-candidates.json
+```
+
+The report compares level, short-term texture and distance from the edit. Listen to the candidates before putting a suggested `replacement` in the clip's `ambience` list. Keep the existing approval and export checks.
+
 An audible private span needs an ambience repair covering the complete private range. Its donor and crossfade handles must lie inside approved source audio. Unresolved open or inferred notes block intersecting output. You can cut around private material when you have no suitable donor. This check validates the plan's classifications and ranges. It cannot determine what the recording says or authenticate who approved it.
 
 Use `render --timeline` for a companion `.timeline.json` with measured frame counts, source time ranges, overlap ownership and audio treatments. Output seconds use the nominal frame rate and source seconds follow the segment seek. The table excludes original paths and transcript words. The renderer monitors free disk space on the output filesystem, where it also stages temporary media. The default reserve is 1024 MiB and can be set with `--reserve-mib`.
