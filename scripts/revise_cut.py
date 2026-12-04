@@ -67,7 +67,10 @@ def request_changes(port, model_tag, request, base, timeline, rows):
     prompt = (
         "You translate creator_request into a segment order plus independent picture adjustments. "
         "order is the complete list of original from indexes in the new output order. Omit only removed "
-        "segments. adjustments use the ORIGINAL from indexes from the inventory, never positions in "
+        "segments. Removing an entire segment is expressed ONLY by omitting it from order. For example, "
+        "to remove the opening from three segments and keep the other two unchanged, return order "
+        "[1,2] and adjustments []. A source start time is not a trim amount. "
+        "adjustments use the ORIGINAL from indexes from the inventory, never positions in "
         "the reordered list. Example: source index 0 is A, index 1 is B. For 'start with B and trim "
         "the first second off A', return order [1,0] and adjustments [{from:0,head_trim_seconds:1}]. "
         "Leave untouched segments out of adjustments. To cut off time at a clip's "
