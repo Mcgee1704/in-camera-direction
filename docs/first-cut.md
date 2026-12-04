@@ -28,6 +28,8 @@ In `review.json`, `dialogue_review.possible_word_cuts` lists audible edit bounda
 
 ## Ask for a revision
 
+For a spoken handoff across assistants, give an audio-capable assistant the approved voice note through `get_revision_audio`. If it needs a separate speech service, provide the note to a service authorized for that recording. The film and the edit plan can stay in their existing workspace. Give the revising assistant the recognized wording and the current `get_revision_context` result. It interprets the change, includes the timeline fingerprint in its decisions and submits them to `revise_cut`. Check the rendered result against the request, particularly ordinal words such as “fourth” and “second”. Keep the recording out of the film soundtrack.
+
 The assistant can translate the request into source-time edits using the timeline and the source evidence. For simple clip order, trimming, basic looks or stated virtual-camera settings, the command can also interpret a request directly with an installed local Ollama model.
 
 ```bash
