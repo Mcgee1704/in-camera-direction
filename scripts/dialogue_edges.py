@@ -1,0 +1,52 @@
+"""Flag audible source edits that fall inside a transcribed word."""
+
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+
+
+def audible_edge(segment, side):
+    audio = segment["audio"]
+    if audio["source"] != "original":
+        return False
+    point = segment["source_range"][side]
+    for first, last in (*audio["mute_source_ranges"], *audio["ambience_source_ranges"]):
+        if (side == 0 and first <= point < last) or (side == 1 and first < point <= last):
+            return False
+    return True
+
+
+def review_dialogue_edges(timeline, transcripts, read):
+    segments = timeline["segments"]
+    edges = defaultdict(list)
+    continuous = set()
+    for join in timeline["joins"]:
+        i = join["after_segment"]
+        left, right = segments[i:i + 2]
+        if (join["audio"]["type"] == "cut" and left["clip"] == right["clip"]
+                and abs(left["source_range"][1] - right["source_range"][0]) < 1e-6
+                and audible_edge(left, 1) and audible_edge(right, 0)):
+            continuous.update(((i, 1), (i + 1, 0)))
+    for i, segment in enumerate(segments):
+        for side, field in enumerate(("start_frame", "end_frame")):
+            if (i, side) not in continuous and audible_edge(segment, side):
+                edges[segment["clip"]].append((segment["source_range"][side], i, side, segment[field]))
+
+    findings, missing = [], []
+    tolerance = .5 / timeline["fps"]
+    for clip, candidates in edges.items():
+        path = transcripts / f"{clip}.json"
+        if path.parent != transcripts or path.is_symlink() or not path.is_file():
+            missing.append(clip)
+            continue
+        candidates.sort()
+        times = [entry[0] for entry in candidates]
+        for word in read(path)["words"]:
+            start, end = float(word["start"]), float(word["end"])
+            first = bisect_right(times, start + tolerance)
+            last = bisect_left(times, end - tolerance)
+            for point, i, side, frame in candidates[first:last]:
+                findings.append({"clip": clip, "segment_index": i, "edge": "end" if side else "start",
+                                 "output_frame": frame, "source_seconds": point,
+                                 "word_range": [start, end]})
+    return {"possible_word_cuts": sorted(findings, key=lambda x: x["output_frame"]),
+            "missing_transcripts": sorted(missing)}

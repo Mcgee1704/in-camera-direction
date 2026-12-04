@@ -38,6 +38,11 @@ class SourceIntegrityTests(unittest.TestCase):
             row = {"file": source.name, "size_bytes": before.st_size, "modified_ns": before.st_mtime_ns,
                    "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"}
             self.assertEqual(check_source(row, footage)[0], source)
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+            self.assertEqual(check_source(row, footage)[0], source)
+            without_hash = {key: value for key, value in row.items() if key != "sha256"}
+            with self.assertRaisesRegex(ValueError, "source changed"):
+                check_source(without_hash, footage)
             source.write_bytes(b"bar")
             os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
             with self.assertRaisesRegex(ValueError, "hash changed"):

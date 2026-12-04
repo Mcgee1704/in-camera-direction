@@ -1,0 +1,72 @@
+# First cut and revisions
+
+Give the editing assistant a folder of originals and tell it what viewers should get from the film. State the intended output format if it matters. The assistant prepares a local review workspace and returns a playable draft, plus source times for the decisions that need discussion. Describe changes in ordinary language and compare successive versions.
+
+## Create the first review version
+
+```bash
+python3 scripts/video_script_injection.py first-cut footage \
+  --transcripts work/transcripts --opening "Regie an" --closing "Film ab" \
+  --stitched take-360.mp4 --size 1920x1080 --fps 24 --output work/first
+```
+
+With `--editorial-plan`, the current assistant's [source-time handoff](agent-handoff.md) selects and orders footage. A technical draft without choices follows inventory order. Both retain stable clip IDs, source times and the original source files. A recognized equirectangular panorama gets a virtual camera. Use repeatable `--stitched RELATIVE_FILE` for explicitly confirmed stitched 2:1 footage without panorama metadata. Supply agent-authored `--observations RELATIVE_FILE JSON` or a static view in the editorial plan. The preview lists any remaining forward-overview defaults. Native dual-lens footage needs stitching. The optional Ollama switches add a separate inference route where that runtime is already available.
+
+Supply word-timed transcripts as `<clip-id>.json` files. Use the same letter case and paths as the source inventory. You can also supply `--transcribe-provider` with the [video-cut transcription provider](https://github.com/broomva/skills/tree/main/skills/video/video-cut) and `--language` when needed. A confirmed speech-free clip can use a transcript with an empty `words` array. The preview silences detected direction cues and withholds uncertain source audio. Its review report identifies those source intervals. Make an audience-ready soundtrack from approved dialogue and matched room tone after listening. See [reviewed audio controls](render-plan.md#review-spoken-direction-before-rendering).
+
+For clips known to contain spoken direction, pass one `--expect-direction RELATIVE_FILE` per source. If the transcript misses the opening cue entirely, the preview withholds that source's audio and records `expected_direction_not_found` in `review.json`. Check the recording and correct the timed transcript before restoring audio. A detected cue does not establish that every other cue in the same take was detected.
+
+| Artifact | Use |
+| --- | --- |
+| `preview.mp4` | Watch the first review version |
+| `review.json` | See excluded sources, framing defaults and audio withheld in the preview |
+| `preview.timeline.json` | Match playback frames and positions to source time |
+| `edit.json` | Revise the editable plan and prepare the reviewed soundtrack |
+| `preview-plan.json` and `export-check.json` | Reproduce and inspect the measured preview |
+
+In `review.json`, `dialogue_review.possible_word_cuts` lists audible edit boundaries more than half an output frame inside a timed word. Use the output frame and the original word interval to listen to the cut and adjust its source time if needed. Continuous source audio across a hard picture cut is excluded. `missing_transcripts` identifies sources whose audible boundaries could not be checked. These checks use estimated word times and cannot judge sentence completeness or natural phrasing.
+
+## Ask for a revision
+
+The assistant can translate the request into source-time edits using the timeline and the source evidence. For simple clip order, trimming, basic looks or stated virtual-camera settings, the command can also interpret a request directly with an installed local Ollama model.
+
+```bash
+python3 scripts/video_script_injection.py revise-cut work/first \
+  --request "Starte mit der Werkbank. Beim zweiten Clip schneide vorne eine Sekunde weg." \
+  --local-model MODEL --output work/revision-02
+```
+
+For recorded feedback, give the voice note directly to the local revision workflow. Use a transcription provider compatible with the first-cut command and an installed revision model:
+
+```bash
+python3 scripts/video_script_injection.py revise-cut work/first \
+  --request-audio feedback.wav --transcribe-provider /path/to/transcribe_local.py \
+  --language de --local-model MODEL --output work/revision-02
+```
+
+Compare the recognized words in `request-transcript.json` with the recording, especially scene names, order and quantities. The recording stays separate from the film soundtrack. Assistants with their own speech tools can interpret the recording and supply the same source-time changes through `--changes`.
+
+The direct model sees the request, clip names, recorded editorial reasons, current treatments and the corresponding source and film times. For decisions that need visible scene evidence or audio review, have the assistant inspect the relevant source moments and supply a deterministic `--changes` file:
+
+```json
+{
+  "version": 1,
+  "request": "Start with the panorama, then use seconds 1 to 5 from the opening.",
+  "segments": [
+    {"from": 2},
+    {"from": 0, "start": 1, "end": 5}
+  ]
+}
+```
+
+List the requested output order, with `from` as a zero-based index into the existing edit segments. Omitted bounds retain the selected segment's original source times. Supply new virtual-camera settings or effects when trimming an authored camera move, so the new segment has its own deliberate timing. The new workspace retains the previous audio restrictions and records the applied changes in `changes.json`. Both versions remain playable. Once the creator approves the cut and sound, render the revised `edit.json` with `--check-direction-audio --timeline` and the approved source audio and ambience ranges.
+
+Both preview commands accept `--reserve-mib` (default 1024). They check the output filesystem before starting and monitor it while rendering. When working across machines, check space on each destination before copying sources. Reuse an existing authorized copy when available.
+
+## Repair a clipped line
+
+Use the reported segment index and source time to find the affected shot. Check the original recording and the surrounding timed words. Recover enough of the sentence for the intended meaning. The start of the flagged word alone may leave the viewer hearing only the second half of a question.
+
+If the needed audio was trimmed away during a revision, open its `review.json` and resolve `parent` relative to that workspace. The revision's `changes.json` maps each output segment to its parent through `from`. Copy those changes, adjust only the affected boundary, and render from the parent into a new workspace. Omitting `start` restores the parent shot's original beginning. If an earlier version introduced the trim, trace back to that version and reapply any subsequent accepted edits. For an original first cut, adjust the source-time editorial plan and rebuild a new version. Carry forward the approved audio restrictions and original framing choices.
+
+For example, the bridge-dialogue test deliberately began a question at source second 11.50, inside a word timed at 11.22–11.86. Restoring the parent shot's start at 9.25 recovered the complete question while keeping the preceding explanation out. In the repaired preview, check the question, the join to the answer, and any previously accepted choices. Re-run the dialogue review and listen even when the report lists no possible word cuts.

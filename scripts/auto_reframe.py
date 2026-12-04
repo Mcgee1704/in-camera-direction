@@ -329,6 +329,7 @@ class Framing:
         self.comparison_started = None
         self.inset_corner = None
         self.detail_candidate = (None, 0)
+        self.recent_area = None
 
     def choose(self, window):
         start, end = window["start"], window["end"]
@@ -367,12 +368,18 @@ class Framing:
             if start - self.lock_seen >= (1.3 if gesture == "point" else .45):
                 self.lock = None
 
-        area_id = max((ident for ident, target in targets.items() if target["kind"] == "area"),
+        area_id = max((ident for ident, target in targets.items()
+                       if target["kind"] == "area" and target["visibility"] >= .45),
                       key=lambda ident: targets[ident]["visibility"], default=None)
-        area = targets.get(area_id)
-        area_ids = [area_id] if area_id else []
         forward = score(window.get("forward", 0))
-        forward *= (1 - score(window.get("rotation", 0))) * (1 - score(window.get("bob", 0)))
+        rotation = score(window.get("rotation", 0))
+        if area_id:
+            self.recent_area = area_id, targets[area_id], end
+        elif self.recent_area and (end - self.recent_area[2] > 3 or max(forward, rotation) >= .45):
+            self.recent_area = None
+        area_id, area = self.recent_area[:2] if self.recent_area else (None, None)
+        area_ids = [area_id] if area_id else []
+        forward *= (1 - rotation) * (1 - score(window.get("bob", 0)))
         wide = view(area, wide=True, motion=forward, aspect=self.aspect)
         offset = window.get("height")
         if offset == "high":

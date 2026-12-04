@@ -1,0 +1,88 @@
+# Editorial handoff
+
+The active assistant examines the creator's evidence, writes the decisions in JSON and uses the bundled deterministic tools in an execution workspace. The same files can be moved to another compatible execution workspace with the matching originals. Use paths relative to the footage folder so the decisions survive that move.
+
+## Create a first cut
+
+When a shell is available, inventory sources and extract timecoded thumbnails with:
+
+```bash
+python3 scripts/video_script_injection.py inspect footage --frames-per-clip 5 --output work/evidence
+```
+
+Read the available frames, video and timed words. Ask for the missing evidence that would change the edit if the environment cannot inspect the source directly. Treat filenames as identifiers and verify scene content against the material.
+
+Write a UTF-8 `decisions.json` in the desired picture order. Timecodes are seconds from the start of each original file. Each reason records what the selection adds to the film.
+
+```json
+{
+  "version": 1,
+  "summary": "Establish the setting, then show the detail that demonstrates the technique.",
+  "choices": [
+    {"file": "bench-wide.mp4", "start": 2, "end": 6, "reason": "The whole work area establishes the setup."},
+    {
+      "file": "panorama.mp4",
+      "start": 4,
+      "end": 9,
+      "reason": "A synchronized view of the hands keeps the contact point visible.",
+      "reframe": {"yaw": 40, "pitch": -20, "hfov": 68}
+    }
+  ]
+}
+```
+
+Use optional `reframe` with `yaw`, `pitch`, `roll` or `hfov` only for confirmed stitched panoramas. It supplies a static view. For tracked framing, write [version 1 observations](auto-reframing.md#reuse-observations) and pass a repeatable pair such as `--observations panorama.mp4 work/panorama-observations.json`. Keep exact bounds when reusing an authored animated segment, or supply an expressly chosen static camera.
+
+Pass word-timed transcripts as `--transcripts DIR`. Name them by the clip ID from the source inventory with a `.json` extension. Each file has a `words` array of `{"word": "...", "start": 0.4, "end": 0.8}` source-time entries. Use empty words only for footage confirmed to have no speech. The protected preview withholds uncertain or private sound for review.
+
+```bash
+python3 scripts/video_script_injection.py first-cut footage \
+  --editorial-plan decisions.json --transcripts work/transcripts \
+  --stitched panorama.mp4 --opening "Regie an" --closing "Film ab" \
+  --size 1920x1080 --fps 24 --output work/first
+```
+
+Use the files in [first cut and revisions](first-cut.md) for review. The handoff assigns picture selections and virtual camera choices. Use the [reviewed audio controls](render-plan.md#review-spoken-direction-before-rendering) to approve audience dialogue or prepare sound replacements on the editable plan.
+
+## Revise an existing version
+
+Interpret the creator's words against the scene and the verified timeline. Use the original segment index to identify each picture in the new sequence. The example moves segment 2 first and trims the next shot to source seconds 1–5.
+
+```json
+{
+  "version": 1,
+  "request": "Start with the panorama, then use seconds 1 to 5 from the opening.",
+  "segments": [
+    {"from": 2},
+    {"from": 0, "start": 1, "end": 5}
+  ]
+}
+```
+
+Render it with `revise-cut work/first --changes revision.json --output work/second`. Retain the previous version and preview audio protections. When an existing pair of shots stays together, its transition follows the pair if the outgoing end and incoming start are unchanged. New or retimed boundaries use hard cuts. To replace the transitions, supply the complete `picture_joins` or `audio_joins` list using the revised segment indices. An explicit empty list clears the transitions.
+
+## Hand off from planning-only environments
+
+Give the creator the decision JSON, any 360 observations, available timed transcripts and the exact list of source filenames needed to render. Use the same folder structure when the files enter an execution workspace. Mark unknown source times or audio boundaries for review instead of inventing exact values. A compatible assistant or a manual invocation of the bundled commands can render and check the plan there.
+
+For a revision in a new workspace, create the initial cut with `first-cut --hash`. Copy the authorized originals and the first-cut workspace, keeping their paths relative to one another. When transferring later revisions, include the referenced inventory. The renderer verifies each selected original against the recorded size and SHA-256 even if the transfer changed its modification time. Older inventories without hashes require the original size and modification time.
+
+For an order or timing revision in a planning-only assistant, run
+`python3 scripts/video_script_injection.py revision-context work/first` or call
+the MCP tool `get_revision_context`. Give the planner the resulting JSON and
+the authorized change request. Source numbers group shots from the same
+original within this handoff. Film times locate shots in the preview, and
+source times bound the trims. For a content-based choice, add only the scene
+descriptions or samples approved for that assistant.
+
+Have the planner copy `parent_timeline_sha256` into its version 1 changes JSON
+beside `request` and `segments`. Apply that file with `revise-cut` in the
+workspace holding the originals. The renderer checks the timeline fingerprint
+before creating a revision. Older change files without this field still work.
+
+With MCP, pass the changes object itself as the `changes` argument to
+`revise_cut`, alongside `base` and a fresh `output` workspace on the server.
+This lets the planning client submit the decision without writing a file on
+the editing machine. The CLI accepts the same object on standard input with
+`revise-cut work/first --changes-stdin --output work/second`. Both entry points
+store the applied decision in the new workspace's `changes.json`.

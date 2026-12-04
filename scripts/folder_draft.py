@@ -37,7 +37,8 @@ def check_source(row, root):
         raise ValueError(f"Inventory source is unavailable: {relative}. Run inspect again.") from error
     if not source.is_relative_to(root) or source != candidate or not stat.S_ISREG(current.st_mode):
         raise ValueError(f"Expected a regular footage file inside the source folder: {relative}")
-    if (row.get("size_bytes"), row.get("modified_ns")) != (current.st_size, current.st_mtime_ns):
+    if row.get("size_bytes") != current.st_size or (
+            "sha256" not in row and row.get("modified_ns") != current.st_mtime_ns):
         raise ValueError(f"Inventory source changed: {relative}. Run inspect again.")
     if "sha256" in row:
         with source.open("rb") as stream:
@@ -226,7 +227,7 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
         raise ValueError("The inventory has no selected sources available for drafting.")
     warning_text = {
         "transcript_missing": "no transcript supplied. Recorded direction may still be audible.",
-        "direction_unclosed": "an unresolved direction note remains audible",
+        "direction_unclosed": "an unresolved direction note remains audible in the editable draft",
         "wide_frame_review": "check framing before export",
     }
     plan = {"version": 1, "clips": clips, "segments": segments,
