@@ -190,9 +190,29 @@ def apply_changes(base, changes):
                 raise ValueError("Provide a list of supported picture effects.")
             revised["effects"] = entry["effects"]
         segments.append(revised)
-    result = {key: value for key, value in base.items() if key not in {"picture_joins", "audio_joins"}}
-    return {**result, "segments": segments, **{key: changes[key]
-            for key in ("picture_joins", "audio_joins") if key in changes}}
+    join_fields = ("picture_joins", "audio_joins")
+    result = {key: value for key, value in base.items() if key not in join_fields}
+    result["segments"] = segments
+    if any(key in changes for key in join_fields):
+        result.update({key: changes[key] for key in join_fields if key in changes})
+        return result
+
+    # A join belongs to the outgoing and incoming source edges, even if the pair moves.
+    for key in join_fields:
+        if not base.get(key):
+            continue
+        by_edge = {join["after_segment"]: join for join in base[key]}
+        retained = []
+        for index, (left, right) in enumerate(zip(entries, entries[1:])):
+            edge = left["from"]
+            if edge not in by_edge or right["from"] != edge + 1:
+                continue
+            if (segments[index]["end"] == base["segments"][edge]["end"] and
+                    segments[index + 1]["start"] == base["segments"][edge + 1]["start"]):
+                retained.append({**by_edge[edge], "after_segment": index})
+        if retained:
+            result[key] = retained
+    return result
 
 
 def rebase_sources(plan, base, output, source_root, rows, check_source):

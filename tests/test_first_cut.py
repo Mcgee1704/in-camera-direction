@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.first_cut import withheld_in_segments
-from scripts.revise_cut import request_changes
+from scripts.revise_cut import apply_changes, request_changes
 
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.py"
@@ -33,6 +33,22 @@ class WithheldAudioReportTests(unittest.TestCase):
         self.assertEqual(report, {"A": [{**note, "end": 3},
                                         {**note, "start": 6, "end": 9}]})
         self.assertEqual(note["end"], 10)
+
+
+class RevisionTransitionTests(unittest.TestCase):
+    def test_existing_transition_follows_only_the_original_source_edges(self):
+        shots = [{"clip": str(i), "start": 2, "end": 5} for i in range(3)]
+        for field, transition in (("audio_joins", {"fade": .08}),
+                                  ("picture_joins", {"type": "dissolve", "duration": .5})):
+            with self.subTest(field=field):
+                base = {"segments": shots, field: [{"after_segment": 1, **transition}]}
+                changes = {"version": 1, "request": "Move the first shot to the end.",
+                           "segments": [{"from": 1, "start": 3}, {"from": 2, "end": 4}, {"from": 0}]}
+                result = apply_changes(base, changes)
+                self.assertEqual(result[field], [{"after_segment": 0, **transition}])
+                self.assertEqual(apply_changes(base, {**changes, field: []})[field], [])
+                changes["segments"][1]["start"] = 3
+                self.assertNotIn(field, apply_changes(base, changes))
 
 
 class NaturalRevisionTests(unittest.TestCase):

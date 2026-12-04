@@ -59,7 +59,7 @@ Interpret the creator's words against the scene and the verified timeline. Use t
 }
 ```
 
-Render it with `revise-cut work/first --changes revision.json --output work/second`. Retain the previous version and preview audio protections.
+Render it with `revise-cut work/first --changes revision.json --output work/second`. Retain the previous version and preview audio protections. When an existing pair of shots stays together, its transition follows the pair if the outgoing end and incoming start are unchanged. New or retimed boundaries use hard cuts. To replace the transitions, supply the complete `picture_joins` or `audio_joins` list using the revised segment indices. An explicit empty list clears the transitions.
 
 ## Hand off from planning-only environments
 
