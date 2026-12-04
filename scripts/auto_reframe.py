@@ -214,6 +214,10 @@ def model_window(port, model, images, context):
         "messages": [{"role": "system", "content": MODEL_PROMPT},
                      {"role": "user", "content": json.dumps(context), "images": images}],
     })
+    return framing_reply(reply)
+
+
+def framing_reply(reply):
     message = reply.get("message", {})
     if (reply.get("done") is not True or reply.get("done_reason") not in (None, "stop")
             or reply.get("remote_host") or reply.get("remote_model") or not isinstance(message, dict)
@@ -225,12 +229,66 @@ def model_window(port, model, images, context):
     return json_object(content, "Framing observation")
 
 
+PAIR_PROMPT = ('Locate every clearly visible person in this image. Return bbox_2d '
+               '[xmin,ymin,xmax,ymax] for each visible person, measured on the entire image '
+               'in coordinates from 0 to 1000. Enclose their visible bodies. Count people '
+               'standing beside one another separately. If no people are visible return {"people":[]}.')
+PAIR_SCHEMA = {"type": "object", "required": ["people"], "properties": {"people": {
+    "type": "array", "maxItems": 8, "items": {"type": "object", "required": ["bbox_2d"],
+    "properties": {"bbox_2d": {"type": "array", "minItems": 4, "maxItems": 4, "items":
+        {"type": "integer", "minimum": 0, "maximum": 1000}}}}}}}
+PAIR_SETTINGS = {"format": PAIR_SCHEMA, "stream": False, "think": False,
+                 "options": {"temperature": 0, "num_predict": 300}}
+
+
+def crop_people(port, model, source, stream, time, yaw, offset):
+    projection = (f"v360=input=equirect:output=flat:yaw={yaw}:h_fov={TILE_FOV}:"
+                  f"v_fov={TILE_FOV}:w=640:h=640,crop=352:640:{offset}:0")
+    encoded = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-nostdin", "-ss", str(time), "-protocol_whitelist", "file",
+        "-i", str(source), "-map", f"0:{stream}", "-vf", projection, "-frames:v", "1",
+        "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"])
+    if not encoded:
+        raise ValueError(f"No usable interview frame at {time:.3f}s")
+    reply = ollama(port, "/api/chat", {"model": model["name"] + ":local", **PAIR_SETTINGS,
+        "messages": [{"role": "user", "content": PAIR_PROMPT,
+                      "images": [base64.b64encode(encoded).decode("ascii")]}]})
+    boxes = []
+    for person in framing_reply(reply)["people"]:
+        left, top, right, bottom = person["bbox_2d"]
+        if any(type(n) is not int for n in (left, top, right, bottom)):
+            raise ValueError("Invalid interview detector coordinates")
+        if not (0 <= left < right <= 1000 and 0 <= top < bottom <= 1000):
+            raise ValueError("Invalid interview detector box")
+        boxes.append(((offset + 352 * left / 1000) / 640, top / 1000,
+                      (offset + 352 * right / 1000) / 640, bottom / 1000))
+    return boxes
+
+
+def interview_pair_window(port, model, source, stream, time):
+    candidates = []
+    for tile, yaw in enumerate(TILE_YAWS):
+        left, right = [crop_people(port, model, source, stream, time, yaw, offset)
+                       for offset in (0, 288)]
+        # Separate, non-overlapping bodies prevent one person in both crops counting twice.
+        if len(left) == len(right) == 1 and left[0][2] < right[0][0]:
+            a, b = left[0], right[0]
+            box = [a[0], min(a[1], b[1]), b[2], max(a[3], b[3])]
+            candidates.append(tile_box_target({"id": "conversation", "kind": "area",
+                                               "tile": tile, "bbox": box, "visibility": 1}))
+    if len(candidates) == 1:
+        return {"targets": candidates}
+    return {"targets": [], "observation_warnings": ["no unique side-by-side pair located"]}
+
+
 def window_observation(args, source, stream, source_digest, model, context):
+    pair = getattr(args, "interview_pair", False)
     location = None
     if args.cache is not None:
         key = digest({"version": WINDOW_CACHE_VERSION, "source": source_digest, "stream": stream,
                       "projection": [TILE_YAWS, TILE_SIZE, TILE_FOV], "model": model,
-                      "prompt": MODEL_PROMPT, "settings": MODEL_SETTINGS, "context": context})
+                      "prompt": PAIR_PROMPT if pair else MODEL_PROMPT,
+                      "settings": PAIR_SETTINGS if pair else MODEL_SETTINGS, "context": context})
         location = args.cache / f"framing-{key}.json"
         try:
             with location.open("rb") as file:
@@ -241,8 +299,11 @@ def window_observation(args, source, stream, source_digest, model, context):
                     return normalized, True
         except (FileNotFoundError, ValueError):
             pass
-    images = [visual_sample(source, stream, time) for time in context["sample_times"]]
-    result = normalize_model_window(model_window(args.port, model, images, context))
+    if pair:
+        result = interview_pair_window(args.port, model, source, stream, context["sample_times"][-1])
+    else:
+        images = [visual_sample(source, stream, time) for time in context["sample_times"]]
+        result = normalize_model_window(model_window(args.port, model, images, context))
     if location is not None:
         write_json(location, {"key": key, "observation": result}, replace=True)
     return result, False
@@ -613,7 +674,7 @@ def analysis_windows(args, source, stream, duration, words, notes):
             if phrase in {"mhm", "hm", "mm", "uh huh", "mm hmm", "ja", "yeah"}:
                 previous["backchannel"] = True
         yield {**previous, "start": start, "end": end, "cache_hit": cache_hit,
-               "model": model, "sample_frames_sent": 0 if cache_hit else len(sample_times)}
+               "model": model, "sample_frames_sent": 0 if cache_hit else (8 if args.interview_pair else len(sample_times))}
 
 
 def check_windows(windows, duration):
@@ -653,6 +714,8 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
     provider = parser.add_mutually_exclusive_group(required=True)
     provider.add_argument("--model", help="Installed local Ollama vision model")
     provider.add_argument("--observations", type=Path, help="Reuse time-aligned observations")
+    parser.add_argument("--interview-pair", action="store_true",
+                        help="Scan all four horizontal views for a shared shot of two people")
     parser.add_argument("--transcript", type=Path)
     parser.add_argument("--opening", default="direction on")
     parser.add_argument("--closing", default="back to filming")
@@ -701,6 +764,8 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
             [n["start"], mute_end(n["end"], pauses, duration, n.get("resumes_at"))]
             for n in resolved]}
         if args.observations:
+            if args.interview_pair:
+                raise ValueError("--interview-pair requires --model.")
             if args.cache is not None:
                 raise ValueError("Use the inference cache with --model.")
             evidence = read(args.observations)

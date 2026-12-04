@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, direction, gaze_fit, normalize_model_window, plan_segments, tile_box_target, window_observation
+from scripts.auto_reframe import align_windows, direction, gaze_fit, interview_pair_window, normalize_model_window, plan_segments, tile_box_target, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -59,6 +59,22 @@ class ChoiceTests(unittest.TestCase):
                     self.assertFalse(window_observation(args, source, 0, changed_source,
                                                         changed_model, changed_context)[1])
                 self.assertEqual(infer.call_count, 4)
+
+    def test_interview_pair_requires_one_unambiguous_direction(self):
+        left = [(.15, .2, .4, .8)]
+        right = [(.5, .25, .75, .85)]
+        for crops, tile in (
+            ([[], [], [], [], [], [], left, right], 3),
+            ([left, right, [], [], [], [], left, right], None),
+            ([[], [], left, left, [], [], [], []], None),
+            ([[]] * 8, None),
+        ):
+            with self.subTest(tile=tile), patch("scripts.auto_reframe.crop_people",
+                                                side_effect=crops) as detector:
+                result = interview_pair_window(11434, {}, Path("test.mp4"), 0, 1)
+                self.assertEqual(detector.call_count, 8)
+                self.assertEqual([item["tile"] for item in result["targets"]],
+                                 [] if tile is None else [tile])
 
     def test_tile_box_converts_to_angular_coverage(self):
         item = {"id": "person", "kind": "person", "tile": 3, "visibility": 1}
