@@ -75,5 +75,27 @@ def revise_cut(base: str, changes: str | dict, output: str) -> str:
     return run_edit("revise-cut", base, "--changes", changes, "--output", output)
 
 
+@server.tool()
+def export_reviewed_cut(plan: str, output: str, size: str, fps: int) -> dict:
+    """Render a reviewed soundtrack plan, then decode and verify the MP4. Use a fresh output directory."""
+    folder = Path(output).resolve()
+    folder.mkdir(parents=True, exist_ok=False)
+    movie = folder / "final.mp4"
+    report = folder / "export-check.json"
+    timeline = movie.with_suffix(".timeline.json")
+    run_edit("render", plan, "--check-direction-audio", "--timeline", "--size", size,
+             "--fps", str(fps), "--output", str(movie))
+    duration = json.loads(timeline.read_text(encoding="utf-8"))["duration_seconds"]
+    try:
+        run_edit("verify-export", str(movie), "--size", size, "--fps", str(fps),
+                 "--duration", str(duration), "--output", str(report))
+    except ValueError as error:
+        if report.is_file():
+            raise ValueError(f"Export verification failed. Inspect {report}") from error
+        raise
+    return {"movie": str(movie), "timeline": str(timeline), "technical_review": str(report),
+            "status": "passed"}
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")

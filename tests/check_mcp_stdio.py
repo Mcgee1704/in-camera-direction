@@ -47,7 +47,8 @@ async def check():
             footage.mkdir()
             subprocess.run([
                 "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2",
-                "-c:v", "libx264", str(footage / "demo.mp4"),
+                "-f", "lavfi", "-i", "sine=frequency=340:duration=2",
+                "-c:v", "libx264", "-c:a", "aac", str(footage / "demo.mp4"),
             ], check=True)
             first = root / "first"
             subprocess.run([
@@ -63,6 +64,25 @@ async def check():
             assert not result.isError, result.content
             assert json.loads((revised / "changes.json").read_text()) == changes
             assert json.loads((revised / "preview.timeline.json").read_text())["frame_count"] == 36
+            rejected = root / "unreviewed"
+            result = await client.call_tool("export_reviewed_cut", {
+                "plan": str(revised / "edit.json"), "output": str(rejected), "size": "160x90", "fps": 24,
+            })
+            assert result.isError and not (rejected / "final.mp4").exists()
+            reviewed = json.loads((revised / "edit.json").read_text())
+            clip = next(iter(reviewed["clips"].values()))
+            clip["direction_review"] = {"approved": [[0, 2]]}
+            reviewed_path = revised / "reviewed.json"
+            reviewed_path.write_text(json.dumps(reviewed))
+            delivery = root / "delivery"
+            result = await client.call_tool("export_reviewed_cut", {
+                "plan": str(reviewed_path), "output": str(delivery), "size": "160x90", "fps": 24,
+            })
+            assert not result.isError, result.content
+            receipt = json.loads(result.content[0].text)
+            report = json.loads(Path(receipt["technical_review"]).read_text())
+            assert receipt["status"] == report["decode"]["status"] == "passed"
+            assert report["expectations"]["duration"] == 1.5
             prompt = await client.get_prompt("direction_editor")
             assert "Act as the editor" in prompt.messages[0].content.text
             result = await client.call_tool(
