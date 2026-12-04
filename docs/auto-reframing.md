@@ -1,0 +1,37 @@
+# Automatic 360 framing
+
+Use a stitched mono 2:1 equirectangular video. Start with a word-timed transcript when the clip has speech. Reuse an existing transcript or run the skill's `transcribe` command. Use the actual cue phrases from the recording. The example uses German cues and an installed local Ollama vision model.
+
+```bash
+python3 scripts/video_script_injection.py auto-reframe take.mp4 \
+  --stitched --model qwen3.5:4b --transcript work/take-words.json \
+  --opening "Regie an" --closing "Film ab" --size 1920x1080 \
+  --output work/take-framing.json
+
+python3 scripts/video_script_injection.py render work/take-framing.json \
+  --output work/take-framed.mp4
+python3 scripts/video_script_injection.py verify-export work/take-framed.mp4
+```
+
+The planner samples each source window twice and projects four simultaneous perspective views per sample. Inference uses only the local Ollama loopback endpoint. The vision model estimates visible participants, workspace, target location and extent, contact, tool motion, gaze, pointing and presentation. It receives nearby words, recent direction notes and candidate IDs from the preceding window. Inspect the model's estimates in `framing_analysis.windows`. Individual samples and heuristic scores need calibration on actual recordings. Set the intended output size and frame rate on the planner. It aligns picture changes to that frame grid and gives the renderer the same delivery settings.
+
+The planner back-projects target points to spherical rays. In the camera coordinate system, x points right, y up and z forward. It evaluates a target point as `depth * ray - eyes` across the supplied depth range and scores angular error using a Gaussian. The default `--gaze-sigma` is 20 degrees. When a visible host and a head direction are available, `--eye-distance` supplies the fallback camera-to-eyes distance, 1 metre by default. Eye direction supplements the head estimate when its evidence score is high. Sustained contact with the workpiece contributes more than motion alone. When the best target depends on depth or evidence is weak, the work area remains wide.
+
+- Ordinary action needs sustained evidence before the camera tightens. It holds through short interruptions and can ease back to an overview. `--hold` sets the required persistence in seconds. `--margin` sets the gap required before choosing a leading candidate.
+- A held, unambiguous point locks on to the target after the hand lowers. A presentation needs both motion into view and a held display. A comparison can use the two most recent clear points when both targets are visible. A narrow delivery format uses consecutive details. A reading inset requires a clear corner, a visible label and positive sharpness evidence. Check legibility in the rendered export.
+- A compatible wide format can put an explaining face beside the working hands. Interviews begin with shared framing or fixed split-screen sides. The planner uses timed words and visible mouth movement to associate speech with a person and holds through short interjections. Diarized transcripts can add a `speaker` field per word for audio turn timing. The planner does not separate speakers from a raw mixed track. Check the actual speaker, overlap and reaction timing in the export.
+- Estimated camera height can adjust the overview. Estimated forward movement can narrow its field of view slightly when separate rotation and vertical movement are low. This adjustment preserves playback speed and the source audio. It does not apply an edge speed effect.
+
+Each segment's `framing_diagnostics` records source start and end via the parent segment, selected regions, layout, reason, relative confidence and camera angles with horizontal and vertical fields of view. Keyframes document eased movements. A relative confidence is a decision score, not a calibrated probability. Split and inset views come from one source timestamp and use a single audio track. Resolved spoken direction cues retain the existing audio treatment.
+
+## Reuse observations
+
+Pass `--observations observations.json` in place of `--model` to use a different tracker or rerun the same measurements. Extract the `framing_analysis` object from an existing plan as a standalone JSON file to reuse its windows. Supply version 1 and consecutive `windows` covering the full source from 0 to its video duration. Each window has `start`, `end` and `targets`. An empty target list is valid.
+
+A target has a stable `id`, a `kind` of `person`, `area`, `object` or `label`, a `tile` index, normalized `x` and `y`, angular `span` in degrees and `visibility` from 0 to 1. The square 110° tiles face yaw 0°, +90°, 180° and −90°, with level pitch; x increases rightward and y downward. Optional scores on the same 0–1 scale are `contact`, `tool_motion`, `speech`, `point`, `present`, `sharp`, `reaction` and `mouth`. Optional `depth` spans two distances in metres, and `rays` holds additional visible points as camera-relative unit directions. Use workpiece and contact points that keep the hands and relevant tool in the view. A window may include a `gaze` object with a `head` direction, Cartesian `origin` in metres, `eyes` direction and `eye_confidence`. Optional `pointing` supplies a 3D `direction` and `origin` for alignment. The result also uses `host`, `speaker` (target IDs), `explanation`, `interview`, `dialogue`, `overlap`, `backchannel`, `compare`, `inset_corner`, `height`, `forward`, `rotation` and `bob` when supplied.
+
+## Acceptance checks
+
+Check a fresh workshop recording with an unclear work area, known contact, a short side glance, an extended obstruction and spoken explanation. Compare the chosen source time with the rendered change and check hand and tool coverage. Repeat with two pointing targets, ordinary reaching, held presentation and ordinary rearrangement, then compare sharp and obscured labels. For interviews, include shared and opposite seating, a brief interjection, an actual reaction and overlap. Run the same evidence at wide and portrait dimensions. The included automated tests use controlled observations and generated panoramas to check the planning rules and real FFmpeg output.
+
+The tangent-plane view and the scale ambiguity of spherical imagery are described in [Metric Rectification of Spherical Images](https://www.mdpi.com/2220-9964/11/4/248).

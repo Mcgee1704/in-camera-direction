@@ -54,7 +54,11 @@ A regional blur stays fixed at its position in the effects chain. Position it af
 
 ## Spherical shots and transitions
 
-A segment can set `reframe` to an object with `projection: "equirectangular"` for a stitched mono panorama. It accepts `yaw` and `roll` from −180° to 180°, `pitch` from −85° to 85°, and horizontal `hfov` from 25° to 120°. The initial view defaults to yaw, pitch and roll of 0° and a horizontal field of view of 90°. Up to 16 `keyframes` can set those same angle fields at increasing segment-local `time` values on distinct output frames. Omitted values carry forward. The view eases into and out of each keyframe, traverses the shorter yaw arc and holds the last view. Motion is bounded to 240 output frames per segment. The rendered rectilinear view feeds the optional segment effects.
+A segment can set `reframe` to an object with `projection: "equirectangular"` for a stitched mono panorama. It accepts `yaw` and `roll` from −180° to 180°, `pitch` from −85° to 85°, and horizontal `hfov` from 8° to 120°. The initial view defaults to yaw, pitch and roll of 0° and a horizontal field of view of 90°. Up to 16 `keyframes` can set those same angle fields at increasing segment-local `time` values on distinct output frames. Omitted values carry forward. The view eases into and out of each keyframe, traverses the shorter yaw arc and holds the last view. Motion is bounded to 240 output frames per segment. The rendered rectilinear view feeds the optional segment effects.
+
+A segment can instead set `spherical_layout` to an object with `kind: "split"` or `kind: "inset"` and exactly two `views` in the same camera format as `reframe`. Both projections use the same normalized source frames and pass through the same downstream effects. The split uses listed left-to-right order. For an inset, also set `corner` to `top-left`, `top-right`, `bottom-left` or `bottom-right`. The two entries are the main view and the overlay, respectively. The segment still has one audio track.
+
+See [Automatic 360 framing](auto-reframing.md) for automatic plans, decision diagnostics and reusable observations.
 
 Set top-level `audio_joins` to entries such as `{"after_segment": 0, "fade": 0.02}` for short linear fades on both sides of hard picture cuts. Indexes are zero-based, and fade lengths are source-independent seconds per side up to 0.5. The fades dip to silence around that boundary and keep the output duration.
 

@@ -11,7 +11,7 @@ _ANGLE_BOUNDS = {
     "yaw": (-180, 180),
     "pitch": (-85, 85),
     "roll": (-180, 180),
-    "hfov": (25, 120),
+    "hfov": (8, 120),
 }
 
 
@@ -65,7 +65,7 @@ def _camera_options(view: _View, width: int, height: int) -> dict[str, str]:
 
 
 def _commands(keyframes: list[tuple[int, _View]], *, width: int, height: int,
-              fps: int) -> list[str]:
+              fps: int, target: str) -> list[str]:
     previous = _camera_options(keyframes[0][1], width, height)
     commands = []
     moving_frames = 0
@@ -80,7 +80,7 @@ def _commands(keyframes: list[tuple[int, _View]], *, width: int, height: int,
                 start, end, (frame - first) / (last - first))
             options = _camera_options(view, width, height)
             updates = [
-                f"{_TARGET} {name} {value}" for name, value in options.items()
+                f"{target} {name} {value}" for name, value in options.items()
                 if value != previous[name]
             ]
             if updates:
@@ -94,6 +94,7 @@ def _commands(keyframes: list[tuple[int, _View]], *, width: int, height: int,
 
 def compile_reframe(
     reframe: object, *, width: int, height: int, fps: int, duration: float,
+    target: str = _TARGET,
 ) -> list[str]:
     """Return single-input filters for a full stitched mono equirectangular segment.
 
@@ -137,14 +138,42 @@ def compile_reframe(
 
     options = _camera_options(view, width, height)
     projection = (
-        f"{_TARGET}=input=equirect:output=flat:w={width}:h={height}:"
+        f"{target}=input=equirect:output=flat:w={width}:h={height}:"
         + ":".join(f"{name}={value}" for name, value in options.items())
     )
     filters = []
-    commands = _commands(keyframes, width=width, height=height, fps=fps)
+    commands = _commands(keyframes, width=width, height=height, fps=fps, target=target)
     if commands:
         # Keep runtime orientation updates absolute.
         projection += ":reset_rot=1"
         filters.append("sendcmd=c='" + ";".join(commands) + "'")
     filters += [projection, "setsar=1", "sidedata=mode=delete:type=SPHERICAL"]
     return filters
+
+
+def compile_layout(layout, *, width, height, fps, duration):
+    """Compile concurrent views from one timestamp-normalized panorama stream."""
+    kind = layout["kind"]
+    if kind == "split":
+        left = width // 4 * 2
+        dimensions = ((left, height), (width - left, height))
+        combine = "hstack=inputs=2"
+    elif kind == "inset":
+        dimensions = ((width, height), (width // 6 * 2, height // 6 * 2))
+        corner = layout["corner"]
+        if corner not in ("top-left", "top-right", "bottom-left", "bottom-right"):
+            raise ValueError("Invalid inset corner")
+        x = "12" if corner.endswith("left") else "W-w-12"
+        y = "12" if corner.startswith("top") else "H-h-12"
+        combine = f"overlay=x={x}:y={y}:shortest=1"
+    else:
+        raise ValueError("Invalid spherical layout")
+    views = layout["views"]
+    if len(views) != 2:
+        raise ValueError("Spherical layouts require two virtual cameras")
+    branches = []
+    for index, (view, (w, h)) in enumerate(zip(views, dimensions)):
+        filters = compile_reframe(view, width=w, height=h, fps=fps, duration=duration,
+                                  target=f"v360@vsi_sphere_{index}")
+        branches.append(f"[p{index}]" + ",".join(filters) + f"[view{index}]")
+    return ";".join([f"fps={fps},split=2[p0][p1]", *branches, "[view0][view1]" + combine])
