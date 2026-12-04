@@ -11,4 +11,10 @@ The package uses the open Agent Skills format. Install the same `in-camera-direc
 | Gemini Apps on the web | Upload the extracted folder containing `SKILL.md`, or the Gemini upload ZIP with `SKILL.md` at its root. [Gemini Apps skills](https://support.google.com/gemini/answer/17094296) |
 | Other Agent Skills clients | Load the same folder using that client's skill installation mechanism. A regular chat can also use `SKILL.md` and the relevant handoff reference as instructions. [Agent Skills specification](https://agentskills.io/specification) |
 
+## Verify project discovery
+
+Open the project root in the client. In Gemini CLI, run `gemini skills list` and check for `in-camera-direction [Enabled]` with the expected project path. Project skills can be absent while the folder is untrusted. In Claude Code, look for the project command `/in-camera-direction`. In Codex, look for `$in-camera-direction` in the skill picker.
+
+Project discovery of the packaged skill was verified with Codex CLI 0.174.0, Claude Code 2.1.335 and Gemini CLI 0.72.0. This check covers each client's skill registry. Web upload and provider-hosted execution require separate checks.
+
 Render in an execution workspace where the footage is available and Python 3.11, FFmpeg and ffprobe can run. When a host only offers media interpretation and file generation, use the [editorial handoff](agent-handoff.md#hand-off-from-planning-only-environments) and render in a compatible workspace. Keep source media separate from the skill installation package.
