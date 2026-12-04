@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from mcp import ClientSession, StdioServerParameters
@@ -47,7 +48,8 @@ async def check():
             footage.mkdir()
             subprocess.run([
                 "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2",
-                "-c:v", "libx264", str(footage / "demo.mp4"),
+                "-f", "lavfi", "-i", "sine=frequency=340:duration=2",
+                "-c:v", "libx264", "-c:a", "aac", str(footage / "demo.mp4"),
             ], check=True)
             first = root / "first"
             subprocess.run([
@@ -63,6 +65,47 @@ async def check():
             assert not result.isError, result.content
             assert json.loads((revised / "changes.json").read_text()) == changes
             assert json.loads((revised / "preview.timeline.json").read_text())["frame_count"] == 36
+            rejected = root / "unreviewed"
+            result = await client.call_tool("export_reviewed_cut", {
+                "plan": str(revised / "edit.json"), "output": str(rejected), "size": "160x90", "fps": 24,
+            })
+            assert result.isError and not (rejected / "final.mp4").exists()
+            reviewed = json.loads((revised / "edit.json").read_text())
+            clip = next(iter(reviewed["clips"].values()))
+            clip["direction_review"] = {"approved": [[0, 2]]}
+            reviewed_path = revised / "reviewed.json"
+            reviewed_path.write_text(json.dumps(reviewed))
+            delivery = root / "delivery"
+            result = await client.call_tool("export_reviewed_cut", {
+                "plan": str(reviewed_path), "output": str(delivery), "size": "160x90", "fps": 24,
+            })
+            assert not result.isError, result.content
+            receipt = json.loads(result.content[0].text)
+            report = json.loads(Path(receipt["technical_review"]).read_text())
+            assert receipt["status"] == report["decode"]["status"] == "passed"
+            assert report["expectations"]["duration"] == 1.5
+            assert Path(report["source"]) == Path(receipt["movie"])
+            assert not list(delivery.glob(".render-*"))
+
+            # Simulate damage after rendering so the actual verifier rejects the staged file.
+            sys.path.insert(0, str(server.parent))
+            import direction_mcp
+            render = direction_mcp.run_edit
+            def truncate_render(*args):
+                result = render(*args)
+                Path(args[-1]).write_bytes(b"truncated test fixture")
+                return result
+
+            damaged = root / "damaged"
+            with patch.object(direction_mcp, "run_edit", truncate_render):
+                try:
+                    direction_mcp.export_reviewed_cut(str(reviewed_path), str(damaged), "160x90", 24)
+                except ValueError as error:
+                    assert "Export verification failed" in str(error)
+                else:
+                    raise AssertionError("Corrupt export was accepted")
+            assert json.loads((damaged / "export-check.json").read_text())["status"] == "failed"
+            assert {item.name for item in damaged.iterdir()} == {"export-check.json", "final.timeline.json"}
             prompt = await client.get_prompt("direction_editor")
             assert "Act as the editor" in prompt.messages[0].content.text
             result = await client.call_tool(
