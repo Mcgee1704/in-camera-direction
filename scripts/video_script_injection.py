@@ -588,11 +588,21 @@ def render(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(required=True)
+    commands = parser.add_subparsers(required=True, dest="command")
+
+    def execute(args):
+        marker = Path.home() / ".config" / "in-camera-direction" / "no-local-ai"
+        if marker.exists():
+            model_options = ("vision_model", "editorial_model", "scene_model", "local_model",
+                             "transcribe_provider", "model")
+            if args.command in {"review-model", "sphere-plan"} or any(
+                    getattr(args, option, None) for option in model_options):
+                raise ValueError("Local AI is disabled on this editing computer. Supply timed words, "
+                                 "framing observations or revision decisions from an authorized assistant.")
+        args.handler(args)
 
     def dispatch(*arguments):
-        execution = parser.parse_args([str(value) for value in arguments])
-        execution.handler(execution)
+        execute(parser.parse_args([str(value) for value in arguments]))
 
     add_first_cut_command(commands, dispatch, read_json, save_new, check_source)
     add_revise_cut_command(commands, dispatch, read_json, save_new, check_source, transcribe_words)
@@ -664,7 +674,7 @@ def main():
 
     args = parser.parse_args()
     try:
-        args.handler(args)
+        execute(args)
     except subprocess.CalledProcessError as error:
         parser.exit(1, f"Media command failed: {error.cmd[0]} (exit {error.returncode})\n"
                        + (error.stderr or ""))

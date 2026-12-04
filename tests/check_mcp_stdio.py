@@ -27,8 +27,11 @@ async def check():
         with ZipFile(archive) as distribution:
             distribution.extractall(root)
         server = root / SKILL / "scripts/direction_mcp.py"
+        setting = root / ".config/in-camera-direction/no-local-ai"
+        setting.parent.mkdir(parents=True)
+        setting.touch()
         process = StdioServerParameters(command=sys.executable, args=[str(server)],
-                                        env={"IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER": ""})
+                                        env={"HOME": str(root), "IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER": ""})
         async with stdio_client(process) as streams, ClientSession(*streams) as client:
             await client.initialize()
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -48,6 +51,10 @@ async def check():
             })
             assert missing_provider.isError and not voice_output.exists()
             assert "IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER" in missing_provider.content[0].text
+            blocked = await client.call_tool("first_cut", {"source": str(root / "absent"),
+                "vision_model": "test", "output": str(root / "blocked")})
+            assert blocked.isError and "Local AI is disabled" in blocked.content[0].text
+            assert not (root / "blocked").exists()
             context = await client.call_tool("get_revision_context", {"base": str(parent)})
             assert not context.isError
             assert json.loads(context.content[0].text) == {
