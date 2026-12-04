@@ -107,7 +107,7 @@ python3 scripts/video_script_injection.py suggest-ambience work/edit.json \
 
 The report compares level, short-term texture and distance from the edit. Listen to the candidates before putting a suggested `replacement` in the clip's `ambience` list. Keep the existing approval and export checks.
 
-An audible private span needs an ambience repair covering the complete private range. Its donor and crossfade handles must lie inside approved source audio. Unresolved open or inferred notes block intersecting output. You can cut around private material when you have no suitable donor. This check validates the plan's classifications and ranges. It cannot determine what the recording says or authenticate who approved it.
+A checked render can omit the clip’s `mute` field when its reviewed note decisions and ambience repairs already describe the private spans. An audible private span needs an ambience repair covering the complete private range. Its donor and crossfade handles must lie inside approved source audio. Unresolved open or inferred notes block intersecting output. You can cut around private material when you have no suitable donor. This check validates the plan's classifications and ranges. It cannot determine what the recording says or authenticate who approved it.
 
 Use `render --timeline` for a companion `.timeline.json` with measured frame counts, source time ranges, overlap ownership and audio treatments. Output seconds use the nominal frame rate and source seconds follow the segment seek. The table excludes original paths and transcript words. The renderer monitors free disk space on the output filesystem, where it also stages temporary media. The default reserve is 1024 MiB and can be set with `--reserve-mib`.
 

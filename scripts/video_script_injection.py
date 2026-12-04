@@ -486,7 +486,9 @@ def render(args):
             clip = plan["clips"][clip_id]
             source = (args.plan.resolve().parent / clip["file"]).resolve()
             duration, stream, audio = media_info(source)
-            mutes = [interval(bounds, duration) for bounds in clip["mute"]]
+            if "mute" not in clip and not args.check_direction_audio:
+                raise ValueError("Supply the clip mute ranges or use --check-direction-audio with a reviewed plan.")
+            mutes = [interval(bounds, duration) for bounds in clip.get("mute", [])]
             ambience = clip.get("ambience", [])
             repairs = validate_replacements(duration, ambience) if ambience != [] else ()
             if repairs and not audio:
