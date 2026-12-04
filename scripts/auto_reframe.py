@@ -265,28 +265,60 @@ def crop_people(port, model, source, stream, time, yaw, offset):
     return boxes
 
 
+def interview_pair_target(left, right, yaw):
+    if len(left) != 1 or len(right) != 1 or left[0][2] >= right[0][0]:
+        return None
+    a, b = left[0], right[0]
+    box = [a[0], min(a[1], b[1]), b[2], max(a[3], b[3])]
+    # The extent of a bounding cone is unchanged by a rotation about the camera.
+    target = tile_box_target({"id": "conversation", "kind": "area", "tile": 0,
+                              "bbox": box, "visibility": 1})
+    if yaw in TILE_YAWS:
+        return {**target, "tile": TILE_YAWS.index(yaw)}
+    x, y, z = tile_ray(target)
+    heading = yaw + math.degrees(math.atan2(x, z))
+    tile = min(range(len(TILE_YAWS)), key=lambda i: abs(math.remainder(heading - TILE_YAWS[i], 360)))
+    delta = math.radians(heading - TILE_YAWS[tile])
+    scale = math.tan(math.radians(TILE_FOV / 2))
+    tile_y = (1 - y / (math.hypot(x, z) * math.cos(delta) * scale)) / 2
+    if not 0 <= tile_y <= 1:
+        return None
+    return {**target, "tile": tile, "x": (1 + math.tan(delta) / scale) / 2, "y": tile_y}
+
+
 def interview_pair_window(port, model, source, stream, time):
-    candidates = []
-    for tile, yaw in enumerate(TILE_YAWS):
-        left, right = [crop_people(port, model, source, stream, time, yaw, offset)
-                       for offset in (0, 288)]
-        # Separate, non-overlapping bodies prevent one person in both crops counting twice.
-        if len(left) == len(right) == 1 and left[0][2] < right[0][0]:
-            a, b = left[0], right[0]
-            box = [a[0], min(a[1], b[1]), b[2], max(a[3], b[3])]
-            candidates.append(tile_box_target({"id": "conversation", "kind": "area",
-                                               "tile": tile, "bbox": box, "visibility": 1}))
-    if len(candidates) == 1:
-        return {"targets": candidates}
-    return {"targets": [], "observation_warnings": ["no unique side-by-side pair located"]}
+    def scan(yaw):
+        return [crop_people(port, model, source, stream, time, yaw, offset)
+                for offset in (0, 288)]
+
+    views = [scan(yaw) for yaw in TILE_YAWS]
+    headings = list(TILE_YAWS)
+    candidates = [target for (left, right), yaw in zip(views, headings)
+                  if (target := interview_pair_target(left, right, yaw))]
+    if not candidates:
+        for i, yaw in enumerate(TILE_YAWS):
+            # Recenter a boundary when either of its facing crops contains a person.
+            if views[i][1] or views[(i + 1) % len(views)][0]:
+                middle = math.remainder(yaw + 45, 360)
+                headings.append(middle)
+                target = interview_pair_target(*scan(middle), middle)
+                if target:
+                    candidates.append(target)
+    result = {"targets": candidates if len(candidates) == 1 else [], "scan_yaws": headings}
+    if not result["targets"]:
+        result["observation_warnings"] = ["no unique side-by-side pair located"]
+    return result
 
 
 def window_observation(args, source, stream, source_digest, model, context):
     pair = getattr(args, "interview_pair", False)
     location = None
     if args.cache is not None:
+        projection = [TILE_YAWS, TILE_SIZE, TILE_FOV]
+        if pair:
+            projection.append("pair-boundaries-v1")
         key = digest({"version": WINDOW_CACHE_VERSION, "source": source_digest, "stream": stream,
-                      "projection": [TILE_YAWS, TILE_SIZE, TILE_FOV], "model": model,
+                      "projection": projection, "model": model,
                       "prompt": PAIR_PROMPT if pair else MODEL_PROMPT,
                       "settings": PAIR_SETTINGS if pair else MODEL_SETTINGS, "context": context})
         location = args.cache / f"framing-{key}.json"
@@ -673,8 +705,9 @@ def analysis_windows(args, source, stream, duration, words, notes):
             phrase = re.sub(r"[^\w ]", "", local_turns[0]["text"].casefold()).strip()
             if phrase in {"mhm", "hm", "mm", "uh huh", "mm hmm", "ja", "yeah"}:
                 previous["backchannel"] = True
+        frame_count = 2 * len(previous["scan_yaws"]) if args.interview_pair else len(sample_times)
         yield {**previous, "start": start, "end": end, "cache_hit": cache_hit,
-               "model": model, "sample_frames_sent": 0 if cache_hit else (8 if args.interview_pair else len(sample_times))}
+               "model": model, "sample_frames_sent": 0 if cache_hit else frame_count}
 
 
 def check_windows(windows, duration):

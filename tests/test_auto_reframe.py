@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, direction, gaze_fit, interview_pair_window, normalize_model_window, plan_segments, tile_box_target, window_observation
+from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_fit, interview_pair_window, normalize_model_window, plan_segments, tile_box_target, tile_ray, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -66,15 +66,31 @@ class ChoiceTests(unittest.TestCase):
         for crops, tile in (
             ([[], [], [], [], [], [], left, right], 3),
             ([left, right, [], [], [], [], left, right], None),
-            ([[], [], left, left, [], [], [], []], None),
+            ([[], [], left, left, [], [], [], [], [], [], [], []], None),
             ([[]] * 8, None),
         ):
             with self.subTest(tile=tile), patch("scripts.auto_reframe.crop_people",
                                                 side_effect=crops) as detector:
                 result = interview_pair_window(11434, {}, Path("test.mp4"), 0, 1)
-                self.assertEqual(detector.call_count, 8)
+                self.assertEqual(detector.call_count, len(crops))
                 self.assertEqual([item["tile"] for item in result["targets"]],
                                  [] if tile is None else [tile])
+
+    def test_pair_across_panorama_wrap_keeps_spherical_center_and_span(self):
+        left = [(.15, .12, .4, .75)]
+        right = [(.53, .2, .8, .83)]
+        # Last view sees a person on its right, first view sees one on its left.
+        scans = [right, [], [], [], [], [], [], left, left, right]
+        with patch("scripts.auto_reframe.crop_people", side_effect=scans):
+            result = interview_pair_window(11434, {}, Path("test.mp4"), 0, 1)
+        self.assertEqual(result["scan_yaws"], [0, 90, 180, -90, -45])
+        target, = result["targets"]
+        original = tile_box_target({"tile": 0, "bbox": [.15, .12, .8, .83]})
+        heading, pitch = camera_angles(tile_ray(original))
+        actual_heading, actual_pitch = camera_angles(tile_ray(target))
+        self.assertAlmostEqual(actual_heading, heading - 45)
+        self.assertAlmostEqual(actual_pitch, pitch)
+        self.assertAlmostEqual(target["span"], original["span"])
 
     def test_tile_box_converts_to_angular_coverage(self):
         item = {"id": "person", "kind": "person", "tile": 3, "visibility": 1}
