@@ -21,11 +21,13 @@ if __package__:
     from .direction_audio_review import validate_direction_audio_review
     from .edit_timeline import build_edit_timeline
     from .export_quality import add_verify_command
-    from .folder_draft import add_draft_command
+    from .first_cut import add_first_cut_command
+    from .folder_draft import add_draft_command, check_source
     from .local_model_review import add_review_model_command
     from .picture_transitions import render_picture_joins, validate_picture_joins
     from .render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from .review_context import add_review_command
+    from .revise_cut import add_revise_cut_command
     from .source_evidence import add_inspect_command, probe_media
     from .sphere_reframe import compile_layout, compile_reframe
     from .visual_effects import compile_effects
@@ -37,11 +39,13 @@ else:
     from direction_audio_review import validate_direction_audio_review
     from edit_timeline import build_edit_timeline
     from export_quality import add_verify_command
-    from folder_draft import add_draft_command
+    from first_cut import add_first_cut_command
+    from folder_draft import add_draft_command, check_source
     from local_model_review import add_review_model_command
     from picture_transitions import render_picture_joins, validate_picture_joins
     from render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from review_context import add_review_command
+    from revise_cut import add_revise_cut_command
     from source_evidence import add_inspect_command, probe_media
     from sphere_reframe import compile_layout, compile_reframe
     from visual_effects import compile_effects
@@ -399,7 +403,7 @@ def count_video_frames(path):
     return count
 
 
-def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage):
+def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, align=False):
     """Reuse one uninterrupted audio decode across successive virtual-camera views."""
     groups = []
     for index, (clip_id, _, start, _, _, has_audio, _, _, sound, projection) in enumerate(jobs):
@@ -410,7 +414,7 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage):
             groups[-1].append(index)
         else:
             groups.append([index])
-    if len(groups) == len(jobs):
+    if len(groups) == len(jobs) and not align:
         return None
 
     audio_sources, durations = [], []
@@ -445,16 +449,17 @@ def render(args):
     if timeline and os.path.lexists(timeline):
         raise ValueError(f"Timeline output already exists: {timeline}")
     plan = read_json(args.plan)
-    framing = plan.get("framing_analysis", {})
-    planned_size = framing.get("output_size")
-    planned_fps = framing.get("fps")
+    delivery = plan.get("delivery")
+    settings = delivery or plan.get("framing_analysis", {})
+    planned_size = settings.get("output_size")
+    planned_fps = settings.get("fps")
     args.fps = args.fps if args.fps is not None else (planned_fps or 30)
     if planned_fps and args.fps != planned_fps:
-        raise ValueError("Replan automatic framing at the desired output frame rate")
+        raise ValueError("Use the frame rate recorded in the edit plan")
     size = (tuple(int(axis) for axis in args.size.lower().split("x")) if args.size else
             tuple(planned_size or [1920, 1080]))
     if planned_size and list(size) != planned_size:
-        raise ValueError("Replan automatic framing at the desired output size")
+        raise ValueError("Use the output size recorded in the edit plan")
     if len(size) != 2 or any(axis < 2 or axis % 2 for axis in size) or args.fps < 1:
         raise ValueError("Use a positive frame rate and an even size such as 1920x1080")
     if plan["version"] != 1 or not plan["segments"]:
@@ -528,7 +533,7 @@ def render(args):
         manifest = folder / "concat.txt"
         entries = [f"file '{piece.name}'" for piece in pieces]
         final = folder / "final.mp4"
-        if joins or picture_joins or timeline:
+        if joins or picture_joins or timeline or planned_fps:
             frame_counts = [count_video_frames(piece) for piece in pieces]
             durations = [count / args.fps for count in frame_counts]
         if picture_joins:
@@ -541,12 +546,14 @@ def render(args):
                 entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
                 mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
             elif planned_size:
-                continuous = continuous_camera_audio(jobs, pieces, planned_lengths, repaired, folder, storage)
+                continuous = continuous_camera_audio(
+                    jobs, pieces, durations if planned_fps else planned_lengths, repaired, folder, storage,
+                    align=bool(delivery))
                 if continuous is not None:
                     mux += ["-i", continuous, "-map", "0:v:0", "-map", "1:a:0"]
             if not joins and planned_fps:
                 entries = [f"{entry}\nduration {duration:.9f}"
-                           for entry, duration in zip(entries, planned_lengths)]
+                           for entry, duration in zip(entries, durations)]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
             storage.run([*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final])
         media_info(final)
@@ -572,6 +579,13 @@ def render(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+
+    def dispatch(*arguments):
+        execution = parser.parse_args([str(value) for value in arguments])
+        execution.handler(execution)
+
+    add_first_cut_command(commands, dispatch, read_json, save_new, check_source)
+    add_revise_cut_command(commands, dispatch, read_json, save_new, check_source)
     add_auto_reframe_command(commands, probe_media, read_json, save_new, timed_words,
                              find_notes, audio_pauses, mute_end)
     add_ambience_candidates_command(commands, probe_media, read_json, save_new)

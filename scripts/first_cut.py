@@ -1,0 +1,185 @@
+"""Orchestrate the existing local editing commands for a reviewable folder preview."""
+
+import os
+from pathlib import Path
+import shutil
+
+
+def merge_ranges(ranges):
+    merged = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(end, merged[-1][1])
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def preview_edit(edit, inventory_rows):
+    """Keep the original edit available while withholding uncertain preview audio."""
+    withheld = {}
+    missing = {item["clip"] for item in edit["draft_review"]["warnings"]
+               if item["code"] == "transcript_missing"}
+    clips = {}
+    for clip_id, clip in edit["clips"].items():
+        row = inventory_rows[clip_id]
+        if not row.get("audio"):
+            clips[clip_id] = clip
+            continue
+        duration = row["duration_seconds"]
+        restrictions = [(max(0, start), min(duration, end), "direction_cue")
+                        for start, end in clip.get("mute", [])]
+        for note in clip["direction_notes"]:
+            if note["status"] in {"unclosed", "inferred"}:
+                restrictions.append((note["start"], duration, "unconfirmed_direction_boundary"))
+        if clip_id in missing:
+            restrictions = [(0, duration, "speech_not_reviewed")]
+        if restrictions:
+            withheld[clip_id] = [{"start": start, "end": end, "reason": reason}
+                                 for start, end, reason in restrictions]
+        clips[clip_id] = {**clip, "mute": merge_ranges((start, end)
+                                                      for start, end, _ in restrictions)}
+    return {**edit, "clips": clips}, withheld
+
+
+def stage_transcripts(args, rows, workspace, dispatch, paths):
+    transcripts = workspace / "transcripts"
+    transcripts.mkdir()
+    for row in rows:
+        clip_id = row["clip"]
+        target = transcripts / f"{clip_id}.json"
+        source = paths[clip_id]
+        supplied = args.transcripts / target.name if args.transcripts else None
+        if supplied is not None and (supplied.exists() or supplied.is_symlink()):
+            if supplied.is_symlink() or not supplied.is_file():
+                raise ValueError(f"Expected a regular transcript file: {supplied}")
+            shutil.copyfile(supplied, target)
+        elif args.transcribe_provider and row.get("audio"):
+            language = ["--language", args.language] if args.language else []
+            dispatch("transcribe", source, "--provider", args.transcribe_provider,
+                     "--model", args.speech_model, *language, "--output", target)
+    return transcripts
+
+
+def neutral_observations(duration):
+    return {"version": 1, "windows": [{"start": 0.0, "end": duration, "targets": []}]}
+
+
+def stage_framing(args, rows, panorama_ids, workspace, transcripts, dispatch, paths, save):
+    directory = workspace / "framing"
+    reframes, neutral = [], []
+    for row in rows:
+        clip_id = row["clip"]
+        if clip_id not in panorama_ids:
+            continue
+        directory.mkdir(exist_ok=True)
+        plan = directory / f"{clip_id}.json"
+        transcript = transcripts / f"{clip_id}.json"
+        evidence = ["--transcript", transcript] if transcript.is_file() else []
+        if args.vision_model:
+            evidence += ["--model", args.vision_model, "--port", args.port]
+            if args.cache:
+                evidence += ["--cache", args.cache]
+        else:
+            observations = directory / f"{clip_id}.observations.json"
+            save(observations, neutral_observations(row["duration_seconds"]))
+            evidence += ["--observations", observations]
+            neutral.append(clip_id)
+        dispatch("auto-reframe", paths[clip_id], "--stitched", *evidence,
+                 "--opening", args.opening, "--closing", args.closing,
+                 "--size", args.size, "--fps", args.fps, "--output", plan)
+        reframes.extend(("--reframe", clip_id, plan))
+    return reframes, neutral
+
+
+def render_preview(workspace, preview, dispatch, read, save):
+    preview_plan = workspace / "preview-plan.json"
+    save(preview_plan, preview)
+    output = workspace / "preview.mp4"
+    report = workspace / "export-check.json"
+    dispatch("render", preview_plan, "--timeline", "--output", output)
+    timeline = output.with_suffix(".timeline.json")
+    duration = read(timeline)["duration_seconds"]
+    size = "x".join(map(str, preview["delivery"]["output_size"]))
+    dispatch("verify-export", output, "--size", size, "--fps", preview["delivery"]["fps"],
+             "--duration", f"{duration:.6f}", "--output", report)
+    return {"preview": output.name, "timeline": timeline.name, "technical_review": report.name}
+
+
+def first_cut(args, dispatch, read, save, check_source):
+    source, workspace = args.source.resolve(), args.output.resolve()
+    if not source.is_dir():
+        raise ValueError("Choose an existing footage folder.")
+    if source.is_relative_to(workspace) or workspace.is_relative_to(source):
+        raise ValueError("Place the first-cut workspace beside the footage folder.")
+    if args.transcripts is not None and not args.transcripts.is_dir():
+        raise ValueError("Choose a directory of word-timed transcripts.")
+    if args.transcribe_provider is not None and not args.transcribe_provider.is_file():
+        raise ValueError("Choose an existing local transcription provider.")
+    size = args.size.lower().split("x")
+    if len(size) != 2 or any(not axis.isascii() or not axis.isdigit() or
+                             not 64 <= int(axis) <= 32766 or int(axis) % 2 for axis in size):
+        raise ValueError("Choose even output dimensions such as 1920x1080.")
+    args.size = "x".join(size)
+    if not 6 <= args.fps <= 240:
+        raise ValueError("Choose an output rate from 6 to 240 fps.")
+
+    workspace.mkdir(parents=True, exist_ok=False)
+    evidence = workspace / "evidence"
+    dispatch("inspect", source, "--output", evidence)
+    inventory = evidence / "inventory.json"
+    ready = [row for row in read(inventory)["sources"] if row["status"] == "ready"]
+    by_file = {row["file"]: row for row in ready}
+    if set(args.stitched) - by_file.keys():
+        raise ValueError("Each --stitched path must name a ready file relative to the footage folder.")
+    # Check against the same source identity and path rules used by the folder draft.
+    paths = {row["clip"]: check_source(row, source)[0] for row in ready}
+    panorama_ids = {row["clip"] for row in ready if row["projection_metadata"] == "equirectangular"}
+    panorama_ids.update(by_file[path]["clip"] for path in args.stitched)
+    transcripts = stage_transcripts(args, ready, workspace, dispatch, paths)
+    reframes, neutral = stage_framing(args, ready, panorama_ids, workspace, transcripts,
+                                     dispatch, paths, save)
+
+    edit_path = workspace / "edit.json"
+    dispatch("draft", inventory, "--source", source, "--transcripts", transcripts, *reframes,
+             "--opening", args.opening, "--closing", args.closing, "--output", edit_path)
+    edit = read(edit_path)
+    rows = {row["clip"]: row for row in ready}
+    preview, withheld = preview_edit(edit, rows)
+    # Keep one exact frame grid for the preview and future revisions.
+    delivery = {"version": 1, "output_size": list(map(int, size)), "fps": args.fps}
+    edit["delivery"] = delivery
+    preview["delivery"] = delivery
+    temporary = workspace / "edit-with-delivery.json"
+    save(temporary, edit)
+    temporary.replace(edit_path)
+    artifacts = render_preview(workspace, preview, dispatch, read, save)
+    review = {
+        "version": 1, "status": "preview_ready", "edit_plan": edit_path.name,
+        **artifacts, "inventory": str(inventory.relative_to(workspace)),
+        "source_root": os.path.relpath(source, workspace),
+        "picture_order": "inventory order", "default_forward_overviews": neutral,
+        "audio_withheld_in_preview": withheld, **edit["draft_review"],
+    }
+    save(workspace / "review.json", review)
+    print(workspace / "review.json")
+
+
+def add_first_cut_command(commands, dispatch, read, save, check_source):
+    parser = commands.add_parser("first-cut", help="Build and verify a local first-cut preview from a footage folder")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--output", type=Path, required=True, help="New workspace beside the footage folder")
+    parser.add_argument("--transcripts", type=Path, help="Existing word-timed transcripts named by inventory clip ID")
+    parser.add_argument("--transcribe-provider", type=Path, help="Local provider for missing transcripts")
+    parser.add_argument("--speech-model", default="small")
+    parser.add_argument("--language", help="Language code for local transcription")
+    parser.add_argument("--stitched", action="append", default=[], metavar="RELATIVE_FILE",
+                        help="Declare a stitched panorama that lacks equirectangular metadata")
+    parser.add_argument("--vision-model", help="Installed local Ollama model for virtual camera selection")
+    parser.add_argument("--cache", type=Path, help="Local model observation cache")
+    parser.add_argument("--port", type=int, default=11434)
+    parser.add_argument("--opening", default="direction on")
+    parser.add_argument("--closing", default="back to filming")
+    parser.add_argument("--size", default="1920x1080")
+    parser.add_argument("--fps", type=int, default=30)
+    parser.set_defaults(handler=lambda args: first_cut(args, dispatch, read, save, check_source))

@@ -56,6 +56,8 @@ See the [reproducible first cut](docs/synthetic-example.md) for a side-by-side e
 
 For stitched panoramas, [automatic 360 framing](docs/auto-reframing.md) can build a reviewable edit plan from perspective samples, timed speech and camera-relative scene evidence. It supports overview, detail, split screen and a reading inset.
 
+Start a local preview with [first cut and revisions](docs/first-cut.md). The assistant can start from a folder of originals, deliver an editable and technically checked preview, then render a new version from a spoken or written change request.
+
 Run the included checks with `python3 -B -m unittest discover -s tests -v`.
 
 ## Contribute

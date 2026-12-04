@@ -2,6 +2,12 @@
 
 The first target is a locally reproducible edit from ordinary, archived and stitched 360° footage, with a record of what the editor saw, what the creator meant and what the finished export did. Start from the creator's material and treat spoken edits as creative wishes. Deliver a coherent first cut, a short review of important editorial decisions and a version the creator can revise.
 
+## Creator experience
+
+The creator should be able to give the assistant raw clips, explain the intended film, watch a first cut, request changes in ordinary language and approve the final export. The assistant works with clip evidence and revisable plans behind that process. The creator keeps control over tone, meaning and publication.
+
+Evaluate the workflow on actual vlogs, workshop clips and interviews in addition to generated fixtures. Compare the assistant's cut with a creator-approved reference where available. Record which decisions passed review, which required a correction, and which still needed another editing tool. Use those observations to choose the next capability to improve.
+
 ## Acceptance checkpoints
 
 | Checkpoint | Evidence |

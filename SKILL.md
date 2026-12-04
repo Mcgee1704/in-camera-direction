@@ -11,6 +11,12 @@ Use [Creator workflow and style profile](CREATOR-WORKFLOW.md) to establish what 
 
 When the creator asks for graphics, show the proposed style on a source frame or short clip. Offer simple labels, scenic miniatures or the creator's own approach. Keep the artwork, text and optional map independently editable. Add a named person lower third only when a [direction instruction explicitly requests it](CREATOR-WORKFLOW.md#introduce-people-on-screen). Use ordinary introductions as supporting evidence for matching the name to the shot. Show the verified name when the person is clearly on screen. Ask for the exact name, spelling or on-screen identity whenever it is unclear, and leave the lower third pending until confirmed. After feedback, update the project notes and save recurring choices to the creator's profile when they ask to reuse them.
 
+## Produce and revise a first cut
+
+Use [first cut and revisions](docs/first-cut.md) to create a playable local review version. Start with `first-cut` after confirming the source folder and available speech or panoramic evidence. Read the resulting review and timeline, then watch the moments where the creator gave direction or the preview withheld audio. When a source order or framing change improves the story, make it in a new version. Tell the creator which resulting moment to watch.
+
+Accept review notes in ordinary language. Locate the affected scene and source interval from the timeline and available media evidence. Use the local revision model for straightforward metadata-based requests or supply the source-time changes after inspecting the relevant clips. Keep the creator's previous version available. Prepare an audience-ready soundtrack with the reviewed ranges before delivering a final export.
+
 ## Prepare the footage
 
 Apply the source, picture and sound rules in [Editorial workflow](EDITORIAL-WORKFLOW.md). Use its finishing and delivery steps when the project calls for them.

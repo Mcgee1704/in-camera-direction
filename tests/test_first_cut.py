@@ -1,0 +1,156 @@
+from array import array
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts.revise_cut import request_changes
+
+
+CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.py"
+
+
+def run_cli(*arguments):
+    return subprocess.run([sys.executable, "-B", CLI, *arguments], capture_output=True, text=True)
+
+
+def stable_id(name):
+    return "clip-" + hashlib.sha256(name.encode()).hexdigest()[:16]
+
+
+class NaturalRevisionTests(unittest.TestCase):
+    def test_sends_only_bounded_picture_metadata_and_preserves_creator_request(self):
+        plan = {"segments": [{"clip": "one", "start": 10, "end": 14},
+                             {"clip": "two", "start": 0, "end": 5}],
+                "clips": {"one": {"file": "/private/source.mp4", "direction_notes": ["private words"]}}}
+        timeline = {"segments": [{"start_seconds": 0, "end_seconds": 4},
+                                 {"start_seconds": 4, "end_seconds": 9}]}
+        rows = {"one": {"file": "intro.mp4"}, "two": {"file": "bench.mp4"}}
+        model = {"name": "local:small", "digest": "a" * 64}
+        content = json.dumps({"status": "ready", "order": [1, 0],
+                              "adjustments": [{"from": 0, "head_trim_seconds": 1}]})
+        result = {"done": True, "done_reason": "stop",
+                  "message": {"role": "assistant", "content": content}}
+        with (patch("scripts.revise_cut.local_model", return_value=model),
+              patch("scripts.revise_cut.ollama", return_value=result) as route):
+            changes, selected = request_changes(11434, "local:small", "Start mit der Werkbank, vom Intro vorne eine Sekunde kürzen.",
+                                                plan, timeline, rows)
+        self.assertEqual(changes["segments"], [{"from": 1}, {"from": 0, "start": 11}])
+        self.assertEqual(changes["request"], "Start mit der Werkbank, vom Intro vorne eine Sekunde kürzen.")
+        self.assertEqual(selected, model)
+        request = route.call_args.args[2]
+        self.assertEqual(request["model"], "local:small:local")
+        self.assertNotIn("/private/", str(request))
+        self.assertNotIn("private words", str(request))
+        self.assertNotIn("images", request["messages"][1])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
+class FirstCutTests(unittest.TestCase):
+    def test_builds_mixed_verified_preview_and_keeps_private_audio_out(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            footage, transcripts = root / "footage", root / "transcripts"
+            footage.mkdir()
+            transcripts.mkdir()
+            names = ("01-known.mp4", "02-unknown.mp4", "03-panorama.mp4")
+            ids = [stable_id(name) for name in names]
+            for name in names:
+                size = "320x160" if name.endswith("panorama.mp4") else "160x90"
+                subprocess.run([
+                    "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=25:d=2.12",
+                    "-f", "lavfi", "-i", "sine=frequency=340:duration=2.12",
+                    "-c:v", "libx264", "-c:a", "aac", footage / name,
+                ], check=True)
+            direction = ("direction", "on", "keep", "the", "detail", "back", "to", "filming")
+            words = [{"word": word, "start": .4 + i * .1, "end": .45 + i * .1}
+                     for i, word in enumerate(direction)]
+            for clip, data in zip((ids[0], ids[2]), (words, [])):
+                (transcripts / f"{clip}.json").write_text(json.dumps({"words": data}))
+            workspace = root / "review"
+            command = ("first-cut", footage, "--transcripts", transcripts, "--stitched", names[2],
+                       "--size", "160x90", "--fps", "24", "--output", workspace)
+            result = run_cli(*command)
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+            review = json.loads((workspace / "review.json").read_text())
+            plan = json.loads((workspace / "edit.json").read_text())
+            preview = json.loads((workspace / "preview-plan.json").read_text())
+            timeline = json.loads((workspace / "preview.timeline.json").read_text())
+            technical = json.loads((workspace / "export-check.json").read_text())
+            self.assertEqual(review["status"], "preview_ready")
+            self.assertEqual(review["default_forward_overviews"], [ids[2]])
+            self.assertEqual([seg["clip"] for seg in plan["segments"]], ids)
+            self.assertTrue(plan["segments"][-1]["reframe"])
+            self.assertEqual(plan["clips"][ids[1]]["mute"], [])
+            self.assertEqual(preview["clips"][ids[1]]["mute"], [[0, 2.12]])
+            self.assertEqual(review["audio_withheld_in_preview"][ids[1]][0]["reason"], "speech_not_reviewed")
+            self.assertEqual(review["audio_withheld_in_preview"][ids[0]][0]["reason"], "direction_cue")
+            self.assertEqual(technical["status"], "passed")
+            self.assertEqual(technical["measurements"]["fps"], 24)
+            self.assertEqual(timeline["frame_count"], 153)
+            self.assertTrue((workspace / "preview.mp4").is_file())
+
+            def mono_samples(path):
+                return array("h", subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-i", path, "-map", "0:a:0", "-ac", "1",
+                    "-ar", "8000", "-f", "s16le", "-",
+                ]))
+
+            def peak(samples, start, end):
+                return max(abs(value) for value in samples[round(start * 8000):round(end * 8000)])
+
+            original_samples = mono_samples(workspace / "preview.mp4")
+            self.assertGreater(peak(original_samples, .1, .3), 1000)
+            self.assertLess(peak(original_samples, .6, .9), 20)
+            self.assertLess(peak(original_samples, 2.4, 3.8), 20)
+            self.assertGreater(peak(original_samples, 4.5, 5), 1000)
+            change = root / "change.json"
+            change.write_text(json.dumps({
+                "version": 1, "request": "Start with the panorama, then use the end of the first clip.",
+                "segments": [{"from": 2, "reframe": {"yaw": 40, "hfov": 70}},
+                             {"from": 0, "start": .5, "end": 1.5}],
+            }))
+            version = workspace / "revisions" / "02"
+            result = run_cli("revise-cut", workspace, "--changes", change, "--output", version)
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+            revision = json.loads((version / "edit.json").read_text())
+            self.assertEqual([seg["clip"] for seg in revision["segments"]], [ids[2], ids[0]])
+            self.assertEqual(revision["segments"][0]["reframe"]["yaw"], 40)
+            self.assertEqual((version / revision["clips"][ids[0]]["file"]).resolve(), footage / names[0])
+            self.assertEqual(json.loads((workspace / "edit.json").read_text()), plan)
+            revised_samples = mono_samples(version / "preview.mp4")
+            self.assertLess(peak(revised_samples, 2.3, 2.6), 20)
+            self.assertGreater(peak(revised_samples, 2.91, 3), 1000)
+            self.assertEqual(json.loads((version / "export-check.json").read_text())["status"], "passed")
+
+            change.write_text(json.dumps({"version": 1, "request": "Extend the clip.",
+                                          "segments": [{"from": 0, "start": 0, "end": 10}]}))
+            invalid = workspace / "invalid"
+            bad = run_cli("revise-cut", workspace, "--changes", change, "--output", invalid)
+            self.assertIn("must stay inside the selected source segment", bad.stderr)
+            self.assertFalse(invalid.exists())
+
+            change.write_text(json.dumps({"version": 1, "request": "Use the last second.",
+                                          "segments": [{"from": 0, "start": 1.12}]}))
+            with (footage / names[0]).open("ab") as original:
+                original.write(b"changed")
+            stale = workspace / "stale"
+            result = run_cli("revise-cut", workspace, "--changes", change, "--output", stale)
+            self.assertIn("Inventory source changed", result.stderr)
+            self.assertFalse(stale.exists())
+            duplicate = run_cli(*command)
+            self.assertNotEqual(duplicate.returncode, 0)
+            self.assertEqual(json.loads((workspace / "review.json").read_text()), review)
+
+    def test_does_not_create_workspace_inside_footage(self):
+        with tempfile.TemporaryDirectory() as work:
+            footage = Path(work)
+            result = run_cli("first-cut", footage, "--output", footage / "output")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("beside the footage folder", result.stderr)
+            self.assertFalse((footage / "output").exists())

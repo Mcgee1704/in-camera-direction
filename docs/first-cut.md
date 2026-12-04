@@ -1,0 +1,48 @@
+# First cut and revisions
+
+Give the editing assistant a folder of originals and tell it what viewers should get from the film. State the intended output format if it matters. The assistant prepares a local review workspace and returns a playable draft, plus source times for the decisions that need discussion. Describe changes in ordinary language and compare successive versions.
+
+## Create the first review version
+
+```bash
+python3 scripts/video_script_injection.py first-cut footage \
+  --transcripts work/transcripts --opening "Regie an" --closing "Film ab" \
+  --stitched take-360.mp4 --size 1920x1080 --fps 24 --output work/first
+```
+
+The first draft uses inventory order. It retains stable clip IDs, source times and the original source files. A recognized equirectangular panorama gets a virtual camera. Use repeatable `--stitched RELATIVE_FILE` for explicitly confirmed stitched 2:1 footage without panorama metadata. Supply an installed local `--vision-model` for automatic camera selection and `--cache DIR` to reuse observations. Otherwise the preview starts with a forward overview and lists those clips for framing review. Native dual-lens footage still needs stitching.
+
+Supply word-timed transcripts as `<clip-id>.json` files. Use the same letter case and paths as the source inventory. You can also supply `--transcribe-provider` with the [local transcription provider](../SKILL.md#collect-evidence-and-plan) and `--language` when needed. A confirmed speech-free clip can use a transcript with an empty `words` array. The preview silences detected direction cues and withholds uncertain source audio. Its review report identifies those source intervals. Make an audience-ready soundtrack from approved dialogue and matched room tone after listening. See [reviewed audio controls](render-plan.md#review-spoken-direction-before-rendering).
+
+| Artifact | Use |
+| --- | --- |
+| `preview.mp4` | Watch the first review version |
+| `review.json` | See excluded sources, framing defaults and audio withheld in the preview |
+| `preview.timeline.json` | Match playback frames and positions to source time |
+| `edit.json` | Revise the editable plan and prepare the reviewed soundtrack |
+| `preview-plan.json` and `export-check.json` | Reproduce and inspect the measured preview |
+
+## Ask for a revision
+
+The assistant can translate the request into source-time edits using the timeline and the source evidence. For simple clip order, trimming, basic looks or stated virtual-camera settings, the command can also interpret a request directly with an installed local Ollama model.
+
+```bash
+python3 scripts/video_script_injection.py revise-cut work/first \
+  --request "Starte mit der Werkbank. Beim zweiten Clip schneide vorne eine Sekunde weg." \
+  --local-model MODEL --output work/revision-02
+```
+
+The direct model sees the request, clip names, current treatments and the corresponding source and film times. For decisions that need visible scene evidence or audio review, have the assistant inspect the relevant source moments and supply a deterministic `--changes` file:
+
+```json
+{
+  "version": 1,
+  "request": "Start with the panorama, then use seconds 1 to 5 from the opening.",
+  "segments": [
+    {"from": 2},
+    {"from": 0, "start": 1, "end": 5}
+  ]
+}
+```
+
+List the requested output order, with `from` as a zero-based index into the existing edit segments. Omitted bounds retain the selected segment's original source times. Supply new virtual-camera settings or effects when trimming an authored camera move, so the new segment has its own deliberate timing. The new workspace retains the previous audio restrictions and records the applied changes in `changes.json`. Both versions remain playable. Once the creator approves the cut and sound, render the revised `edit.json` with `--check-direction-audio --timeline` and the approved source audio and ambience ranges.
