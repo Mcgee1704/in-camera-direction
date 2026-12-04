@@ -95,6 +95,20 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(entries[4]["target_regions"], ["screw"])
         self.assertIn("keyframes", segments[5]["reframe"])
 
+    def test_occluded_table_keeps_last_reliable_overview_until_motion_or_expiry(self):
+        bench = {**TABLE, "tile": 1}
+        unreliable = {**bench, "tile": 2, "visibility": .1}
+        rows = [window(0, [bench]), window(1, [unreliable]), window(2, []),
+                window(3, []), window(4, [])]
+        for extra in ({}, {"rotation": .8}, {"forward": .8}):
+            with self.subTest(extra=extra):
+                sequence = [*rows[:2], {**rows[2], **extra}, *rows[3:]]
+                entries = decisions(plan(sequence))
+                self.assertEqual(entries[1]["target_regions"], ["table"])
+                self.assertAlmostEqual(entries[1]["views"][0]["yaw"], 90)
+                self.assertEqual(entries[2]["target_regions"], [] if extra else ["table"])
+                self.assertEqual(entries[4]["target_regions"], [])
+
     def test_ambiguous_near_depth_widens_and_head_estimate_ignores_weak_eye_signal(self):
         screw = {**SCREW, "y": .5, "depth": [.5, 1.5]}
         gaze = {"origin": [1, 0, 0], "head": [-1, 0, .5],
