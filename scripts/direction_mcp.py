@@ -1,0 +1,69 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["mcp>=1.12,<2"]
+# ///
+"""Start the editing tools on stdio in a trusted, shared editing workspace."""
+
+from pathlib import Path
+import subprocess
+import sys
+
+from mcp.server.fastmcp import FastMCP
+
+
+ROOT = Path(__file__).resolve().parents[1]
+server = FastMCP("In-Camera Direction")
+
+
+def run_edit(*arguments: str) -> str:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/video_script_injection.py"), *arguments],
+        capture_output=True, text=True,
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.strip()[-2000:] or "The editing command failed.")
+    return result.stdout.strip().splitlines()[-1]
+
+
+@server.prompt()
+def direction_editor() -> str:
+    """Load the portable editor role and skill for this session."""
+    role = (ROOT / "agents/direction-editor.md").read_text(encoding="utf-8")
+    skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    return role + "\n\n" + skill
+
+
+@server.tool()
+def inspect_footage(source: str, output: str) -> str:
+    """Inventory a footage folder and sample frames. Return the inventory path in a fresh directory."""
+    return run_edit("inspect", source, "--output", output, "--hash")
+
+
+@server.tool()
+def first_cut(source: str, output: str, transcripts: str | None = None,
+              editorial_plan: str | None = None, opening: str = "direction on",
+              closing: str = "back to filming", expect_direction: list[str] | None = None,
+              stitched: list[str] | None = None, observations: dict[str, str] | None = None) -> str:
+    """Render a verified preview into a fresh directory. Supply shared paths to transcripts and source-time decisions."""
+    args = ["first-cut", source, "--output", output, "--hash", "--opening", opening, "--closing", closing]
+    if transcripts:
+        args.extend(["--transcripts", transcripts])
+    if editorial_plan:
+        args.extend(["--editorial-plan", editorial_plan])
+    for clip in expect_direction or []:
+        args.extend(["--expect-direction", clip])
+    for clip in stitched or []:
+        args.extend(["--stitched", clip])
+    for clip, observation_file in (observations or {}).items():
+        args.extend(["--observations", clip, observation_file])
+    return run_edit(*args)
+
+
+@server.tool()
+def revise_cut(base: str, changes: str, output: str) -> str:
+    """Render a second version from a verified workspace and a version 1 changes JSON file. Return the review path."""
+    return run_edit("revise-cut", base, "--changes", changes, "--output", output)
+
+
+if __name__ == "__main__":
+    server.run(transport="stdio")

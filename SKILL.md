@@ -30,3 +30,5 @@ Decode the export and check the intended dimensions, rate and duration. Review p
 For a model change, follow the [model switch](docs/model-switch.md). Reuse the verified cut and relevant evidence. In Codex, follow the installed `model-switch` skill when using its controller.
 
 Use [platform setup](docs/skill-installation.md) to load this same skill into Codex, Claude, Gemini or another Agent Skills client.
+
+For a dedicated editing agent or a client using MCP tools, use the [editing agent and server setup](docs/skill-installation.md#editing-agent-and-mcp-tools).

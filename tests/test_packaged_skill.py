@@ -21,6 +21,8 @@ class PackagedSkillTests(unittest.TestCase):
                     archive.extractall(root)
                 skill = root if flat else root / SKILL
                 self.assertTrue((skill / "SKILL.md").is_file())
+                self.assertTrue((skill / "agents/direction-editor.md").is_file())
+                self.assertTrue((skill / "scripts/direction_mcp.py").is_file())
                 cli = skill / "scripts" / "video_script_injection.py"
                 for command in ("first-cut", "revise-cut"):
                     result = subprocess.run(
