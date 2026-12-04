@@ -172,6 +172,12 @@ async def check():
             assert not result.isError, result.content
             assert json.loads((revised / "changes.json").read_text()) == changes
             assert json.loads((revised / "preview.timeline.json").read_text())["frame_count"] == 36
+            summary = await client.call_tool("get_preview_review", {"base": str(revised)})
+            assert not summary.isError, summary.content
+            review = json.loads(summary.content[0].text)
+            assert review["frame_count"] == 36 and review["export_status"] == "passed"
+            assert review["dialogue_review"]["possible_word_cuts"] == [] and review["withheld_audio"] == []
+            assert "audio_silence" in [w["code"] for w in review["technical_warnings"]]
             lineage = await client.call_tool("get_shot_history", {"base": str(revised), "segment": 0})
             assert not lineage.isError, lineage.content
             history = json.loads(lineage.content[0].text)["history"]

@@ -206,6 +206,33 @@ def reviewed_preview(base: str):
     return preview, timeline
 
 
+@server.tool()
+def get_preview_review(base: str) -> dict:
+    """Locate technical warnings, dialogue boundaries and withheld audio in a verified cut."""
+    preview, timeline = reviewed_preview(base)
+    workspace = preview.parent
+    review = json.loads((workspace / "review.json").read_bytes())
+    technical = json.loads((workspace / review["technical_review"]).read_bytes())
+    withheld = []
+    for shot in timeline["segments"]:
+        source_start, source_end = shot["source_range"]
+        for span in review["audio_withheld_in_preview"].get(shot["clip"], []):
+            first = max(source_start, span["start"])
+            last = min(source_end, span["end"])
+            if first < last:
+                # The final frame can round the planned duration up or down.
+                film_end = shot["end_seconds"]
+                film_start = shot["start_seconds"]
+                bounds = [min(film_end, film_start + (t - source_start)) for t in (first, last)]
+                if bounds[0] < bounds[1]:
+                    withheld.append({"segment_index": shot["segment_index"], "reason": span["reason"],
+                                     "source_range": [first, last], "film_seconds": bounds})
+    return {"version": 1, "fps": timeline["fps"], "frame_count": timeline["frame_count"],
+            "export_status": technical["status"], "technical_warnings": technical["warnings"],
+            "edit_warnings": review["warnings"], "dialogue_review": review.get("dialogue_review"),
+            "withheld_audio": withheld}
+
+
 @server.tool(structured_output=False)
 def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]:
     """Return one approved rendered preview frame by zero-based frame number, plus its film time."""
