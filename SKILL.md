@@ -17,7 +17,7 @@ Apply the source, picture and sound rules in [Editorial workflow](EDITORIAL-WORK
 
 - Identify the ordered source files and the recording language. The default opening cue is “Direction on” and the closing cue is “Back to filming.” Pass the speaker's actual cue phrases for other languages or custom wording.
 - Use a separate working directory for the source list, evidence, plans and exports. Verify the origin of the material used. Sort by capture time where possible and check ambiguous order against the images and sound.
-- Stitch raw dual-fisheye footage with the camera exporter or a compatible stitcher. For a stitched mono equirectangular file, choose and review a virtual camera using the [local render plan](docs/render-plan.md#spherical-shots-and-transitions) or the optional Kinocut workflow below.
+- Stitch raw dual-fisheye footage with the camera exporter or a compatible stitcher. For a stitched mono equirectangular file, choose and review a virtual camera using [automatic 360 framing](docs/auto-reframing.md), the [local render plan](docs/render-plan.md#spherical-shots-and-transitions), or the optional Kinocut workflow below.
 
 ## Collect evidence and plan
 
@@ -51,7 +51,9 @@ Use the [companion and interview framing rules](CREATOR-WORKFLOW.md#frame-compan
 
 **Flat footage.** For a face-following crop, use detection-skill's documented `faces` → `tracks` → `reframe` workflow. Review the crop path for unwanted jumps and competing subjects. Apply it with ffmpeg-skill's `fit.py --fit crop --crop-path` using version 4.34 or newer. Use the resulting flat clip in the edit plan. Check that the crop retains the intended subject and source timing.
 
-**Stitched 360 footage.** Install `kinocut==2.2.0` in the Python environment used below. Propose a plan, inspect the virtual cameras and storyboard in the returned JSON, and render the selected framing after review. Use the flat export as the edit source. Compare it with the original if switching viewpoints changed the timing or sound. The prototype can render a reviewed virtual-camera plan. Interpreting a gesture or tracking an arbitrary subject on the sphere is an editorial decision for the agent to make with visual evidence.
+**Automatic framing of stitched 360 footage.** Run `auto-reframe` with the original panorama, word-timed transcript, actual cue phrases and delivery dimensions. Review the selected target, reason and camera poses by source time. Render the resulting edit plan directly from the panorama. Check the original and the export around brief looks away, occlusions, gesture changes, close labels and speaker changes. The [automatic framing workflow](docs/auto-reframing.md) describes the model and evidence format.
+
+**Optional Kinocut framing.** Install `kinocut==2.2.0` in the Python environment used below. Propose a plan, inspect the virtual cameras and storyboard in the returned JSON, and render the selected framing after review. Use the flat export as the edit source. Compare it with the original if switching viewpoints changed the timing or sound.
 
 ```bash
 python3 scripts/video_script_injection.py sphere-plan sphere.mp4 \

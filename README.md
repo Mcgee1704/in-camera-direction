@@ -54,6 +54,8 @@ The prototype detects complete spoken cue pairs and uses a nearby quiet pause to
 
 See the [reproducible first cut](docs/synthetic-example.md) for a side-by-side edit with spherical reframing and measurable ambience repair. The [mixed direction example](docs/mixed-direction-example.md) keeps a spoken fact between two removed production lines using one mixed track. The [render plan](docs/render-plan.md) documents the local fields and checks.
 
+For stitched panoramas, [automatic 360 framing](docs/auto-reframing.md) can build a reviewable edit plan from perspective samples, timed speech and camera-relative scene evidence. It supports overview, detail, split screen and a reading inset.
+
 Run the included checks with `python3 -B -m unittest discover -s tests -v`.
 
 ## Contribute

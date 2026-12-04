@@ -14,6 +14,7 @@ from pathlib import Path
 from decimal import Decimal
 
 if __package__:
+    from .auto_reframe import add_auto_reframe_command
     from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from .audio_transitions import join_audio, validate_audio_joins
     from .direction_audio_review import validate_direction_audio_review
@@ -25,9 +26,10 @@ if __package__:
     from .render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from .review_context import add_review_command
     from .source_evidence import add_inspect_command, probe_media
-    from .sphere_reframe import compile_reframe
+    from .sphere_reframe import compile_layout, compile_reframe
     from .visual_effects import compile_effects
 else:
+    from auto_reframe import add_auto_reframe_command
     from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from audio_transitions import join_audio, validate_audio_joins
     from direction_audio_review import validate_direction_audio_review
@@ -39,7 +41,7 @@ else:
     from render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from review_context import add_review_command
     from source_evidence import add_inspect_command, probe_media
-    from sphere_reframe import compile_reframe
+    from sphere_reframe import compile_layout, compile_reframe
     from visual_effects import compile_effects
 
 
@@ -324,19 +326,8 @@ def interval(bounds, duration):
     return start, min(end, duration)
 
 
-def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
-                   video_effects, audio_effects, repaired, projection, storage):
-    width, height = size
+def segment_audio_filters(start, end, mutes, audio_effects):
     length = end - start
-    fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
-           f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
-    video = [f"fps={fps}", *(projection or fit), *video_effects]
-    command = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
-               "-protocol_whitelist", "file", "-i", str(source)]
-    if repaired is not None:
-        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired)]
-    elif not has_audio:
-        command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
     audio = ["aresample=48000", "aformat=channel_layouts=stereo", "apad"]
     overlaps = [
         f"(gte(t,{max(first - start, 0):.6f})*lt(t,{min(last - start, length):.6f}))"
@@ -350,9 +341,31 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
     audio.extend(audio_effects)
     if overlaps and audio_effects:
         audio.append(mute_filter)
+    return ",".join(audio)
+
+
+def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
+                   video_effects, audio_effects, repaired, projection, storage):
+    width, height = size
+    length = end - start
+    fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+           f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
+    video = [f"fps={fps}", *(projection or fit), *video_effects] if not isinstance(projection, str) else None
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
+               "-protocol_whitelist", "file", "-i", str(source)]
+    if repaired is not None:
+        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired)]
+    elif not has_audio:
+        command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+    if video is None:
+        effects = ",".join(video_effects or ["null"])
+        command += ["-filter_complex_threads", "1", "-filter_complex",
+                    f"[0:{stream}]{projection},{effects}[picture]", "-map", "[picture]"]
+    else:
+        command += ["-map", f"0:{stream}", "-vf", ",".join(video)]
     command += [
-        "-map", f"0:{stream}", "-map", "0:a:0" if has_audio and repaired is None else "1:a:0",
-        "-vf", ",".join(video), "-af", ",".join(audio), "-t", f"{length:.6f}",
+        "-map", "0:a:0" if has_audio and repaired is None else "1:a:0",
+        "-af", segment_audio_filters(start, end, mutes, audio_effects), "-t", f"{length:.6f}",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
         "-c:a", "pcm_s16le", str(output),
     ]
@@ -392,10 +405,19 @@ def render(args):
     timeline = args.output.with_suffix(".timeline.json") if args.timeline else None
     if timeline and os.path.lexists(timeline):
         raise ValueError(f"Timeline output already exists: {timeline}")
-    size = tuple(int(axis) for axis in args.size.lower().split("x"))
+    plan = read_json(args.plan)
+    framing = plan.get("framing_analysis", {})
+    planned_size = framing.get("output_size")
+    planned_fps = framing.get("fps")
+    args.fps = args.fps if args.fps is not None else (planned_fps or 30)
+    if planned_fps and args.fps != planned_fps:
+        raise ValueError("Replan automatic framing at the desired output frame rate")
+    size = (tuple(int(axis) for axis in args.size.lower().split("x")) if args.size else
+            tuple(planned_size or [1920, 1080]))
+    if planned_size and list(size) != planned_size:
+        raise ValueError("Replan automatic framing at the desired output size")
     if len(size) != 2 or any(axis < 2 or axis % 2 for axis in size) or args.fps < 1:
         raise ValueError("Use a positive frame rate and an even size such as 1920x1080")
-    plan = read_json(args.plan)
     if plan["version"] != 1 or not plan["segments"]:
         raise ValueError("Expected a version 1 plan with at least one segment")
     clips = {}
@@ -420,13 +442,18 @@ def render(args):
             clips[clip_id] = source, duration, stream, audio, mutes, ambience
         source, duration, stream, audio, mutes, _ = clips[clip_id]
         start, end = interval((segment["start"], segment["end"]), duration)
-        if end - start < 1 / args.fps:
+        if end - start < 1 / args.fps - 1e-8:
             raise ValueError("An output segment must span at least one frame")
         picture = compile_effects(segment.get("effects", []), width=size[0],
                                   height=size[1], fps=args.fps, duration=end - start)
         sound = tone_filters(segment.get("audio", {}))
         projection = compile_reframe(segment["reframe"], width=size[0], height=size[1],
                                      fps=args.fps, duration=end - start) if "reframe" in segment else []
+        if "spherical_layout" in segment:
+            if "reframe" in segment:
+                raise ValueError("Choose one spherical layout per segment")
+            projection = compile_layout(segment["spherical_layout"], width=size[0],
+                                        height=size[1], fps=args.fps, duration=end - start)
         jobs.append((clip_id, source, start, end, stream, audio, mutes, picture, sound, projection))
     if args.check_direction_audio:
         validate_direction_audio_review(
@@ -471,6 +498,19 @@ def render(args):
                 join_audio(pieces, durations, joins, joined, storage=storage)
                 entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
                 mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
+            elif (planned_size and jobs[0][5] and all(job[0] == jobs[0][0] and not job[8]
+                    for job in jobs) and not clips[jobs[0][0]][5] and all(
+                    abs(first[3] - second[2]) < 1e-6 for first, second in zip(jobs, jobs[1:]))):
+                # The panorama runs continuously even when its virtual camera cuts.
+                # Decode and encode the original audio once across all view changes.
+                source, start, end = jobs[0][1], jobs[0][2], jobs[-1][3]
+                mux += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(source),
+                        "-map", "0:v:0", "-map", "1:a:0",
+                        "-af", segment_audio_filters(start, end, jobs[0][6], []),
+                        "-t", f"{end - start:.6f}"]
+            if not joins and planned_fps:
+                entries = [f"{entry}\nduration {duration:.9f}"
+                           for entry, duration in zip(entries, planned_lengths)]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
             storage.run([*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final])
         media_info(final)
@@ -496,6 +536,8 @@ def render(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
+    add_auto_reframe_command(commands, probe_media, read_json, save_new, timed_words,
+                             find_notes, audio_pauses, mute_end)
     add_inspect_command(commands)
     add_review_command(commands)
     add_review_model_command(commands)
@@ -548,8 +590,8 @@ def main():
 
     export = commands.add_parser("render", help="Render a version 1 edit plan to MP4")
     export.add_argument("plan", type=Path)
-    export.add_argument("--size", default="1920x1080")
-    export.add_argument("--fps", type=int, default=30)
+    export.add_argument("--size", help="Output dimensions, defaulting to plan size or 1920x1080")
+    export.add_argument("--fps", type=int, help="Frame rate, defaulting to plan rate or 30")
     export.add_argument("--timeline", action="store_true",
                         help="Write an adjacent .timeline.json from decoded frame counts")
     export.add_argument("--check-direction-audio", action="store_true",
