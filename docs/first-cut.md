@@ -24,6 +24,8 @@ For clips known to contain spoken direction, pass one `--expect-direction RELATI
 | `edit.json` | Revise the editable plan and prepare the reviewed soundtrack |
 | `preview-plan.json` and `export-check.json` | Reproduce and inspect the measured preview |
 
+In `review.json`, `dialogue_review.possible_word_cuts` lists audible edit boundaries more than half an output frame inside a timed word. Use the output frame and the original word interval to listen to the cut and adjust its source time if needed. Continuous source audio across a hard picture cut is excluded. `missing_transcripts` identifies sources whose audible boundaries could not be checked. These checks use estimated word times and cannot judge sentence completeness or natural phrasing.
+
 ## Ask for a revision
 
 The assistant can translate the request into source-time edits using the timeline and the source evidence. For simple clip order, trimming, basic looks or stated virtual-camera settings, the command can also interpret a request directly with an installed local Ollama model.

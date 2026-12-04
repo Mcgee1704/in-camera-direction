@@ -269,7 +269,10 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
         raise ValueError("The revision contains no changes to the current cut.")
     output.mkdir(parents=True, exist_ok=False)
     save(output / "edit.json", revision)
-    artifacts = render_preview(output, preview, dispatch, read, save, args.reserve_mib)
+    # Older review versions store their transcripts next to the original evidence folder.
+    transcripts = ((base / review["transcripts"]).resolve() if "transcripts" in review
+                   else inventory.parent.parent / "transcripts")
+    artifacts = render_preview(output, preview, dispatch, read, save, args.reserve_mib, transcripts)
     report = {**review, **artifacts, "status": "preview_ready", "edit_plan": "edit.json",
               "parent": os.path.relpath(base, output), "picture_order": "creator revision",
               "request": changes["request"], "revision_model": model}

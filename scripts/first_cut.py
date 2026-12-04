@@ -7,10 +7,12 @@ import shutil
 
 if __package__:
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
+    from .dialogue_edges import review_dialogue_edges
     from .agent_edit import apply_agent_plan
     from .editorial_cut import assemble_first_cut
 else:
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
+    from dialogue_edges import review_dialogue_edges
     from agent_edit import apply_agent_plan
     from editorial_cut import assemble_first_cut
 
@@ -127,18 +129,21 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
     return reframes, neutral
 
 
-def render_preview(workspace, preview, dispatch, read, save, reserve_mib):
+def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transcripts):
     preview_plan = workspace / "preview-plan.json"
     save(preview_plan, preview)
     output = workspace / "preview.mp4"
     report = workspace / "export-check.json"
     dispatch("render", preview_plan, "--timeline", "--reserve-mib", str(reserve_mib), "--output", output)
     timeline = output.with_suffix(".timeline.json")
-    duration = read(timeline)["duration_seconds"]
+    mapping = read(timeline)
+    duration = mapping["duration_seconds"]
     size = "x".join(map(str, preview["delivery"]["output_size"]))
     dispatch("verify-export", output, "--size", size, "--fps", preview["delivery"]["fps"],
              "--duration", f"{duration:.6f}", "--output", report)
-    return {"preview": output.name, "timeline": timeline.name, "technical_review": report.name}
+    return {"preview": output.name, "timeline": timeline.name, "technical_review": report.name,
+            "transcripts": os.path.relpath(transcripts, workspace),
+            "dialogue_review": review_dialogue_edges(mapping, transcripts, read)}
 
 
 def first_cut(args, dispatch, read, save, check_source):
@@ -218,7 +223,7 @@ def first_cut(args, dispatch, read, save, check_source):
     temporary = workspace / "edit-with-delivery.json"
     save(temporary, edit)
     temporary.replace(edit_path)
-    artifacts = render_preview(workspace, preview, dispatch, read, save, args.reserve_mib)
+    artifacts = render_preview(workspace, preview, dispatch, read, save, args.reserve_mib, transcripts)
     review = {
         "version": 1, "status": "preview_ready", "edit_plan": edit_path.name,
         **artifacts, "inventory": str(inventory.relative_to(workspace)),
