@@ -66,3 +66,16 @@ Render it with `revise-cut work/first --changes revision.json --output work/seco
 Give the creator the decision JSON, any 360 observations, available timed transcripts and the exact list of source filenames needed to render. Use the same folder structure when the files enter an execution workspace. Mark unknown source times or audio boundaries for review instead of inventing exact values. A compatible assistant or a manual invocation of the bundled commands can render and check the plan there.
 
 For a revision in a new workspace, create the initial cut with `first-cut --hash`. Copy the authorized originals and the first-cut workspace, keeping their paths relative to one another. When transferring later revisions, include the referenced inventory. The renderer verifies each selected original against the recorded size and SHA-256 even if the transfer changed its modification time. Older inventories without hashes require the original size and modification time.
+
+For an order or timing revision in a planning-only assistant, run
+`python3 scripts/video_script_injection.py revision-context work/first` or call
+the MCP tool `get_revision_context`. Give the planner the resulting JSON and
+the authorized change request. Source numbers group shots from the same
+original within this handoff. Film times locate shots in the preview, and
+source times bound the trims. For a content-based choice, add only the scene
+descriptions or samples approved for that assistant.
+
+Have the planner copy `parent_timeline_sha256` into its version 1 changes JSON
+beside `request` and `segments`. Apply that file with `revise-cut` in the
+workspace holding the originals. The renderer checks the timeline fingerprint
+before creating a revision. Older change files without this field still work.

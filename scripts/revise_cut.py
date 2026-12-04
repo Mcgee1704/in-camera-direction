@@ -1,5 +1,6 @@
 """Render a new review version from bounded changes to an existing first cut."""
 
+import hashlib
 import json
 import math
 import os
@@ -45,6 +46,27 @@ REVISION_SCHEMA = {
         },
     },
 }
+
+
+def revision_context(base):
+    """Project a verified timeline onto the numeric fields a remote planner needs."""
+    review = json.loads((base / "review.json").read_text(encoding="utf-8"))
+    if review.get("status") != "preview_ready":
+        raise ValueError("Choose a verified first-cut or revision workspace.")
+    raw = (base / review["timeline"]).read_bytes()
+    timeline = json.loads(raw)
+    sources = {}
+    shots = []
+    for index, shot in enumerate(timeline["segments"]):
+        source = sources.setdefault(shot["clip"], len(sources))
+        first, last = shot["source_range"]
+        timing = [first, last, shot["start_seconds"], shot["end_seconds"]]
+        if not all(type(value) in (float, int) and math.isfinite(value) for value in timing):
+            raise ValueError("Expected finite numeric source and film times.")
+        shots.append({"from": index, "source": source, "source_seconds": timing[:2],
+                      "film_seconds": timing[2:]})
+    return {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
+            "segments": shots}
 
 
 def request_changes(port, model_tag, request, base, timeline, rows):
@@ -174,7 +196,7 @@ def camera_moves(segment):
 def apply_changes(base, changes):
     if not isinstance(changes, dict) or changes.get("version") != 1:
         raise ValueError("Expected a version 1 revision.")
-    if changes.keys() - {"version", "request", "segments", "picture_joins", "audio_joins"}:
+    if changes.keys() - {"version", "request", "segments", "picture_joins", "audio_joins", "parent_timeline_sha256"}:
         raise ValueError("Unexpected revision field.")
     entries = changes["segments"]
     if not isinstance(entries, list) or not entries:
@@ -282,6 +304,10 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
         changes, model = request_changes(args.port, args.local_model, request, editable, timeline, rows)
     else:
         changes, model = read(args.changes), None
+    if isinstance(changes, dict) and "parent_timeline_sha256" in changes:
+        digest = hashlib.sha256((base / review["timeline"]).read_bytes()).hexdigest()
+        if changes["parent_timeline_sha256"] != digest:
+            raise ValueError("Revision refers to a different parent timeline.")
     revision = rebase_sources(apply_changes(editable, changes), base, output, source_root, rows, check_source)
     preview = rebase_sources(apply_changes(restricted, changes), base, output, source_root, rows, check_source)
     if all(revision.get(key, []) == editable.get(key, [])
@@ -323,6 +349,10 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
 
 
 def add_revise_cut_command(commands, dispatch, read, save, check_source, transcribe_words):
+    context = commands.add_parser("revision-context", help="Print timing-only JSON for a revision planner")
+    context.add_argument("base", type=Path, help="Verified parent workspace")
+    context.set_defaults(handler=lambda args: print(json.dumps(revision_context(args.base), indent=2)))
+
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")
     method = parser.add_mutually_exclusive_group(required=True)

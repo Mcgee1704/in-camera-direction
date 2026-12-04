@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from mcp.server.fastmcp import FastMCP
+from revise_cut import revision_context
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,12 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
     for clip, observation_file in (observations or {}).items():
         args.extend(["--observations", clip, observation_file])
     return run_edit(*args)
+
+
+@server.tool()
+def get_revision_context(base: str) -> dict:
+    """Return segment numbers, source and film times, and a parent timeline fingerprint."""
+    return revision_context(Path(base))
 
 
 @server.tool()

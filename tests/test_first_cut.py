@@ -171,6 +171,17 @@ class FirstCutTests(unittest.TestCase):
             version = workspace / "revisions" / "02"
             result = run_cli("revise-cut", workspace, "--changes", change, "--output", version)
             self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+            context = run_cli("revision-context", workspace)
+            self.assertEqual(context.returncode, 0, context.stderr)
+            binding = json.loads(context.stdout)["parent_timeline_sha256"]
+            self.assertEqual(binding, hashlib.sha256((workspace / review["timeline"]).read_bytes()).hexdigest())
+            stale_changes = root / "stale.json"
+            stale_changes.write_text(json.dumps({**json.loads(change.read_text()), "parent_timeline_sha256": binding}))
+            stale_output = root / "wrong-parent"
+            rejected = run_cli("revise-cut", version, "--changes", stale_changes, "--output", stale_output)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("different parent timeline", rejected.stderr)
+            self.assertFalse(stale_output.exists())
             revision = json.loads((version / "edit.json").read_text())
             self.assertEqual([seg["clip"] for seg in revision["segments"]], [ids[2], ids[0]])
             self.assertEqual(revision["segments"][0]["reframe"]["yaw"], 40)
