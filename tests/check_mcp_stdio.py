@@ -119,6 +119,19 @@ async def check():
             panorama.mkdir()
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=192x96:r=24:d=2",
                             "-c:v", "libx264", str(panorama / "demo.mp4")], check=True)
+            view = await client.call_tool("get_panorama_sample", {"source": str(panorama / "demo.mp4"),
+                                                                 "source_seconds": 1.25})
+            assert not view.isError, view.content
+            label, picture = view.content
+            assert json.loads(label.text) == {"seek_seconds": 1.25, "tile_order": "row-major",
+                                              "tile_yaws": [0, 90, 180, -90], "tile_hfov": 110}
+            encoded = base64.b64decode(picture.data)
+            dimensions = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+                "stream=width,height", "-of", "csv=p=0", "pipe:0"], input=encoded)
+            assert picture.mimeType == "image/jpeg" and dimensions.strip() == b"640,640"
+            outside = await client.call_tool("get_panorama_sample", {"source": str(panorama / "demo.mp4"),
+                                                                    "source_seconds": 2})
+            assert outside.isError
             bench = {"id": "bench", "kind": "area", "tile": 1, "x": .5, "y": .5,
                      "visibility": 1, "span": 60}
             observations = {"version": 1, "windows": [{"start": 0, "end": 2, "targets": [bench]}]}

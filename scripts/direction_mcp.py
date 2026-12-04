@@ -16,7 +16,9 @@ import wave
 
 from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
+from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
 from revise_cut import revision_context
+from source_evidence import NATIVE_360_EXTENSIONS, probe_media
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +93,24 @@ def get_source_sample(inventory: str, clip: str, sample: int) -> list[TextConten
     label = {"clip": clip, "sample": sample, "source_seconds": frame["seek_seconds"]}
     return [TextContent(type="text", text=json.dumps(label)),
             ImageContent(type="image", mimeType="image/jpeg", data=base64.b64encode(data).decode("ascii"))]
+
+
+@server.tool(structured_output=False)
+def get_panorama_sample(source: str, source_seconds: float) -> list[TextContent | ImageContent]:
+    """Inspect four simultaneous perspective views of an approved, confirmed stitched panorama."""
+    path = Path(source).resolve(strict=True)
+    if path.suffix.lower() in NATIVE_360_EXTENSIONS:
+        raise ValueError("Stitch native 360 footage before sampling it.")
+    duration, stream, _ = probe_media(path)
+    if stream["width"] != 2 * stream["height"]:
+        raise ValueError("Choose a confirmed stitched 2:1 panorama.")
+    if not 0 <= source_seconds < duration:
+        raise ValueError("Choose a source time within the clip.")
+    sheet = visual_sample(path, stream["index"], source_seconds)
+    label = {"seek_seconds": source_seconds, "tile_order": "row-major",
+             "tile_yaws": TILE_YAWS, "tile_hfov": TILE_FOV}
+    return [TextContent(type="text", text=json.dumps(label)),
+            ImageContent(type="image", mimeType="image/jpeg", data=sheet)]
 
 
 @server.tool()
