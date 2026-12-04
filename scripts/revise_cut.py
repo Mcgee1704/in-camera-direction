@@ -7,11 +7,11 @@ from pathlib import Path
 
 if __package__:
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
-    from .first_cut import render_preview
+    from .first_cut import render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
-    from first_cut import render_preview
+    from first_cut import render_preview, withheld_in_segments
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 
 
@@ -254,15 +254,8 @@ def revise_cut(args, dispatch, read, save, check_source):
     report["default_forward_overviews"] = [clip for clip in review["default_forward_overviews"]
                                             if clip in preview["clips"]]
     report["warnings"] = [item for item in review["warnings"] if item["clip"] in preview["clips"]]
-    spans = {}
-    for segment in preview["segments"]:
-        spans.setdefault(segment["clip"], []).append((segment["start"], segment["end"]))
-    report["audio_withheld_in_preview"] = {
-        clip_id: retained for clip_id, reasons in review["audio_withheld_in_preview"].items()
-        if (retained := [reason for reason in reasons if any(
-            first < reason["end"] and reason["start"] < last
-            for first, last in spans.get(clip_id, []))])
-    }
+    report["audio_withheld_in_preview"] = withheld_in_segments(
+        review["audio_withheld_in_preview"], preview["segments"])
     save(output / "changes.json", changes)
     save(output / "review.json", report)
     print(output / "review.json")

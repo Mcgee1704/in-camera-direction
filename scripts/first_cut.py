@@ -25,6 +25,25 @@ def merge_ranges(ranges):
     return merged
 
 
+def withheld_in_segments(restrictions, segments):
+    """Report source seconds withheld in the pictures that survived the edit."""
+    selected = {}
+    for segment in segments:
+        selected.setdefault(segment["clip"], []).append((segment["start"], segment["end"]))
+    report = {}
+    for clip, spans in selected.items():
+        covered = merge_ranges(spans)
+        retained = []
+        for reason in restrictions.get(clip, []):
+            for first, last in covered:
+                start, end = max(first, reason["start"]), min(last, reason["end"])
+                if start < end:
+                    retained.append({**reason, "start": start, "end": end})
+        if retained:
+            report[clip] = retained
+    return report
+
+
 def preview_edit(edit, inventory_rows):
     """Keep the original edit available while withholding uncertain preview audio."""
     withheld = {}
@@ -198,7 +217,7 @@ def first_cut(args, dispatch, read, save, check_source):
         "default_forward_overviews": sorted({segment["clip"] for segment in edit["segments"]
                                              if segment["clip"] in neutral
                                              and not segment.get("editorial", {}).get("camera_override")}),
-        "audio_withheld_in_preview": withheld, **edit["draft_review"],
+        "audio_withheld_in_preview": withheld_in_segments(withheld, preview["segments"]), **edit["draft_review"],
     }
     if editorial:
         review["editorial_review"] = "editorial.json"

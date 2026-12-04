@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.first_cut import withheld_in_segments
 from scripts.revise_cut import request_changes
 
 
@@ -21,6 +22,17 @@ def run_cli(*arguments):
 
 def stable_id(name):
     return "clip-" + hashlib.sha256(name.encode()).hexdigest()[:16]
+
+
+class WithheldAudioReportTests(unittest.TestCase):
+    def test_only_reports_selected_source_seconds_for_open_direction(self):
+        note = {"start": 2, "end": 10, "reason": "unconfirmed_direction_boundary"}
+        segments = [{"clip": "A", "start": start, "end": end}
+                    for start, end in [(6, 8), (0, 3), (6, 8), (8, 9)]]
+        report = withheld_in_segments({"A": [note], "B": [note]}, segments)
+        self.assertEqual(report, {"A": [{**note, "end": 3},
+                                        {**note, "start": 6, "end": 9}]})
+        self.assertEqual(note["end"], 10)
 
 
 class NaturalRevisionTests(unittest.TestCase):

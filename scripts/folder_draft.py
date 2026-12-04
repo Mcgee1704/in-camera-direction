@@ -227,7 +227,7 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
         raise ValueError("The inventory has no selected sources available for drafting.")
     warning_text = {
         "transcript_missing": "no transcript supplied. Recorded direction may still be audible.",
-        "direction_unclosed": "an unresolved direction note remains audible",
+        "direction_unclosed": "an unresolved direction note remains audible in the editable draft",
         "wide_frame_review": "check framing before export",
     }
     plan = {"version": 1, "clips": clips, "segments": segments,
