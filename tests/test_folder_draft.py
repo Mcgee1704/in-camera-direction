@@ -138,8 +138,10 @@ class FolderDraftCommandTests(unittest.TestCase):
             self.assertIn("reframe", plan["segments"][1])
             self.assertEqual(plan["framing_analysis"]["fps"], 24)
             output = root / "render.mp4"
-            run_cli("render", draft, "--timeline", "--output", output, check=True)
-            run_cli("verify-export", output, "--size", "160x90", "--fps", "24", "--duration", "4", check=True)
+            render_result = run_cli("render", draft, "--timeline", "--output", output)
+            self.assertEqual(render_result.returncode, 0, render_result.stderr or render_result.stdout)
+            review = run_cli("verify-export", output, "--size", "160x90", "--fps", "24", "--duration", "4")
+            self.assertEqual(review.returncode, 0, review.stderr or review.stdout)
 
             def mono_samples(path):
                 return array("h", subprocess.check_output([
