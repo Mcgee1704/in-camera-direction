@@ -115,6 +115,8 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
             evidence += ["--observations", supplied[clip_id]]
         elif args.vision_model:
             evidence += ["--model", args.vision_model, "--port", args.port]
+            if row["file"] in args.interview_pair:
+                evidence.append("--interview-pair")
             if args.cache:
                 evidence += ["--cache", args.cache]
         else:
@@ -170,6 +172,8 @@ def first_cut(args, dispatch, read, save, check_source):
     if args.target_seconds is not None and (not math.isfinite(args.target_seconds) or args.target_seconds <= 0):
         raise ValueError("The target length must be a positive number of seconds.")
 
+    if args.interview_pair and not args.vision_model:
+        raise ValueError("--interview-pair requires --vision-model.")
     check_workspace_space(workspace, args.reserve_mib)
     workspace.mkdir(parents=True, exist_ok=False)
     evidence = workspace / "evidence"
@@ -195,6 +199,11 @@ def first_cut(args, dispatch, read, save, check_source):
         if row["clip"] in supplied:
             raise ValueError("Supply at most one observation file per panorama.")
         supplied[row["clip"]] = Path(observations)
+    for filename in args.interview_pair:
+        if filename not in by_file or by_file[filename]["clip"] not in panorama_ids:
+            raise ValueError("Each --interview-pair path must identify a stitched panorama.")
+        if by_file[filename]["clip"] in supplied:
+            raise ValueError("Choose supplied observations or a live interview scan for each panorama.")
     transcripts = stage_transcripts(args, ready, workspace, dispatch, paths)
     reframes, neutral = stage_framing(args, ready, panorama_ids, supplied, workspace, transcripts,
                                      dispatch, paths, save)
@@ -257,6 +266,8 @@ def add_first_cut_command(commands, dispatch, read, save, check_source):
     parser.add_argument("--observations", action="append", nargs=2, default=[],
                         metavar=("RELATIVE_FILE", "JSON"), help="Agent observations for a stitched panorama")
     parser.add_argument("--vision-model", help="Optional Ollama model for virtual camera selection")
+    parser.add_argument("--interview-pair", action="append", default=[], metavar="RELATIVE_FILE",
+                        help="Use the vision model to frame two interviewees together in this panorama")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--editorial-plan", type=Path, help="Source-time decisions from any editing agent")
     selection.add_argument("--editorial-model", help="Optional Ollama model for scene selection and order")

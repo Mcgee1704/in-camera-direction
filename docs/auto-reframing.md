@@ -17,6 +17,15 @@ By default, the planner samples each source window twice and projects four simul
 
 For a fixed camera and a requested shared shot of two people standing side by side, add `--interview-pair` to the model command. At one instant per window, the scan first checks two overlapping crops in each of four horizontal directions (eight model calls). If it finds no pair, it checks the midpoint of each boundary with a person detected on either facing edge (two more calls per boundary). The plan records the inspected directions in `scan_yaws`. Set `--window 2 --cache work/pair-cache` to sample longer intervals and reuse a run. A unique view with one distinct body in each crop supplies the group bounds. If the pair straddles a tile edge, the bodies overlap, or several views qualify, the scan can return no target. Inspect the resulting overview and any `observation_warnings`. This mode is intended for a shared shot throughout the take. For speaker cuts, workbench activity and gaze use the default mode.
 
+For a footage folder, name each desired shared shot by its path relative to the folder:
+
+```bash
+python3 scripts/video_script_injection.py first-cut footage --stitched interview.mp4 \
+  --vision-model qwen3.5:4b --interview-pair interview.mp4 --hash --output work/first
+```
+
+The same MCP call takes `stitched=["interview.mp4"]`, `vision_model="qwen3.5:4b"` and `interview_pair=["interview.mp4"]`. Other stitched sources use supplied observations or the model’s general framing mode. The verified workspace can pass directly to `get_revision_context` and `revise_cut`.
+
 The planner back-projects target points to spherical rays. In the camera coordinate system, x points right, y up and z forward. It evaluates a target point as `depth * ray - eyes` across the supplied depth range and scores angular error using a Gaussian. The default `--gaze-sigma` is 20 degrees. When a visible host and a head direction are available, `--eye-distance` supplies the fallback camera-to-eyes distance, 1 metre by default. Eye direction supplements the head estimate when its evidence score is high. Sustained contact with the workpiece contributes more than motion alone. When the best target depends on depth or evidence is weak, the work area remains wide.
 
 - Ordinary action needs sustained evidence before the camera tightens. It holds through short interruptions and can ease back to an overview. If both the workpiece and table disappear from the observations, a stationary shot can reuse the last reliably observed work area for up to three seconds. Evidence of camera rotation or forward motion clears that remembered direction. `--hold` sets the required persistence in seconds. `--margin` sets the gap required before choosing a leading candidate.

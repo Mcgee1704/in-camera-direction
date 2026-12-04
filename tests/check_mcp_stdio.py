@@ -29,7 +29,7 @@ async def check():
             await client.initialize()
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
             assert {"inspect_footage", "first_cut", "revise_cut"} <= tools.keys()
-            assert {"stitched", "observations"} <= tools["first_cut"].inputSchema["properties"].keys()
+            assert {"stitched", "observations", "vision_model", "interview_pair"} <= tools["first_cut"].inputSchema["properties"].keys()
             assert "get_revision_context" in tools
             parent = root / "parent"
             parent.mkdir()

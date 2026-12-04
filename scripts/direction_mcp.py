@@ -45,7 +45,8 @@ def inspect_footage(source: str, output: str) -> str:
 def first_cut(source: str, output: str, transcripts: str | None = None,
               editorial_plan: str | None = None, opening: str = "direction on",
               closing: str = "back to filming", expect_direction: list[str] | None = None,
-              stitched: list[str] | None = None, observations: dict[str, str] | None = None) -> str:
+              stitched: list[str] | None = None, observations: dict[str, str] | None = None,
+              vision_model: str | None = None, interview_pair: list[str] | None = None) -> str:
     """Render a verified preview into a fresh directory. Supply shared paths to transcripts and source-time decisions."""
     args = ["first-cut", source, "--output", output, "--hash", "--opening", opening, "--closing", closing]
     if transcripts:
@@ -54,6 +55,10 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
         args.extend(["--editorial-plan", editorial_plan])
     for clip in expect_direction or []:
         args.extend(["--expect-direction", clip])
+    if vision_model:
+        args.extend(["--vision-model", vision_model])
+    for clip in interview_pair or []:
+        args.extend(["--interview-pair", clip])
     for clip in stitched or []:
         args.extend(["--stitched", clip])
     for clip, observation_file in (observations or {}).items():
