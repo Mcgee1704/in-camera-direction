@@ -7,7 +7,7 @@ description: Edit vlog, workshop, interview, phone or stitched 360 footage into 
 
 The assistant using this skill makes the editorial decisions. Use its available video, image, audio and transcript capabilities. Python and FFmpeg apply and verify those decisions wherever the project runs. Use the same plain JSON handoff in local and hosted workspaces. Only pass media or extracts to services and workspaces the creator has authorized for that material.
 
-Choose available resources for each step. Check which tools can access the approved inputs, what they can do and where they can run. For example, transcribe on the device, send an approved transcript to a hosted assistant for edit decisions, then render wherever the originals and suitable compute are available. An entirely on-device or hosted workflow is also valid. Carry source IDs and timecodes across these handoffs.
+Choose available resources for each step. Check which tools can access the approved inputs, what they can do and where they can run. For example, transcribe on the device, send an approved transcript to a hosted assistant for edit decisions, then render wherever the originals and suitable compute are available. An entirely on-device or hosted workflow is also valid. When the creator reserves the editing computer for rendering and checks, use the authorized assistant for interpretation and supply its observations, timed words and edit decisions as files. Carry source IDs and timecodes across these handoffs.
 
 ## Turn the creator's intent into a cut
 

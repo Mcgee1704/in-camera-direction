@@ -68,9 +68,9 @@ def first_cut(source: str, output: str, transcripts: str | None = None,
 
 
 @server.tool()
-def get_revision_context(base: str) -> dict:
-    """Return segment numbers, source and film times, and a parent timeline fingerprint."""
-    return revision_context(Path(base))
+def get_revision_context(base: str, include_camera: bool = False) -> dict:
+    """Return source and film times. Optionally include camera geometry and the parent preview fingerprint."""
+    return revision_context(Path(base), include_camera)
 
 
 @server.tool()

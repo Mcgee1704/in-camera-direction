@@ -51,6 +51,17 @@ async def check():
                 "version": 1, "parent_timeline_sha256": hashlib.sha256(timeline).hexdigest(),
                 "segments": [{"from": 0, "source": 0, "source_seconds": [1, 4], "film_seconds": [0, 3]}],
             }
+            camera_plan = {"segments": [{"clip": "private filename", "reframe": {
+                "yaw": -130, "note": "private direction", "keyframes": [
+                    {"time": .5, "hfov": 70, "description": "private direction"}]}}]}
+            raw_plan = json.dumps(camera_plan).encode()
+            (parent / "preview-plan.json").write_bytes(raw_plan)
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
+            assert not result.isError and "private" not in result.content[0].text
+            handoff = json.loads(result.content[0].text)
+            assert handoff["parent_preview_sha256"] == hashlib.sha256(raw_plan).hexdigest()
+            assert handoff["segments"][0]["camera"] == {"layout": "single", "views": [
+                {"yaw": -130, "pitch": 0, "roll": 0, "hfov": 90, "keyframes": [{"time": .5, "hfov": 70}]}]}
             footage = root / "footage"
             footage.mkdir()
             subprocess.run([
@@ -66,6 +77,11 @@ async def check():
             changes = {"version": 1, "request": "Trim the opening half second.",
                        "parent_timeline_sha256": json.loads(context.content[0].text)["parent_timeline_sha256"],
                        "segments": [{"from": 0, "start": .5}]}
+            wrong = root / "wrong-camera"
+            rejected = await client.call_tool("revise_cut", {"base": str(first), "output": str(wrong),
+                "changes": {**changes, "parent_preview_sha256": "0" * 64}})
+            assert rejected.isError and "different parent preview plan" in rejected.content[0].text
+            assert not wrong.exists()
             revised = root / "revision"
             result = await client.call_tool("revise_cut", {"base": str(first), "changes": changes, "output": str(revised)})
             assert not result.isError, result.content

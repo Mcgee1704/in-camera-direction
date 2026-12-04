@@ -52,7 +52,35 @@ REVISION_SCHEMA = {
 }
 
 
-def revision_context(base):
+def camera_context(segment):
+    """Expose only projection geometry, including inherited keyframe changes."""
+    layout = segment.get("spherical_layout")
+    if layout is None and "reframe" not in segment:
+        return None
+    kind = layout["kind"] if layout is not None else "single"
+    if kind not in ("single", "split", "inset"):
+        raise ValueError("Unknown camera layout.")
+    output = {"layout": kind, "views": []}
+    if kind == "inset":
+        corner = layout["corner"]
+        if corner not in ("top-left", "top-right", "bottom-left", "bottom-right"):
+            raise ValueError("Unknown inset corner.")
+        output["corner"] = corner
+    defaults = {"yaw": 0, "pitch": 0, "roll": 0, "hfov": 90}
+    for view in layout["views"] if layout is not None else [segment["reframe"]]:
+        pose = {key: view.get(key, value) for key, value in defaults.items()}
+        frames = [{key: frame[key] for key in (*defaults, "time") if key in frame}
+                  for frame in view.get("keyframes", [])]
+        for position in [pose, *frames]:
+            if any(type(n) not in (int, float) or not math.isfinite(n) for n in position.values()):
+                raise ValueError("Expected finite numeric camera settings.")
+        if frames:
+            pose["keyframes"] = frames
+        output["views"].append(pose)
+    return output
+
+
+def revision_context(base, include_camera=False):
     """Project a verified timeline onto the numeric fields a remote planner needs."""
     review = json.loads((base / "review.json").read_text(encoding="utf-8"))
     if review.get("status") != "preview_ready":
@@ -69,8 +97,19 @@ def revision_context(base):
             raise ValueError("Expected finite numeric source and film times.")
         shots.append({"from": index, "source": source, "source_seconds": timing[:2],
                       "film_seconds": timing[2:]})
-    return {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
-            "segments": shots}
+    context = {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
+               "segments": shots}
+    if include_camera:
+        plan_bytes = (base / "preview-plan.json").read_bytes()
+        plan = json.loads(plan_bytes)
+        context["parent_preview_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
+        for shot, timing, segment in zip(shots, timeline["segments"], plan["segments"], strict=True):
+            if segment["clip"] != timing["clip"]:
+                raise ValueError("The preview plan and timeline refer to different source segments.")
+            camera = camera_context(segment)
+            if camera is not None:
+                shot["camera"] = camera
+    return context
 
 
 def request_changes(port, model_tag, request, base, timeline, rows):
@@ -209,7 +248,7 @@ def camera_moves(segment):
 def apply_changes(base, changes):
     if not isinstance(changes, dict) or changes.get("version") != 1:
         raise ValueError("Expected a version 1 revision.")
-    if changes.keys() - {"version", "request", "segments", "picture_joins", "audio_joins", "parent_timeline_sha256"}:
+    if changes.keys() - {"version", "request", "segments", "picture_joins", "audio_joins", "parent_timeline_sha256", "parent_preview_sha256"}:
         raise ValueError("Unexpected revision field.")
     entries = changes["segments"]
     if not isinstance(entries, list) or not entries:
@@ -310,7 +349,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
     if review.get("status") != "preview_ready":
         raise ValueError("Choose a verified first-cut or revision workspace.")
     editable = read(base / "edit.json")
-    restricted = read(base / "preview-plan.json")
+    preview_bytes = (base / "preview-plan.json").read_bytes()
+    restricted = json.loads(preview_bytes)
     if editable["segments"] != restricted["segments"]:
         raise ValueError("The editable plan and verified preview have different source selections.")
     inventory = (base / review["inventory"]).resolve()
@@ -339,6 +379,10 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
         digest = hashlib.sha256((base / review["timeline"]).read_bytes()).hexdigest()
         if changes["parent_timeline_sha256"] != digest:
             raise ValueError("Revision refers to a different parent timeline.")
+    if isinstance(changes, dict) and "parent_preview_sha256" in changes:
+        checksum = hashlib.sha256(preview_bytes).hexdigest()
+        if changes["parent_preview_sha256"] != checksum:
+            raise ValueError("Revision refers to a different parent preview plan.")
     revision = rebase_sources(apply_changes(editable, changes), base, output, source_root, rows, check_source)
     preview = rebase_sources(apply_changes(restricted, changes), base, output, source_root, rows, check_source)
     if all(revision.get(key, []) == editable.get(key, [])
@@ -382,7 +426,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
 def add_revise_cut_command(commands, dispatch, read, save, check_source, transcribe_words):
     context = commands.add_parser("revision-context", help="Print timing-only JSON for a revision planner")
     context.add_argument("base", type=Path, help="Verified parent workspace")
-    context.set_defaults(handler=lambda args: print(json.dumps(revision_context(args.base), indent=2)))
+    context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
+    context.set_defaults(handler=lambda args: print(json.dumps(revision_context(args.base, args.include_camera), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")

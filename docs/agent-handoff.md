@@ -77,6 +77,8 @@ original within this handoff. Film times locate shots in the preview, and
 source times bound the trims. For a content-based choice, add only the scene
 descriptions or samples approved for that assistant.
 
+For a framing revision, add `--include-camera` or pass `include_camera: true` to the MCP tool. Each panorama shot then describes its layout and starting camera angles in degrees. Keyframe times are seconds from the start of the shot, and omitted angles carry forward. Copy the additional `parent_preview_sha256` into the changes object. This ties the revision to the exact preview plan even when another version has identical timing.
+
 Have the planner copy `parent_timeline_sha256` into its version 1 changes JSON
 beside `request` and `segments`. Apply that file with `revise-cut` in the
 workspace holding the originals. The renderer checks the timeline fingerprint
