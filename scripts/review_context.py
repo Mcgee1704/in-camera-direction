@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 
@@ -90,7 +91,14 @@ def build_packet(inventory, clip_id, start, end, task, transcript=None, *, hoste
     frames = selected_frames(clip["frames"], inventory.parent, start, end, cap)
     words, truncated = ([], False)
     if transcript is not None and character_limit:
-        words, truncated = selected_words(read_document(transcript), start, end, character_limit)
+        document = read_document(transcript)
+        if "source_hash" in document:
+            checksum = clip.get("sha256")
+            if not isinstance(checksum, str) or not re.fullmatch(r"[a-f0-9]{64}", checksum):
+                raise ValueError("This transcript needs a source identity. Rebuild the inventory with inspect --hash.")
+            if document["source_hash"] != checksum:
+                raise ValueError("Transcript source_hash does not match the selected inventory clip.")
+        words, truncated = selected_words(document, start, end, character_limit)
     # File names, private creation metadata and unrelated speech stay in the local inventory.
     fields = ("duration_seconds", "picture_start_seconds", "encoded_size", "average_frame_rate", "video_codec",
               "display_rotation_degrees", "projection_metadata", "color")
