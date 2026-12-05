@@ -17,6 +17,22 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.
 
 
 class AgentPlanTests(unittest.TestCase):
+    def test_unused_take_is_identified_in_audit_and_excluded_from_edit(self):
+        edit = {"clips": {"a": {}, "b": {}}, "segments": [
+            {"clip": clip, "start": 0, "end": 2} for clip in ("a", "b")]}
+        rows = {"a": {"file": "good.mp4"}, "b": {"file": "restart.mp4", "sha256": "a" * 64}}
+        choice = {"file": "good.mp4", "start": 0, "end": 2, "reason": "Complete sentence"}
+        entry = {"file": "restart.mp4", "reason": "False start"}
+        plan = {"version": 1, "summary": "Intro", "choices": [choice], "unused_takes": [entry]}
+        cut, report = apply_agent_plan(edit, rows, plan, 24)
+        self.assertEqual(set(cut["clips"]), {"a"})
+        self.assertEqual(report["unused_takes"], [{**entry, "clip": "b", "source_hash": "a" * 64}])
+        for invalid in ([entry, entry], [{**entry, "file": "good.mp4"}], [{**entry, "file": "other.mp4"}],
+                        [{**entry, "reason": ""}]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_agent_plan(edit, rows, {**plan, "unused_takes": invalid}, 24)
+
+
     def test_omitted_shots_follow_recorded_indices_across_repeated_uses_of_a_clip(self):
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory) / "first"

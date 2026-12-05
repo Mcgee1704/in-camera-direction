@@ -18,7 +18,7 @@ def check_pinned_sources(plan, rows_by_file):
 
 def apply_agent_plan(edit, rows, plan, fps):
     if (not isinstance(plan, dict) or type(plan.get("version")) is not int or plan["version"] != 1
-            or plan.keys() - {"version", "summary", "choices"}):
+            or plan.keys() - {"version", "summary", "choices", "unused_takes"}):
         raise ValueError("Expected a version 1 agent editorial plan.")
     summary, choices = plan.get("summary"), plan.get("choices")
     if not isinstance(summary, str) or not summary.strip() or not isinstance(choices, list) or not choices:
@@ -80,6 +80,26 @@ def apply_agent_plan(edit, rows, plan, fps):
 
     active = {segment["clip"] for segment in output}
     clips = {ident: clip for ident, clip in edit["clips"].items() if ident in active}
-    return {**edit, "clips": clips, "segments": output}, {
+    editorial = {
         "version": 1, "source": "agent_plan", "summary": summary.strip(), "selected": audit,
     }
+    if "unused_takes" in plan:
+        unused = plan["unused_takes"]
+        if not isinstance(unused, list):
+            raise ValueError("Supply unused takes as a list of files and reasons.")
+        available = {name: ident for name, ident in by_file.items() if ident not in active}
+        editorial["unused_takes"] = []
+        for entry in unused:
+            if not isinstance(entry, dict) or entry.keys() != {"file", "reason"}:
+                raise ValueError("An unused take needs its file and editorial reason.")
+            name, reason = entry["file"], entry["reason"]
+            if not isinstance(name, str) or name not in available:
+                raise ValueError("Identify each unused take once, using a source omitted from the cut.")
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError("Explain why the take was omitted.")
+            ident = available.pop(name)
+            item = {"file": name, "clip": ident, "reason": reason.strip()}
+            if "sha256" in rows[ident]:
+                item["source_hash"] = rows[ident]["sha256"]
+            editorial["unused_takes"].append(item)
+    return {**edit, "clips": clips, "segments": output}, editorial
