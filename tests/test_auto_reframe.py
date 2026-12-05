@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_evidence, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
+from scripts.auto_reframe import align_windows, camera_angles, direction, fit_recorded_interview, gaze_evidence, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -101,6 +101,21 @@ class ChoiceTests(unittest.TestCase):
         self.assertAlmostEqual(actual_heading, heading - 45)
         self.assertAlmostEqual(actual_pitch, pitch)
         self.assertAlmostEqual(target["span"], original["span"])
+
+    def test_interview_crop_requires_persistent_border_and_clear_fitted_view(self):
+        people = [{"id": ident, "kind": "person", "tile": 0, "bbox": bounds, "visibility": 1}
+                  for ident, bounds in [("left", [.312, .374, .474, .57]),
+                                        ("right", [.524, .382, .69, .562])]]
+        row = window(0, people, interview=True)
+        for samples, accepted in [([True, True, False, False], True), ([False], False),
+                                  ([True, False], False), ([True, True, None], False),
+                                  ([True, True, False, True], False)]:
+            with self.subTest(samples=samples), patch("scripts.auto_reframe.sampled_border", side_effect=samples):
+                camera = fit_recorded_interview("clip.mp4", 0, row, 16 / 9, 24)
+                if accepted:
+                    self.assertAlmostEqual(camera["hfov"], 61.63, places=1)
+                else:
+                    self.assertIsNone(camera)
 
     def test_tile_box_converts_to_angular_coverage(self):
         item = {"id": "person", "kind": "person", "tile": 3, "visibility": 1}

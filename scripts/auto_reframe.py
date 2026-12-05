@@ -510,6 +510,58 @@ def shared_interview_view(one, two, aspect):
     return {**camera, "hfov": required} if required <= 120 else None
 
 
+def sampled_border(source, stream, at, camera, aspect):
+    # Explicit fields of view keep this small probe on the delivery camera's rays.
+    projection = (f"v360=input=e:output=flat:yaw={camera['yaw']}:pitch={camera['pitch']}:"
+                  f"h_fov={camera['hfov']}:v_fov={vfov(camera['hfov'], aspect)}:w=128:h=72")
+    result = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
+                             "-ss", str(at), "-i", str(source), "-map", f"0:{stream}",
+                             "-vf", projection, "-frames:v", "1", "-pix_fmt", "gray",
+                             "-f", "rawvideo", "pipe:1"], capture_output=True)
+    frame = result.stdout
+    if result.returncode or len(frame) != 128 * 72:
+        return None
+    # A missing projection edge is black across several rows beside exposed content.
+    if max(frame) < 48:
+        return None
+    return any(all(sum(v <= 12 for v in frame[y * 128:(y + 1) * 128]) >= 124 for y in rows)
+               for rows in ((0, 1, 2), (69, 70, 71)))
+
+
+def fit_recorded_interview(source, stream, window, aspect, fps):
+    people = [p for p in window["targets"] if p["kind"] == "person"]
+    if not window.get("interview") or len(people) != 2 or not all("bbox" in p for p in people):
+        return None
+    bounds = [tile_box_target(p) for p in people]
+    camera = shared_interview_view(*[{"ray": tile_ray(p), "span": p["span"]} for p in bounds], aspect)
+    if camera is None:
+        return None
+    yaw, pitch = camera["yaw"], camera["pitch"]
+    forward, right, up = direction(yaw, pitch), direction(yaw + 90, 0), direction(yaw, pitch + 90)
+    extent = 0
+    for p in people:
+        left, top, right_edge, bottom = p["bbox"]
+        for x in (left, right_edge):
+            for y in (top, bottom):
+                ray = tile_ray({"tile": p["tile"], "x": x, "y": y})
+                depth = sum(a * b for a, b in zip(ray, forward))
+                if depth <= 0:
+                    return None
+                for axis, scale in ((right, 1), (up, aspect)):
+                    extent = max(extent, scale * abs(sum(a * b for a, b in zip(ray, axis))) / depth)
+    fitted = {**camera, "hfov": max(30, math.degrees(2 * math.atan(1.08 * extent)))}
+    if fitted["hfov"] >= camera["hfov"]:
+        return None
+    start, end = window["start"], window["end"]
+    times = [min(start + (end - start) * fraction, max(start, end - 1 / fps)) for fraction in (.25, .75)]
+    if times[1] - times[0] < 1 / fps:
+        return None
+    if all(sampled_border(source, stream, t, camera, aspect) is True for t in times) and all(
+            sampled_border(source, stream, t, fitted, aspect) is False for t in times):
+        return fitted
+    return None
+
+
 class Framing:
     def __init__(self, *, hold, margin, aspect, sigma, eye_distance):
         self.hold, self.margin = hold, margin
@@ -795,7 +847,9 @@ class Framing:
                     and self.previous[1] and self.previous[1][0] in people):
                 interim = (*self.previous[:3], "waiting for sustained visible speech", self.previous[4])
             elif (shared := shared_interview_view(one, two, self.aspect)) is not None:
-                interim = "overview", self.people[:], [shared], "shared interview view", .8
+                fitted = window.get("_recorded_interview")
+                reason = "shared interview inside sampled picture edges" if fitted else "shared interview view"
+                interim = "overview", self.people[:], [fitted or shared], reason, .8
             elif self.split:
                 views = [view(person, aspect=self.aspect / 2) for person in (one, two)]
                 interim = "split", self.people[:], views, "fixed interview sides", .8
@@ -1014,12 +1068,14 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
             if evidence["version"] != 1:
                 raise ValueError("Unsupported observation format version")
             windows = evidence["windows"]
-            for window in windows:
-                window["targets"] = [tile_box_target(target) for target in window["targets"]]
         else:
             windows = list(analysis_windows(args, source, stream["index"], duration, words, notes))
         check_windows(windows, duration)
         aligned = align_windows(windows, duration, args.fps)
+        for window in aligned:
+            window["_recorded_interview"] = fit_recorded_interview(source, stream["index"], window,
+                                                                  size[0] / size[1], args.fps)
+            window["targets"] = [tile_box_target(target) for target in window["targets"]]
         segments = plan_segments(aligned, hold=args.hold, margin=args.margin, size=size,
                                  sigma=args.gaze_sigma, eye_distance=args.eye_distance, fps=args.fps)
         if args.hash:
