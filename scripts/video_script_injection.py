@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from decimal import Decimal
 
@@ -360,28 +361,78 @@ def segment_audio_filters(start, end, mutes, audio_effects):
     return ",".join(audio)
 
 
+@dataclass(frozen=True)
+class SplitTiming:
+    origin: float
+    first_frame: int
+    end_frame: int
+    audio_seconds: float
+
+
+def contiguous_frame_ranges(jobs, fps):
+    """Assign both sides of fractional source splits to one CFR frame clock."""
+    ranges = [None] * len(jobs)
+    first = 0
+    while first < len(jobs):
+        stop = first + 1
+        while stop < len(jobs) and jobs[stop][0] == jobs[first][0] and jobs[stop][2] == jobs[stop - 1][3]:
+            stop += 1
+        origin = jobs[first][2]
+        edges = [(jobs[i][3] - origin) * fps for i in range(first, stop)]
+        if any(abs(edge - round(edge)) > 1e-7 for edge in edges[:-1]):
+            previous = 0
+            for i, edge in enumerate(edges, first):
+                last = math.floor(edge + 0.5)
+                # Keep interior audio edits sample-timed. The end of the run is
+                # padded/trimmed to its final picture boundary during audio assembly.
+                audio_end = origin + last / fps if i == stop - 1 else jobs[i][3]
+                ranges[i] = SplitTiming(origin, previous, last, audio_end - jobs[i][2])
+                previous = last
+        first = stop
+    return ranges
+
+
 def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
-                   video_effects, audio_effects, repaired, projection, storage):
+                   video_effects, audio_effects, repaired, projection, storage, frame_range=None):
     width, height = size
     length = end - start
     fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
-    video = [f"fps={fps}", *(projection or fit), *video_effects] if not isinstance(projection, str) else None
-    command = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
+    clock = f"fps={fps}"
+    picture_start = start
+    seek_options = []
+    if frame_range:
+        # Normalize before trimming so every piece selects from the same frame sequence.
+        # Seek whole seconds along that clock. Keep decoder preroll so VFR
+        # holds that started before the seek survive the fps filter.
+        skip_seconds = max(0, frame_range.first_frame // fps - 1)
+        if skip_seconds:
+            seek_options.append("-noaccurate_seek")
+        picture_start = frame_range.origin + skip_seconds
+        first = frame_range.first_frame - skip_seconds * fps
+        last = frame_range.end_frame - skip_seconds * fps
+        clock += f":start_time=0,trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS"
+    command = ["ffmpeg", "-v", "error", "-nostdin", *seek_options, "-ss", f"{picture_start:.6f}",
                "-protocol_whitelist", "file", "-i", str(source)]
-    if repaired is not None:
-        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired)]
+    separate_audio = repaired is not None or (has_audio and picture_start != start)
+    if separate_audio:
+        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired or source)]
     elif not has_audio:
         command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-    if video is None:
+    if isinstance(projection, str):
         effects = ",".join(video_effects or ["null"])
         command += ["-filter_complex_threads", "1", "-filter_complex",
-                    f"[0:{stream}]{projection},{effects}[picture]", "-map", "[picture]"]
+                    f"[0:{stream}]{clock},{projection},{effects}[picture]", "-map", "[picture]"]
     else:
-        command += ["-map", f"0:{stream}", "-vf", ",".join(video)]
+        command += ["-map", f"0:{stream}", "-vf", ",".join([clock, *(projection or fit), *video_effects])]
+    audio_filter = segment_audio_filters(start, end, mutes, audio_effects)
+    if frame_range:
+        # Sound changes keep their sample-time boundaries even between picture frames.
+        audio_filter += f",atrim=end_sample={round(end * SAMPLE_RATE) - round(start * SAMPLE_RATE)}"
+    else:
+        command += ["-t", f"{length:.6f}"]
     command += [
-        "-map", "0:a:0" if has_audio and repaired is None else "1:a:0",
-        "-af", segment_audio_filters(start, end, mutes, audio_effects), "-t", f"{length:.6f}",
+        "-map", "0:a:0" if has_audio and not separate_audio else "1:a:0", "-af", audio_filter,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
         "-c:a", "pcm_s16le", str(output),
     ]
@@ -507,7 +558,7 @@ def render(args):
             if "reframe" in segment:
                 raise ValueError("Choose one spherical layout per segment")
             projection = compile_layout(segment["spherical_layout"], width=size[0],
-                                        height=size[1], fps=args.fps, duration=end - start)
+                                        height=size[1], fps=args.fps, duration=end - start, normalized=True)
         jobs.append((clip_id, source, start, end, stream, audio, mutes, picture, sound, projection))
     if args.check_direction_audio:
         validate_direction_audio_review(
@@ -534,34 +585,45 @@ def render(args):
         pieces = []
         # MOV keeps an exact frame grid for planned rates such as 24 fps.
         # FFmpeg 6 rounds Matroska packet times to milliseconds before concatenation.
-        extension = "mov" if planned_fps else "mkv"
+        frame_ranges = contiguous_frame_ranges(jobs, args.fps)
+        fractional_splits = any(frame_ranges)
+        extension = "mov" if planned_fps or fractional_splits else "mkv"
         for index, (clip_id, source, start, end, stream, audio, mutes, picture, sound, projection) in enumerate(jobs):
             target = folder / f"{index}.{extension}"
             render_segment(source, target, start, end, stream, audio,
-                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage)
+                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage,
+                           frame_ranges[index])
             pieces.append(target)
         manifest = folder / "concat.txt"
         entries = [f"file '{piece.name}'" for piece in pieces]
         final = folder / "final.mp4"
-        if joins or picture_joins or timeline or planned_fps:
+        if joins or picture_joins or timeline or planned_fps or fractional_splits:
             frame_counts = [count_video_frames(piece) for piece in pieces]
             durations = [count / args.fps for count in frame_counts]
+        if fractional_splits:
+            for timing, count in zip(frame_ranges, frame_counts):
+                if timing and count != timing.end_frame - timing.first_frame:
+                    raise ValueError("A contiguous source split did not produce its assigned picture frames.")
         if picture_joins:
             render_picture_joins(pieces, durations, args.fps, picture_joins, final, storage=storage)
         else:
             mux = ["ffmpeg", "-v", "error", "-nostdin", "-f", "concat", "-safe", "1", "-i", manifest]
+            if joins or planned_size or fractional_splits:
+                lengths = durations if (joins or planned_fps or fractional_splits) else planned_lengths
+                audio_lengths = [timing.audio_seconds if timing else length
+                                 for timing, length in zip(frame_ranges, lengths)]
             if joins:
                 joined = folder / "joined.wav"
-                join_audio(pieces, durations, joins, joined, storage=storage)
+                join_audio(pieces, audio_lengths, joins, joined, storage=storage)
                 entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
                 mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
-            elif planned_size:
+            elif planned_size or fractional_splits:
                 continuous = continuous_camera_audio(
-                    jobs, pieces, durations if planned_fps else planned_lengths, repaired, folder, storage,
-                    align=bool(delivery))
+                    jobs, pieces, audio_lengths, repaired, folder, storage,
+                    align=bool(delivery) or fractional_splits)
                 if continuous is not None:
                     mux += ["-i", continuous, "-map", "0:v:0", "-map", "1:a:0"]
-            if not joins and planned_fps:
+            if not joins and (planned_fps or fractional_splits):
                 entries = [f"{entry}\nduration {duration:.9f}"
                            for entry, duration in zip(entries, durations)]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")

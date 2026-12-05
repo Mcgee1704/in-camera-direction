@@ -168,7 +168,7 @@ def compile_reframe(
     return filters
 
 
-def compile_layout(layout, *, width, height, fps, duration):
+def compile_layout(layout, *, width, height, fps, duration, normalized=False):
     """Compile concurrent views from one timestamp-normalized panorama stream."""
     kind = layout["kind"]
     if kind == "split":
@@ -193,4 +193,5 @@ def compile_layout(layout, *, width, height, fps, duration):
         filters = compile_reframe(view, width=w, height=h, fps=fps, duration=duration,
                                   target=f"v360@vsi_sphere_{index}")
         branches.append(f"[p{index}]" + ",".join(filters) + f"[view{index}]")
-    return ";".join([f"fps={fps},split=2[p0][p1]", *branches, "[view0][view1]" + combine])
+    clock = "" if normalized else f"fps={fps},"
+    return ";".join([clock + "split=2[p0][p1]", *branches, "[view0][view1]" + combine])

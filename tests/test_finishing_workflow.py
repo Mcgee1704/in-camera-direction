@@ -67,3 +67,81 @@ class FinishingWorkflowTests(unittest.TestCase):
             self.assertEqual(invalid.returncode, 1)
             self.assertIn("outside every mute range", invalid.stderr)
             self.assertFalse(Path(command[-1]).exists())
+
+    def test_adjacent_fractional_split_preserves_picture_clock_and_sample_timed_sound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "numbered.mov"
+            # Frame k has a uniform luma of 16+k, so a repeated or missing
+            # picture is observable even after the segments have been encoded.
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                "nullsrc=s=64x32:r=24:d=8,geq=lum='16+N':cb=128:cr=128",
+                "-f", "lavfi", "-i", "aevalsrc=0.1*sin(2*PI*517*t)+"
+                "0.25*sin(2*PI*3100*t)*(lt(t\\,1)+between(t\\,7.88\\,7.96)):s=48000:d=8",
+                "-c:v", "libx264", "-qp", "0", "-c:a", "pcm_s16le", source,
+            ], check=True)
+            plan = {"version": 1, "delivery": {"output_size": [64, 32], "fps": 24},
+                    "clips": {"scene": {"file": source.name, "mute": [[7.88, 7.96]],
+                                        "direction_notes": [{"start": 7.88, "end": 7.96, "status": "closed"}],
+                                        "direction_review": {"approved": [[0, 7.88], [7.96, 8]]}}},
+                    "segments": [{"clip": "scene", "start": 0, "end": 5},
+                                 {"clip": "scene", "start": 5, "end": 7.8, "audio": {"gain_db": -6}},
+                                 {"clip": "scene", "start": 7.8, "end": 8}]}
+            edit = root / "edit.json"
+            edit.write_text(json.dumps(plan))
+            output = root / "split.mp4"
+            command = [sys.executable, CLI, "render", edit, "--timeline", "--output", output]
+            checked = subprocess.run([*command, "--check-direction-audio"], capture_output=True, text=True)
+            self.assertNotEqual(checked.returncode, 0)
+            self.assertIn("needs a full ambience replacement", checked.stderr)
+            self.assertFalse(output.exists())
+            subprocess.run(command, check=True, capture_output=True)
+            timeline = json.loads(output.with_suffix(".timeline.json").read_text())
+            self.assertEqual([s["end_frame"] for s in timeline["segments"]], [120, 187, 192])
+            probe = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
+                "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", output,
+            ]))
+            self.assertEqual([round(float(f["best_effort_timestamp_time"]) * RATE) for f in probe["frames"]],
+                             list(range(0, 8 * RATE, RATE // 24)))
+            luma = subprocess.check_output([
+                "ffmpeg", "-v", "error", "-i", output, "-an", "-vf", "extractplanes=y",
+                "-fps_mode", "passthrough", "-f", "rawvideo", "-",
+            ])
+            self.assertEqual(list(luma[::64 * 32]), list(range(16, 208)))
+
+            def decode(path):
+                return array("h", subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-i", path, "-vn", "-ac", "2", "-ar", str(RATE),
+                    "-f", "s16le", "-",
+                ]))
+            reference, revised = decode(source), decode(output)
+            self.assertEqual(len(revised), 8 * RATE * 2)
+            private = slice(2 * round(7.89 * RATE), 2 * round(7.95 * RATE))
+            self.assertGreater(max(map(abs, reference[private])), 1000)
+            self.assertLess(max(map(abs, revised[private])), 8)
+            for start, end, gain in [(0.1, 4.9, 0), (5.1, 7.7, -6), (7.793, 7.798, -6), (7.805, 7.87, 0),
+                                     (7.97, 7.995, 0)]:
+                span = slice(2 * round(start * RATE), 2 * round(end * RATE))
+                original, edited = reference[span], revised[span]
+                before, after = sum(x * x for x in original), sum(x * x for x in edited)
+                self.assertAlmostEqual(10 * math.log10(after / before), gain, delta=0.25)
+                self.assertGreater(sum(x * y for x, y in zip(original, edited)) / math.sqrt(before * after), 0.99)
+
+            # On a reviewed edit that starts partway through this source, both
+            # the unapproved opening and the private note contain a 3100 Hz marker.
+            plan["segments"][0]["start"] = 1
+            clip = plan["clips"]["scene"]
+            clip["direction_review"]["approved"][0][0] = 1
+            clip["ambience"] = [{"start": 7.88, "end": 7.96, "donor_start": 2.1}]
+            edit.write_text(json.dumps(plan))
+            reviewed = root / "reviewed.mp4"
+            subprocess.run([sys.executable, CLI, "render", edit, "--check-direction-audio",
+                            "--output", reviewed], check=True, capture_output=True)
+            audience = decode(reviewed)[::2]
+            self.assertEqual(len(audience), 7 * RATE)
+            self.assertGreater(tone_level(reference[::2], 7.89, 7.95, 3100), 2000)
+            for first, last in [(0.02, 0.1), (4.02, 4.1), (6.805, 6.87), (6.89, 6.95)]:
+                self.assertGreater(tone_level(audience, first, last, 517), 400)
+                self.assertLess(tone_level(audience, first, last, 3100), 30)
