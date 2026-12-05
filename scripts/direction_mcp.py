@@ -6,6 +6,7 @@
 
 from array import array
 import base64
+from functools import lru_cache
 import hashlib
 import io
 import json
@@ -24,7 +25,7 @@ from mcp.server.fastmcp import FastMCP
 from audio_comparison import compare_audio_protection as compare_protection
 from audio_finish import source_clock_filter
 from auto_reframe import TILE_FOV, TILE_YAWS, tile_sheet_filters
-from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
+from dialogue_edges import locate_dialogue, shared_phrase_locations, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
 from edit_timeline import frame_sources
 from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
@@ -436,15 +437,15 @@ def preview_transcripts(workspace, timeline, review):
 
 
 @server.tool()
-def find_preview_phrase(base: str, phrase: str) -> dict:
-    """Locate an approved exact phrase in the cut's original dialogue. Return times without transcript text."""
+def find_preview_phrase(base: str, phrase: str, verify_shared_audio: bool = False) -> dict:
+    """Locate an audible phrase. Set verify_shared_audio to check across reviewed synchronous camera cuts."""
     preview, timeline = reviewed_preview(base)
     workspace = preview.parent
     query = tokens(phrase)
     if not query:
         raise ValueError("Supply a phrase containing words.")
     review = load_json(workspace / "review.json")
-    matches, missing, timing = {}, [], {}
+    matches, missing, timing, occurrences = {}, [], {}, {}
     for clip, transcript in preview_transcripts(workspace, timeline, review):
         if transcript is None:
             missing.append(clip)
@@ -452,11 +453,35 @@ def find_preview_phrase(base: str, phrase: str) -> dict:
         timing[clip] = word_timing_metadata(transcript)
         words = list(timed_words(transcript))
         labels = [word[0] for word in words]
-        matches[clip] = [(words[i][1], max(word[2] for word in words[i:i + len(query)]))
-                         for i, label in enumerate(labels) if label == query[0] and labels[i:i + len(query)] == query]
+        hits = [words[i:i + len(query)] for i, label in enumerate(labels)
+                if label == query[0] and labels[i:i + len(query)] == query]
+        matches[clip] = [(hit[0][1], max(word[2] for word in hit)) for hit in hits]
+        if verify_shared_audio:
+            occurrences[clip] = {tuple((word[1], word[2]) for word in hit) for hit in hits}
     locations = locate_dialogue(timeline, matches)
     for location in locations:
         location.update(timing[location["clip"]])
+    if verify_shared_audio and review.get("direction_audio_checked") and len(occurrences) > 1:
+        clips = load_json(workspace / "preview-plan.json")["clips"]
+        approved = {key: merge_ranges(value.get("direction_review", {}).get("approved", []))
+                    for key, value in clips.items()}
+        rows = {r["clip"]: r for r in inventory_sources(workspace / review["inventory"])}
+        root = (workspace / review["source_root"]).resolve()
+
+        @lru_cache(maxsize=None)
+        def audio_identity(clip):
+            source, _ = check_source(rows[clip], root)
+            command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-copyts", "-start_at_zero",
+                       "-protocol_whitelist", "file", "-format_whitelist", SOURCE_FORMATS,
+                       "-i", str(source), "-map", "0:a:0", "-af", source_clock_filter(48000),
+                       "-ac", "2", "-c:a", "pcm_f32le", "-f", "hash", "-hash", "sha256", "-"]
+            return subprocess.check_output(command, stderr=subprocess.DEVNULL).strip()
+
+        for hit in shared_phrase_locations(timeline, occurrences, approved, audio_identity):
+            for part in hit["source_parts"]:
+                part.update(timing[part["clip"]])
+            locations.append(hit)
+        locations.sort(key=lambda hit: hit["film_seconds"])
     return {"matches": locations, "missing_transcripts": missing}
 
 

@@ -3,10 +3,41 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.dialogue_edges import locate_dialogue, review_dialogue_edges
+from scripts.dialogue_edges import locate_dialogue, shared_phrase_locations, review_dialogue_edges
 
 
 class DialogueEdgesTests(unittest.TestCase):
+    def test_shared_phrase_requires_continuous_approved_identical_audio(self):
+        def shot(clip, start, end):
+            return {"clip": clip, "source_range": [start, end], "start_seconds": start, "end_seconds": end,
+                    "audio": {"source": "original", "mute_source_ranges": [], "ambience_source_ranges": []}}
+
+        shots = [shot("a", 0, 1), shot("b", 1, 2), shot("c", 2, 3)]
+        joins = [{"after_segment": i, "audio": {"type": "cut"}} for i in range(2)]
+        timeline = {"segments": shots, "joins": joins}
+        times = ((0.5, 1.5), (1.5, 2.5))
+        words = {s["clip"]: {times} for s in shots}
+        approved = {s["clip"]: [s["source_range"]] for s in shots}
+        def lookup(identity=lambda clip: "same"):
+            return shared_phrase_locations(timeline, words, approved, identity)
+
+        hit, = lookup()
+        self.assertEqual(hit["film_seconds"], [0.5, 2.5])
+        self.assertEqual([p["clip"] for p in hit["source_parts"]], ["a", "b", "c"])
+        self.assertEqual(lookup(lambda clip: clip), [])
+        for field in ("mute_source_ranges", "ambience_source_ranges"):
+            shots[1]["audio"][field] = [[1.25, 1.5]]
+            self.assertEqual(lookup(), [])
+            shots[1]["audio"][field] = []
+        approved["b"] = [[1.1, 2]]
+        self.assertEqual(lookup(), [])
+        approved["b"] = [[1, 2]]
+        joins[1]["audio"]["type"] = "crossfade"
+        self.assertEqual(lookup(), [])
+        joins[1]["audio"]["type"] = "cut"
+        words["b"] = {((0.5, 1.6), (1.6, 2.5))}
+        self.assertEqual(lookup(), [])
+
     def test_phrase_crossing_camera_cuts_repeated_with_muted_audio(self):
         def shot(start, end, at, **changes):
             audio = {"source": "original", "mute_source_ranges": [], "ambience_source_ranges": [],

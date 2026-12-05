@@ -111,3 +111,45 @@ def locate_dialogue(timeline, matches):
                 found.append({"clip": clip, "source_seconds": [first, last],
                               "film_seconds": [first + offset, last + offset]})
     return sorted(found, key=lambda item: item["film_seconds"])
+
+
+def shared_phrase_locations(timeline, occurrences, approved, audio_identity):
+    """Trace matching timed tokens across synchronous hard cuts on verified common audio."""
+    shots = timeline["segments"]
+    cuts = {join["after_segment"] for join in timeline["joins"] if join["audio"]["type"] == "cut"}
+    result = []
+    for index, opening in enumerate(shots):
+        clip = opening["clip"]
+        start, end = opening["source_range"]
+        for phrase in occurrences.get(clip, ()):
+            first, last = phrase[0][0], max(pair[1] for pair in phrase)
+            if not start <= first < end < last:
+                continue
+            parts = []
+            cursor = first
+            for pos in range(index, len(shots)):
+                shot = shots[pos]
+                owner = shot["clip"]
+                left, right = shot["source_range"]
+                if pos > index and (pos - 1 not in cuts or abs(left - cursor) > 1e-8):
+                    break
+                stop = min(right, last)
+                if cursor >= stop or phrase not in occurrences.get(owner, ()):
+                    break
+                if not any(a <= cursor < stop <= b for a, b in approved.get(owner, ())):
+                    break
+                audible = locate_dialogue({**timeline, "segments": [shot]}, {owner: [(cursor, stop)]})
+                if not audible:
+                    break
+                part = audible[0]
+                if parts and abs(parts[-1]["film_seconds"][1] - part["film_seconds"][0]) > 1e-8:
+                    break
+                parts.append(part)
+                cursor = stop
+                if cursor == last:
+                    owners = {item["clip"] for item in parts}
+                    if len(owners) > 1 and len({audio_identity(key) for key in owners}) == 1:
+                        result.append({"source_parts": parts, "film_seconds": [
+                            parts[0]["film_seconds"][0], parts[-1]["film_seconds"][1]]})
+                    break
+    return result
