@@ -72,6 +72,15 @@ async def check():
             assert handoff["parent_preview_sha256"] == hashlib.sha256(raw_plan).hexdigest()
             assert handoff["segments"][0]["camera"] == {"layout": "single", "views": [
                 {"yaw": -130, "pitch": 0, "roll": 0, "hfov": 90, "keyframes": [{"time": .5, "hfov": 70}]}]}
+            camera_plan["clips"] = {"private filename": {"ambience": [
+                {"start": .5, "end": 2, "donor_start": 9, "donor_gain_db": -6},
+                {"start": 5, "end": 6, "donor_start": 10}]}}
+            (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_sound": True})
+            assert not result.isError and "private" not in result.content[0].text
+            shot, = json.loads(result.content[0].text)["segments"]
+            assert "camera" not in shot
+            assert shot["sound"] == {"gain_db": 0, "room_tone": [{"source_seconds": [1, 2], "donor_gain_db": -6}]}
             note = root / "note.wav"
             samples = bytes(range(256)) * 125
             with wave.open(str(note), "wb") as writer:
