@@ -187,8 +187,11 @@ class LensRevisionTests(unittest.TestCase):
             self.assertEqual(camera["keyframes"], [{"time": .2, "yaw": -125},
                                                     {"time": .4, "hfov": 70}])
         self.assertEqual(view["keyframes"][-1]["hfov"], 80)
+        tail = apply_changes(base, {**changes, "segments": [{"from": 0, "hfov_delta": -10, "start": 3}]})
+        for camera in tail["segments"][0]["spherical_layout"]["views"]:
+            self.assertEqual(camera, {"projection": "equirectangular", "yaw": -125, "hfov": 70})
         for adjustment in ({"hfov_delta": -73}, {"hfov_delta": True}, {"hfov_delta": 0},
-                           {"hfov_delta": -10, "reframe": {}}, {"hfov_delta": -10, "start": 3}):
+                           {"hfov_delta": -10, "reframe": {}}, {"hfov_delta": -10, "start": 2.1}):
             with self.subTest(adjustment=adjustment), self.assertRaises(ValueError):
                 apply_changes(base, {**changes, "segments": [{"from": 0, **adjustment}]})
 
