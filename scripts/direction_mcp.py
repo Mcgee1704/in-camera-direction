@@ -375,11 +375,18 @@ def get_revision_audio(request_audio: str) -> AudioContent:
         raise ValueError("Choose a recorded feedback file in the shared workspace.")
     rate = 16000
     seconds = 120
-    # Feed only this file. A playlist may not fetch other local files or network resources.
-    with source.open("rb") as stream:
+    with source.open("rb", buffering=0) as stream:
+        # Phone recordings may keep the sample index after the audio/video data.
+        # Give the MOV demuxer a seekable file, with external tracks disabled.
+        box_type = stream.read(8)[4:8]
+        stream.seek(0)
+        if box_type in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+            input_args = ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0",
+                          "-use_absolute_path", "0", "-i", str(source.resolve())]
+        else:
+            input_args = ["-protocol_whitelist", "pipe", "-i", "pipe:0"]
         result = subprocess.run([
-            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "pipe",
-            "-i", "pipe:0", "-map", "0:a:0", "-vn", "-ar", str(rate), "-ac", "1",
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", *input_args, "-map", "0:a:0", "-vn", "-ar", str(rate), "-ac", "1",
             "-t", str(seconds + 1), "-f", "s16le", "pipe:1",
         ], stdin=stream, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     if result.returncode or not result.stdout:

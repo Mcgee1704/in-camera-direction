@@ -91,6 +91,21 @@ async def check():
             assert not reply.isError and block.type == "audio" and block.mimeType == "audio/wav"
             with wave.open(io.BytesIO(base64.b64decode(block.data)), "rb") as reader:
                 assert reader.getframerate() == 16000 and reader.readframes(reader.getnframes()) == samples
+            # A phone-style movie with a trailing index must support backward seeks.
+            movie_note = root / "feedback.mov"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            "testsrc2=s=640x360:r=24:d=1", "-i", str(note),
+                            "-c:v", "mpeg4", "-q:v", "3", "-c:a", "pcm_s16le", str(movie_note)], check=True)
+            boxes = movie_note.read_bytes()
+            assert boxes.index(b"moov") > boxes.index(b"mdat") + 65536
+            reply = await client.call_tool("get_revision_audio", {"request_audio": str(movie_note)})
+            assert not reply.isError, reply.content
+            with wave.open(io.BytesIO(base64.b64decode(reply.content[0].data))) as reader:
+                assert reader.readframes(reader.getnframes()) == samples
+            fake_movie = root / "playlist.mp4"
+            fake_movie.write_text("ffconcat version 1.0\nfile note.wav\n")
+            rejected = await client.call_tool("get_revision_audio", {"request_audio": str(fake_movie)})
+            assert rejected.isError
             with wave.open(str(note), "wb") as writer:
                 writer.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
                 writer.writeframes(samples * 121)
