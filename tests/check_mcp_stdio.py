@@ -171,12 +171,22 @@ async def check():
                 assert excerpt.readframes(excerpt.getnframes()) == raw[117600 * 4:136800 * 4]
             sound_cut = root / "sound-first"
             first_sound = await client.call_tool("first_cut", {"source": str(audio_folder), "output": str(sound_cut),
-                "transcripts": {clip_id: {"words": []}}, "editorial_plan": {"version": 1, "summary": "Listen",
+                "opening": "cue", "closing": "end", "transcripts": {clip_id: {"words": [
+                    {"word": "cue", "start": .5, "end": .55},
+                    {"word": "editor-only", "start": .55, "end": .70},
+                    {"word": "end", "start": .70, "end": .75}]}},
+                "editorial_plan": {"version": 1, "summary": "Listen",
                     "choices": [{"file": original.name, "start": .25, "end": 1.25, "reason": "Keep first second"}]}})
             assert not first_sound.isError, first_sound.content
             sound_output = root / "reviewed-sound"
             review_args = {"base": str(sound_cut), "output": str(sound_output),
                 "parent_preview_sha256": hashlib.sha256((sound_cut / "preview-plan.json").read_bytes()).hexdigest()}
+            boundaries = await client.call_tool("get_preview_review", {"base": str(sound_cut),
+                                                                       "include_direction_notes": True})
+            assert not boundaries.isError and "editor-only" not in boundaries.content[0].text
+            handoff = json.loads(boundaries.content[0].text)
+            assert handoff["direction_notes"] == {clip_id: [{"index": 0, "status": "closed", "start": .5, "end": .75}]}
+            assert handoff["parent_preview_sha256"] == review_args["parent_preview_sha256"]
             selection = {"mute": [[.5, .75]], "direction_review": {"approved": [[.25, .5], [.75, 1.25]]}}
             missing = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
             assert missing.isError and "full ambience replacement" in missing.content[0].text

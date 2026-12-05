@@ -282,8 +282,8 @@ def compare_audio_protection(reference: str, candidate: str) -> dict:
 
 
 @server.tool()
-def get_preview_review(base: str) -> dict:
-    """Locate technical warnings, dialogue boundaries and withheld audio in a verified cut."""
+def get_preview_review(base: str, include_direction_notes: bool = False) -> dict:
+    """Locate warnings and withheld audio. Optionally return indexed source-time direction boundaries for sound review."""
     preview, timeline = reviewed_preview(base)
     workspace = preview.parent
     review = json.loads((workspace / "review.json").read_bytes())
@@ -304,10 +304,20 @@ def get_preview_review(base: str) -> dict:
                 if bounds[0] < bounds[1]:
                     withheld.append({"segment_index": shot["segment_index"], "reason": span["reason"],
                                      "source_range": [first, last], "film_seconds": bounds})
-    return {"version": 1, "fps": timeline["fps"], "frame_count": timeline["frame_count"],
-            "export_status": technical["status"], "technical_warnings": technical["warnings"],
-            "edit_warnings": review["warnings"], "dialogue_review": review.get("dialogue_review"),
-            "withheld_audio": withheld}
+    result = {"version": 1, "fps": timeline["fps"], "frame_count": timeline["frame_count"],
+              "export_status": technical["status"], "technical_warnings": technical["warnings"],
+              "edit_warnings": review["warnings"], "dialogue_review": review.get("dialogue_review"),
+              "withheld_audio": withheld}
+    if include_direction_notes:
+        raw_plan = (workspace / "preview-plan.json").read_bytes()
+        clips = json.loads(raw_plan)["clips"]
+        result["parent_preview_sha256"] = hashlib.sha256(raw_plan).hexdigest()
+        result["direction_notes"] = {
+            clip_id: [{"index": index, "status": note["status"], "start": note["start"], "end": note["end"]}
+                      for index, note in enumerate(clips[clip_id].get("direction_notes", []))]
+            for clip_id in dict.fromkeys(shot["clip"] for shot in timeline["segments"])
+        }
+    return result
 
 
 @server.tool(structured_output=False)
