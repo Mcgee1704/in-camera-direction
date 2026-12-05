@@ -344,6 +344,30 @@ class ChoiceTests(unittest.TestCase):
         shared = decisions(plan([window(0, [HOST, nearby], speaker="host", interview=True)]))
         self.assertEqual(shared[0]["layout"], "overview")
 
+    def test_interview_keeps_the_visible_speaker_when_listener_is_lost(self):
+        host = target("host", "person", tile=1, mouth=.9)
+        guest = target("guest", "person", tile=3, mouth=.9)
+        rows = [window(0, [host, guest], interview=True, speaker="host"),
+                window(1, [host], speaker="host"),
+                window(2, [host], interview=True, overlap=True, speaker="host"),
+                {**window(3, [host], interview=True, speaker="host"), "end": 5}]
+        shots = plan_segments(rows, hold=1.5, margin=.12, size=(480, 270), fps=24)
+        self.assertEqual([(round(24*s["start"]), s["framing_diagnostics"]["layout"]) for s in shots],
+                         [(0, "split"), (22, "detail"), (24, "detail"), (48, "overview"),
+                          (72, "overview"), (94, "detail")])
+        for shot in shots[1:]:
+            self.assertEqual(shot["framing_diagnostics"]["target_regions"], ["host"])
+            self.assertAlmostEqual(shot["reframe"]["yaw"], 90)
+
+    def test_listener_entering_frame_does_not_restart_a_confirmed_speaker(self):
+        host = target("host", "person", tile=1, mouth=.9)
+        guest = target("guest", "person", tile=3)
+        rows = [window(0, [host], interview=True, speaker="host"), window(1, [host], speaker="host"),
+                window(2, [guest, host], speaker="host")]
+        film = plan(rows)
+        self.assertEqual([(s["start"], s["framing_diagnostics"]["layout"]) for s in film],
+                         [(0, "overview"), (.9, "detail"), (1, "detail"), (2, "detail")])
+
     def test_interview_switch_uses_continuous_visible_speech_within_long_windows(self):
         guest = target("guest", "person", tile=1, mouth=1)
         turns = [(0, 3, "host", {}), (3, 3.25, "guest", {"backchannel": True}),

@@ -80,7 +80,7 @@ PUBLIC_CAMERA_REASONS = frozenset((
     "visible sharp label with clear inset corner", "label unreadable or no clear inset area",
     "holding through short interjection", "waiting for sustained visible speech", "shared interview view",
     "fixed interview sides", "holding interview framing", "portrait interview opening",
-    "simultaneous interview reaction", "sustained visible speaker", "requested field-of-view adjustment",
+    "simultaneous interview reaction", "sustained visible speaker", "single interview participant in view", "requested field-of-view adjustment",
     "requested revision", "inventory insertion, forward overview",
 ))
 

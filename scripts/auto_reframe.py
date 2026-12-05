@@ -731,6 +731,21 @@ class Framing:
         if speaker != self.speaker or self.speaker_until != window["start"]:
             self.speaker, self.speaker_since = speaker, window["start"]
         self.speaker_until = window["end"]
+        if len(people) == 1:
+            ident = people[0]
+            if window.get("interview"):
+                self.interview = True
+                if ident not in self.people:
+                    self.people = [ident]
+            if window.get("interview") or (self.interview and ident in self.people and speaker == ident):
+                person = targets[ident]
+                wide = "overview", people, [view(person, wide=True, aspect=self.aspect)], "single interview participant in view", .65
+                deadline = self.speaker_since + .9
+                if speaker is None or deadline >= window["end"]:
+                    return wide
+                if window["start"] < deadline:
+                    self.selection_onset = deadline, wide
+                return "detail", people, [view(person, aspect=self.aspect)], "sustained visible speaker", .8
         if len(people) != 2:
             return None
         if window.get("interview") or (self.speaker in people and self.people and speaker in people
@@ -741,8 +756,9 @@ class Framing:
                 self.people = [speaker]
             return None
         if len(self.people) != 2 or set(self.people) != set(people):
+            if speaker not in self.people:
+                self.speaker_since = window["start"]
             self.people = list(people)
-            self.speaker_since = window["start"]
         one, two = (targets[ident] for ident in self.people)
         separation = angle(one["ray"], two["ray"])
         both = unit(tuple(a + b for a, b in zip(one["ray"], two["ray"])))
