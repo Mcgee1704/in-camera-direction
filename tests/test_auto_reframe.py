@@ -573,13 +573,13 @@ class CommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
             source, evidence, output, edit = [folder / name for name in
-                                             ("source.mp4", "evidence.json", "render.mp4", "edit.json")]
+                                             ("source.mkv", "evidence.json", "render.mp4", "edit.json")]
             panorama = ("color=gray:s=360x180:r=30:d=4,"
                         "drawbox=x=145:y=55:w=68:h=68:color=red:t=fill,"
                         "drawbox=x=245:y=55:w=48:h=68:color=blue:t=fill")
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", panorama,
-                            "-f", "lavfi", "-i", "sine=frequency=437:duration=4",
-                            "-c:v", "libx264", "-c:a", "aac", str(source)], check=True)
+                            "-f", "lavfi", "-i", "sine=frequency=437:sample_rate=48000:duration=4",
+                            "-c:v", "libx264", "-c:a", "pcm_s16le", str(source)], check=True)
             blue = target("detail", "label", tile=1, span=5, point=.95, sharp=.95)
             one = target("left", "person")
             two = target("right", "person", tile=1)
@@ -624,6 +624,9 @@ class CommandTests(unittest.TestCase):
                     "-ar", "48000", "-f", "s16le", "-",
                 ]))
 
+            # A frame-aligned camera cut can still fall between container timestamp ticks.
+            opening = rendered["segments"][0]
+            rendered["segments"][:1] = [{**opening, "end": 7 / 30}, {**opening, "start": 7 / 30}]
             for segment in rendered["segments"]:
                 segment["audio"] = {"gain_db": -3}
             edit.write_text(json.dumps(rendered))
