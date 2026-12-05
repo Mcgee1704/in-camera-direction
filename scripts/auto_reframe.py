@@ -610,9 +610,10 @@ class Framing:
                            if not (window.get("gaze") and targets[ident]["contact"] > 0
                                    and targets[ident]["gaze_bounds"][1] < math.exp(-4.5))]
         best = sorted(work_candidates, key=lambda ident: self.smoothed[ident], reverse=True)
-        if best and window.get("gaze"):
-            leading = targets[best[0]]
-            self.worksite_evidence = {"target": best[0], "contact": leading["contact"],
+        if selectable and window.get("gaze"):
+            evidence_id = best[0] if best else max(selectable, key=self.smoothed.get)
+            leading = targets[evidence_id]
+            self.worksite_evidence = {"target": evidence_id, "contact": leading["contact"],
                                       "visibility": leading["visibility"],
                                       "gaze_fit": [round(value, 4) for value in leading["gaze_samples"]],
                                       "gaze_fit_bounds": [round(value, 4) for value in leading["gaze_bounds"]]}

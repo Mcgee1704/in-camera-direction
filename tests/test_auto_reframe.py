@@ -247,6 +247,9 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(sustained[-2]["framing_diagnostics"]["layout"], "detail")
         self.assertAlmostEqual(sustained[-2]["end"], 3.9)
         self.assertEqual(sustained[-1]["framing_diagnostics"]["layout"], "overview")
+        trace = sustained[-1]["framing_diagnostics"]["worksite_evidence"]
+        self.assertEqual(trace["target"], "screw")
+        self.assertLess(trace["gaze_fit_bounds"][1], .012)
         recovered = plan(initial + [observed(3, 3.5, away), observed(3.5, 4, working)])
         self.assertTrue(all(s["framing_diagnostics"]["layout"] == "detail" for s in recovered if s["start"] >= 3))
 
