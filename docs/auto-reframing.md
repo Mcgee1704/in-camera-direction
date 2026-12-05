@@ -71,3 +71,11 @@ In the same four-second synthetic interview, a local detector found one of the t
 With the full four-direction pair scan, the planner chose the −90° view in both two-second windows on this clip. Rotating the input panorama through 180° moved both choices to +90°. All eight crops on a geometric control frame yielded zero people. A further 45° rotation placed the same pair between two views. The original scan returned no target in both windows. One additional view at −135° recovered both people in both windows. Native 360° interviews and pairs with overlapping bodies still need field testing.
 
 For a two-person interview, the planner waits for 0.9 seconds of continuous visible speaker evidence before choosing the speaker or a simultaneous listener reaction. The switch falls on the next available output frame, including within a long observation window. A brief marked interjection holds the current framing. Overlap or a gap in speaker evidence restarts confirmation.
+
+## Correct a visible projection edge
+
+When `get_preview_review` reports `slanted_black_border`, inspect the picture at the reported film time and the frames on either side. In a partial or simulated panorama, a wide view may reach the edge of the recorded picture. Use the film timeline to find the corresponding source time, then inspect the source with `get_panorama_sample`. Compare alternative camera angles at the start and end of the shot. Keep the speakers’ faces, gesture or tool contact visible.
+
+Pass the selected `reframe` for each affected segment to `revise_cut`. For a camera move, also adjust its destination keyframe and check the view where the next segment begins. Render a separate version, compare the original source selections and decoded soundtrack, and inspect the corrected export during the motion. A dark object in the actual scene can also trigger the warning.
+
+In the simulated bridge panorama, the wide view used during the hesitation reached 85 degrees horizontally. A shared view at yaw 0°, pitch 2.5° and horizontal field of view 64° kept both people visible. Narrower views of each speaker preserved the shot changes. Applying the border detector to all 199 frames flagged 76 frames in the prior cut and zero in the revision, with identical decoded audio. These angles describe this source.
