@@ -42,6 +42,11 @@ def probe_media(source):
                   and not stream.get("disposition", {}).get("attached_pic")), None)
     if video is None:
         raise ValueError("The file contains no usable video stream.")
+    # Input -ss is relative to the container origin; stream timestamps need not be.
+    container_start = document["format"].get("start_time")
+    stream_start = video.get("start_time")
+    if stream_start not in (None, "N/A") and container_start not in (None, "N/A"):
+        video["start_offset_seconds"] = float(stream_start) - float(container_start)
     duration = video.get("duration")
     if duration in (None, "N/A"):
         duration = document["format"].get("duration", 0)

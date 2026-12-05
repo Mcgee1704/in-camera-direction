@@ -406,7 +406,7 @@ def contiguous_frame_ranges(jobs, fps):
 
 
 def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
-                   video_effects, audio_effects, repaired, projection, storage, frame_range=None, disable_reordering=False):
+                   video_effects, audio_effects, repaired, projection, storage, frame_range=None, disable_reordering=False, video_start=None):
     width, height = size
     length = end - start
     fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
@@ -425,9 +425,14 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
         first = frame_range.first_frame - skip_seconds * fps
         last = frame_range.end_frame - skip_seconds * fps
         clock += f":start_time=0,trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS"
+    elif video_start is not None and start > video_start and abs(start * fps - round(start * fps)) > 1e-7:
+        # Keep the preceding source picture available to fps at an off-grid cut.
+        # Negative preroll frames are discarded after resampling the picture clock.
+        seek_options.append("-noaccurate_seek")
+        clock += ",trim=start_pts=0"
     command = ["ffmpeg", "-v", "error", "-nostdin", *seek_options, "-ss", f"{picture_start:.6f}",
                "-protocol_whitelist", "file", "-i", str(source)]
-    separate_audio = repaired is not None or (has_audio and picture_start != start)
+    separate_audio = repaired is not None or (has_audio and (picture_start != start or bool(seek_options)))
     if separate_audio:
         command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired or source)]
     elif not has_audio:
@@ -542,6 +547,7 @@ def render(args):
         raise ValueError("Expected a version 1 plan with at least one segment")
     clips = {}
     checked_sources = {}
+    video_starts = {}
     jobs = []
     joins = plan.get("audio_joins", [])
     picture_joins = plan.get("picture_joins", [])
@@ -555,7 +561,9 @@ def render(args):
                 if file_sha256(source) != clip["source_hash"]:
                     raise ValueError(f"Edit plan source_hash does not match the footage: {source.name}")
                 checked_sources[source] = before
-            duration, stream, audio = media_info(source)
+            duration, video, audio_tracks = probe_media(source)
+            stream, audio = video["index"], bool(audio_tracks)
+            video_starts[clip_id] = video.get("start_offset_seconds")
             mutes = [interval(bounds, duration) for bounds in clip["mute"]]
             ambience = clip.get("ambience", [])
             repairs = validate_replacements(duration, ambience) if ambience != [] else ()
@@ -615,7 +623,7 @@ def render(args):
             target = folder / f"{index}.{extension}"
             render_segment(source, target, start, end, stream, audio,
                            mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage,
-                           frame_ranges[index], disable_reordering)
+                           frame_ranges[index], disable_reordering, video_starts[clip_id])
             pieces.append(target)
         manifest = folder / "concat.txt"
         entries = [f"file '{piece.name}'" for piece in pieces]

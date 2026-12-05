@@ -108,6 +108,29 @@ class DirectionTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class RenderTests(unittest.TestCase):
+    def test_off_grid_tail_starts_on_cut_and_reaches_end_of_file(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "take.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2",
+                            "-f", "lavfi", "-i", "sine=r=48000:d=2", "-c:v", "libx264",
+                            "-c:a", "pcm_s16le", source], check=True)
+            plan = folder / "edit.json"
+            plan.write_text(json.dumps({"version": 1, "delivery": {"output_size": [160, 90], "fps": 24},
+                                        "clips": {"a": {"file": source.name, "mute": []}}, "segments": [
+                                            {"clip": "a", "start": 0, "end": 1},
+                                            {"clip": "a", "start": 1.8, "end": 2}]}))
+            movie = folder / "film.mp4"
+            subprocess.run([sys.executable, CLI, "render", plan, "--output", movie], check=True)
+            info = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
+                "-show_entries", "stream=time_base,avg_frame_rate:frame=pts", "-of", "json", movie]))
+            stream, = info["streams"]
+            self.assertEqual(stream["avg_frame_rate"], "24/1")
+            numerator, denominator = map(int, stream["time_base"].split("/"))
+            self.assertEqual([frame["pts"] * numerator * 24 for frame in info["frames"]],
+                             [i * denominator for i in range(29)])
+
     def test_cli_mutes_direction_audio_and_retains_picture(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
