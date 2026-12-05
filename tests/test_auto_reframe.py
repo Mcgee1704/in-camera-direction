@@ -281,6 +281,17 @@ class ChoiceTests(unittest.TestCase):
             else:
                 self.assertEqual(len(film), 1)
 
+    def test_single_contact_onset_uses_elapsed_time_across_observation_rates(self):
+        site = target("seated-bit", contact=1)
+        for step in (48, 36, 24, 16, 7, 1):
+            rows = [{**window(frame / 24, [TABLE, site]), "end": min(frame + step, 72) / 24}
+                    for frame in range(0, 72, step)]
+            for hold, expected_frame in ((1.5, 36), (.1, 25)):
+                with self.subTest(step=step, hold=hold):
+                    film = plan_segments(rows, hold=hold, margin=.12, size=(480, 480), fps=24)
+                    first = next(s for s in film if s["framing_diagnostics"]["layout"] == "detail")
+                    self.assertEqual(round(first["start"] * 24), expected_frame)
+
     def test_hands_only_contact_requires_clear_persistent_and_unambiguous_evidence(self):
         site = target("bit", contact=.96, visibility=.96)
         for candidates, expected in (([site], "detail"), ([{**site, "contact": .75}], "overview"),

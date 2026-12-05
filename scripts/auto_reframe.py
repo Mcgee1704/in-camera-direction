@@ -25,6 +25,8 @@ else:
 TILE_YAWS = (0, 90, 180, -90)
 TILE_FOV = 110
 TILE_SIZE = (320, 320)
+SUPPORT_THRESHOLD = .38
+SMOOTHING_SECONDS = .65
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 SIGNALS = ("contact", "tool_motion", "speech", "visibility", "point",
            "present", "label", "sharp", "reaction", "mouth")
@@ -651,6 +653,7 @@ class Framing:
         self.worksite_evidence = None
         targets = observed_targets(window, self.sigma, self.eye_distance)
         self.last.update({ident: target for ident, target in targets.items() if target["visibility"] >= .45})
+        support_crossings = {}
         for ident in self.smoothed.keys() | targets.keys():
             target = targets.get(ident, defaultdict(float))
             instant = target["visibility"] * (.35 * target["contact"] + .18 * target["tool_motion"]
@@ -659,7 +662,11 @@ class Framing:
             # Keep moderate contact and competing sites subject to the normal support gates.
             if not window.get("gaze"):
                 instant = max(instant, target["visibility"] * .48 * target["contact"] ** 2)
-            weight = 1 - math.exp(-dt / .65)
+            previous_score = self.smoothed[ident]
+            if instant > SUPPORT_THRESHOLD and previous_score < SUPPORT_THRESHOLD:
+                support_crossings[ident] = start + SMOOTHING_SECONDS * math.log(
+                    (instant - previous_score) / (instant - SUPPORT_THRESHOLD))
+            weight = 1 - math.exp(-dt / SMOOTHING_SECONDS)
             self.smoothed[ident] += weight * (instant - self.smoothed[ident])
         selectable = [ident for ident, t in targets.items()
                       if t["kind"] in ("object", "label") and t["visibility"] >= .45]
@@ -765,11 +772,19 @@ class Framing:
             if leading["depth"]:
                 low, high = leading["depth"]
                 self.worksite_evidence["depth_metres"] = [low, (low + high) / 2, high]
-        supported = bool(best) and self.smoothed[best[0]] >= .38
+        supported = bool(best) and self.smoothed[best[0]] >= SUPPORT_THRESHOLD
         potential = best[0] if supported and (len(best) == 1 or
                      self.smoothed[best[0]] - self.smoothed[best[1]] >= self.margin) else None
         prior, since = self.detail_candidate
-        self.detail_candidate = potential, since if prior == potential else start
+        # Strong continuous contact already supports a candidate from its first
+        # observation; both the hold and the filtered threshold must be met.
+        strong_site = (len(best) == 1 and targets[best[0]]["contact"] > 0
+                       and (best[0] in support_crossings or supported))
+        candidate = best[0] if strong_site else potential
+        self.detail_candidate = candidate, since if prior == candidate else start
+        confirmed_at = self.detail_candidate[1] + self.hold
+        if strong_site:
+            confirmed_at = max(confirmed_at, support_crossings.get(candidate, start))
         continuing = (potential is not None and start < self.supported_until and self.previous
                       and self.previous[0] in ("detail", "split", "inset")
                       and (self.previous[1] == [potential]
@@ -782,10 +797,10 @@ class Framing:
             target = self.last[ident]
             confidence = max(.65, target[gesture])
             reason = "held pointing selection" if gesture == "point" else "presented object"
-        elif potential and (end - self.detail_candidate[1] >= self.hold or continuing):
+        elif potential and (end >= confirmed_at or continuing):
             ident = potential
             if not continuing:
-                self.selection_onset = (self.detail_candidate[1] + self.hold,
+                self.selection_onset = (confirmed_at,
                                      ("overview", area_ids, [wide], "waiting for sustained contact", .25))
             target, confidence = targets[ident], self.smoothed[ident]
             reason = "sustained support for the selected target"
