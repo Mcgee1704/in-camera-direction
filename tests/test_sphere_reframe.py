@@ -78,6 +78,18 @@ class ValidationTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
 class RenderTests(unittest.TestCase):
+    def test_stacked_layout_preserves_camera_order_and_total_height(self):
+        layout = {"kind": "stacked", "views": [PROJECTION | {"yaw": 25}, PROJECTION | {"yaw": 180}]}
+        graph = sphere_reframe.compile_layout(layout, width=WIDTH, height=HEIGHT, fps=FPS, duration=1)
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-filter_complex_threads", "1",
+                                       "-f", "lavfi", "-i", PANORAMA, "-filter_complex", graph,
+                                       "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "-"])
+        self.assertEqual(len(raw), FPS * FRAME_BYTES)
+        for frame in frames(raw):
+            red, green, blue = pixel(frame, y=13)
+            self.assertGreater(red, max(green, blue) + 100)
+            self.assertGreater(min(pixel(frame, y=40)), 220)
+
     def test_static_pose_looks_right_and_up(self):
         neutral = frames(render({}))[0]
         right = frames(render({"yaw": 40}))[0]

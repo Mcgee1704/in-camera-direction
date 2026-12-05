@@ -119,7 +119,7 @@ def camera_context(segment):
     if layout is None and "reframe" not in segment:
         return None
     kind = layout["kind"] if layout is not None else "single"
-    if kind not in ("single", "split", "inset"):
+    if kind not in ("single", "split", "stacked", "inset"):
         raise ValueError("Unknown camera layout.")
     output = {"layout": kind, "views": []}
     if kind == "inset":

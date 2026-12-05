@@ -175,6 +175,10 @@ def compile_layout(layout, *, width, height, fps, duration, normalized=False):
         left = width // 4 * 2
         dimensions = ((left, height), (width - left, height))
         combine = "hstack=inputs=2"
+    elif kind == "stacked":
+        top = height // 4 * 2
+        dimensions = ((width, top), (width, height - top))
+        combine = "vstack=inputs=2"
     elif kind == "inset":
         dimensions = ((width, height), (width // 6 * 2, height // 6 * 2))
         corner = layout["corner"]
