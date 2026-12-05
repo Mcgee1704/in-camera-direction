@@ -140,7 +140,15 @@ class FinishingWorkflowTests(unittest.TestCase):
             subprocess.run([sys.executable, CLI, "render", edit, "--check-direction-audio",
                             "--output", reviewed], check=True, capture_output=True)
             audience = decode(reviewed)[::2]
-            self.assertEqual(len(audience), 7 * RATE)
+            audio_stream = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                "stream=duration_ts,time_base", "-of", "json", reviewed,
+            ]))["streams"][0]
+            self.assertEqual((audio_stream["time_base"], audio_stream["duration_ts"]), ("1/48000", 7 * RATE))
+            # Some AAC decoders emit the remainder of the final 1024-sample
+            # packet after the track's declared presentation end.
+            self.assertGreaterEqual(len(audience), 7 * RATE)
+            self.assertLess(len(audience), 7 * RATE + 1024)
             self.assertGreater(tone_level(reference[::2], 7.89, 7.95, 3100), 2000)
             for first, last in [(0.02, 0.1), (4.02, 4.1), (6.805, 6.87), (6.89, 6.95)]:
                 self.assertGreater(tone_level(audience, first, last, 517), 400)
