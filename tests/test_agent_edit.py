@@ -72,6 +72,34 @@ class AgentPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "recorded parent has changed"):
                 revision_context(child, include_parent=True)
 
+    def test_parent_camera_decision_requires_matching_plan_and_filters_private_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent, child = (Path(directory) / name for name in ("before", "after"))
+            for base in (parent, child):
+                base.mkdir()
+                review = {"status": "preview_ready", "timeline": "timeline.json"}
+                if base == child:
+                    review["parent"] = "../before"
+                (base / "review.json").write_text(json.dumps(review))
+                shot = {"clip": "private source", "source_range": [0, 1], "start_seconds": 0, "end_seconds": 1}
+                (base / "timeline.json").write_text(json.dumps({"segments": [shot]}))
+                shot.update(framing_diagnostics={"reason": "requested field-of-view adjustment",
+                                                 "hfov_delta": -20, "note": "private comment"})
+                (base / "preview-plan.json").write_text(json.dumps({"segments": [shot]}))
+            changes = {"segments": [{"from": 0}]}
+            def handoff():
+                (child / "changes.json").write_text(json.dumps(changes))
+                return revision_context(child, include_camera=True, include_parent_shots=True)
+            self.assertNotIn("parent_camera_decision", handoff()["segments"][0])
+            changes["parent_preview_sha256"] = revision_context(parent)["parent_preview_sha256"]
+            result = handoff()
+            self.assertEqual(result["segments"][0]["parent_camera_decision"],
+                             {"reason": "requested field-of-view adjustment", "hfov_delta": -20})
+            self.assertNotIn("private", json.dumps(result))
+            (parent / "preview-plan.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "recorded parent has changed"):
+                handoff()
+
     def test_transition_handoff_returns_only_validated_join_fields_and_measured_frames(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

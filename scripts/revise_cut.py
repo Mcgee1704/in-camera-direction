@@ -93,6 +93,10 @@ def camera_decision(segment):
     if not isinstance(reason, str) or reason not in PUBLIC_CAMERA_REASONS:
         return None
     decision = {"reason": reason}
+    if reason == "requested field-of-view adjustment":
+        delta = diagnostics.get("hfov_delta")
+        if type(delta) in (int, float) and 0 < abs(delta) <= 112:
+            decision["hfov_delta"] = delta
     evidence = diagnostics.get("worksite_evidence")
     if isinstance(evidence, dict):
         # Earlier plans could pair a pointed view with observations from another object.
@@ -183,7 +187,7 @@ def timeline_context(base):
                               "segments": shots}
 
 
-def parent_cut_context(base, review, timeline, shots):
+def parent_cut_context(base, review, timeline, shots, include_camera=False):
     if "parent" not in review:
         return None
     parent = (base / review["parent"]).resolve()
@@ -192,8 +196,10 @@ def parent_cut_context(base, review, timeline, shots):
     parent_review, parent_timeline, parent_context = timeline_context(parent)
     changes = json.loads((base / "changes.json").read_bytes())
     recorded = review.get("parent_fingerprints", {})
+    parent_plan = None
     if "parent_preview_sha256" in recorded or "parent_preview_sha256" in changes:
-        parent_context["parent_preview_sha256"] = hashlib.sha256((parent / "preview-plan.json").read_bytes()).hexdigest()
+        raw_plan = (parent / "preview-plan.json").read_bytes()
+        parent_context["parent_preview_sha256"] = hashlib.sha256(raw_plan).hexdigest()
     if "parent_film_sha256" in recorded or "parent_film_sha256" in changes:
         parent_context["parent_film_sha256"] = file_sha256(parent / parent_review["preview"])
     checked = []
@@ -203,6 +209,8 @@ def parent_cut_context(base, review, timeline, shots):
                 raise ValueError(f"The recorded parent has changed ({key}).")
         if key in changes or key in recorded:
             checked.append(key)
+    if include_camera and "parent_preview_sha256" in checked:
+        parent_plan = json.loads(raw_plan)["segments"]
     original = parent_timeline["segments"]
     kept = set()
     for entry, current, shot in zip(changes["segments"], timeline["segments"], shots, strict=True):
@@ -216,6 +224,12 @@ def parent_cut_context(base, review, timeline, shots):
         if type(index) is not int or not 0 <= index < len(original) or original[index]["clip"] != current["clip"]:
             raise ValueError("The revision refers to a different parent shot.")
         shot["parent_segment"] = index
+        if parent_plan is not None:
+            if len(parent_plan) != len(original) or parent_plan[index]["clip"] != current["clip"]:
+                raise ValueError("The parent camera plan and timeline refer to different segments.")
+            previous_decision = camera_decision(parent_plan[index])
+            if previous_decision:
+                shot["parent_camera_decision"] = previous_decision
         kept.add(index)
     omitted = [shot for shot in parent_context["segments"] if shot["from"] not in kept]
     return {"base": str(parent), "fingerprints_checked": checked, "omitted": omitted}
@@ -320,7 +334,7 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
             if include_sound:
                 shot["sound"] = sound_context(segment, plan["clips"][segment["clip"]], shot["source_seconds"])
     if include_parent or include_parent_shots:
-        parent = parent_cut_context(base, review, timeline, shots)
+        parent = parent_cut_context(base, review, timeline, shots, include_camera)
         if include_parent_shots and parent is not None:
             del parent["base"]
             for shot in shots:
