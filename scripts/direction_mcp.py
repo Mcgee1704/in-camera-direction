@@ -6,6 +6,7 @@
 
 from array import array
 import base64
+from functools import lru_cache
 import hashlib
 import io
 import json
@@ -22,15 +23,16 @@ import wave
 from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from audio_comparison import compare_audio_protection as compare_protection
+from audio_finish import source_clock_filter
 from auto_reframe import TILE_FOV, TILE_YAWS, tile_sheet_filters
-from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
+from dialogue_edges import locate_dialogue, shared_phrase_locations, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
 from edit_timeline import frame_sources
 from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
-from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript, sample_jpeg
+from source_evidence import NATIVE_360_EXTENSIONS, file_sha256, probe_media, read_source_transcript, sample_jpeg
 from video_script_injection import timed_words, tokens, word_entries
 from sphere_reframe import compile_reframe
 
@@ -70,6 +72,13 @@ def direction_editor() -> str:
 def inspect_footage(source: str, output: str) -> str:
     """Inventory a footage folder and sample frames. Return the inventory path in a fresh directory."""
     return run_edit("inspect", source, "--output", output, "--hash")
+
+
+@server.tool()
+def restore_sources(inventory: str, candidates: str, output: str) -> str:
+    """Copy SHA-256 matched originals from an approved search directory into a fresh media folder.
+    Place output at the original relative location expected by the transferred edit workspace."""
+    return run_edit("restore-sources", inventory, candidates, "--output", output)
 
 
 def inventory_sources(inventory):
@@ -162,17 +171,28 @@ def get_source_audio(source: str, inventory: str, clip: str, start_seconds: floa
     seek = max(0, first // rate - 1)
     # A video-keyframe seek can discard earlier microphone packets in Matroska.
     # Decode from the container origin while the preroll precedes the first picture.
-    if seek:
-        _, video, _ = probe_media(path, format_whitelist=SOURCE_FORMATS)
-        if seek < video.get("start_offset_seconds", 0):
-            seek = 0
+    _, video, audio = probe_media(path, format_whitelist=SOURCE_FORMATS)
+    if seek < video.get("start_offset_seconds", 0):
+        seek = 0
+    native_rate = int(audio[0]["sample_rate"])
+    filters = []
+    if native_rate != rate:
+        # Keep the original clock and silence unapproved neighbours before
+        # resampling. Trimming only the converted signal would mix them in.
+        begin = math.ceil((start - seek) * native_rate)
+        stop = math.floor((end - seek) * native_rate)
+        if begin >= stop:
+            raise ValueError("Select at least one complete source sample.")
+        filters.extend([source_clock_filter(native_rate), "aformat=channel_layouts=stereo",
+                        f"aeval=exprs='if(between(n,{begin},{stop - 1}),val(ch),0)':c=same"])
     seek_args = ["-ss", str(seek)] if seek else []
     offset = seek * rate
+    filters.extend([source_clock_filter(rate), f"atrim=start_sample={first-offset}:end_sample={last-offset}"])
     result = subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", *seek_args, "-protocol_whitelist", "file",
         "-format_whitelist", SOURCE_FORMATS, "-i", str(path),
         "-map", "0:a:0", "-vn", "-af",
-        f"aresample={rate}:async=1:first_pts=0,atrim=start_sample={first-offset}:end_sample={last-offset}",
+        ",".join(filters),
         "-ac", "2", "-f", "s16le", "pipe:1",
     ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     if result.returncode or len(result.stdout) != (last - first) * 4:
@@ -237,20 +257,35 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
 
 
 @server.tool()
+def track_interview_pair(source: str, seeds: list[dict], output: str) -> str:
+    """Track two people on a stitched panorama. On the first frame mark both on the same
+    110-degree tile with id, kind="person", tile and normalized bbox [left, top, right, bottom].
+    Return a new server-side observations file for first_cut. Requires NumPy and FFmpeg."""
+    from track_interview import write_observations
+    return write_observations(Path(source), seeds, Path(output))
+
+
+@server.tool()
 def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | None = None,
               editorial_plan: str | dict | None = None, opening: str = "direction on",
               closing: str = "back to filming", expect_direction: list[str] | None = None,
               stitched: list[str] | None = None, observations: dict[str, str | dict] | None = None,
               vision_model: str | None = None, interview_pair: list[str] | None = None,
               eye_distance: float = 1, expect_direction_count: dict[str, int] | None = None,
-              framing_plans: dict[str, str] | None = None) -> str:
+              framing_plans: dict[str, str] | None = None, size: str | None = None,
+              fps: int | None = None) -> str:
     """Render a verified preview. Pass transcripts as a server directory or timed-word objects keyed by catalog clip ID.
     Pass editorial decisions and per-clip observations as JSON objects or server file paths.
     framing_plans maps source-relative names to existing auto-reframe plan paths on the server.
+    size (e.g. 360x640) and fps select delivery dimensions and frame rate.
     eye_distance is the assumed camera-to-eyes distance in metres for panorama framing.
     """
     args = ["first-cut", source, "--output", output, "--hash", "--opening", opening, "--closing", closing]
     args.extend(["--eye-distance", str(eye_distance)])
+    if size is not None:
+        args.extend(["--size", size])
+    if fps is not None:
+        args.extend(["--fps", str(fps)])
     for filename, path in (framing_plans or {}).items():
         args.extend(["--framing-plan", filename, path])
     inline = isinstance(editorial_plan, dict)
@@ -292,10 +327,10 @@ def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | Non
 def get_revision_context(base: str, include_camera: bool = False, include_sound: bool = False,
                          include_sync: bool = False, include_joins: bool = False, include_parent: bool = False,
                          include_film_hash: bool = False, include_request: bool = False,
-                         include_effects: bool = False) -> dict:
-    """Return source and film times. Optionally include camera geometry, ordered picture effects, sound levels, matched camera times, available roll frames, transitions with film frame ranges, the rendered movie checksum, approved previous request text and interpretation, or the preceding workspace with retained and omitted shot indices."""
+                         include_effects: bool = False, include_parent_shots: bool = False) -> dict:
+    """Return source and film times. Optionally include camera geometry, ordered picture effects, sound levels, matched camera times, available roll frames, transitions with film frame ranges, the rendered movie checksum, approved previous request text and interpretation, or the preceding workspace with retained and omitted shot indices. Use include_parent_shots for the mapping without the local path or inventory IDs."""
     return revision_context(Path(base), include_camera, include_sound, include_sync, include_joins, include_parent,
-                            include_film_hash, include_request, include_effects)
+                            include_film_hash, include_request, include_effects, include_parent_shots)
 
 
 @server.tool()
@@ -401,16 +436,38 @@ def preview_transcripts(workspace, timeline, review):
         yield clip, transcript
 
 
+def verified_shared_locations(workspace, review, timeline, occurrences, timing):
+    clips = load_json(workspace / "preview-plan.json")["clips"]
+    approved = {key: merge_ranges(value.get("direction_review", {}).get("approved", []))
+                for key, value in clips.items()}
+    rows = {r["clip"]: r for r in inventory_sources(workspace / review["inventory"])}
+    root = (workspace / review["source_root"]).resolve()
+
+    @lru_cache(maxsize=None)
+    def audio_identity(clip):
+        source, _ = check_source(rows[clip], root)
+        command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-copyts", "-start_at_zero",
+                   "-protocol_whitelist", "file", "-format_whitelist", SOURCE_FORMATS,
+                   "-i", str(source), "-map", "0:a:0", "-af", source_clock_filter(48000),
+                   "-ac", "2", "-c:a", "pcm_f32le", "-f", "hash", "-hash", "sha256", "-"]
+        return subprocess.check_output(command, stderr=subprocess.DEVNULL).strip()
+
+    for hit in shared_phrase_locations(timeline, occurrences, approved, audio_identity):
+        for part in hit["source_parts"]:
+            part.update(timing[part["clip"]])
+        yield hit
+
+
 @server.tool()
-def find_preview_phrase(base: str, phrase: str) -> dict:
-    """Locate an approved exact phrase in the cut's original dialogue. Return times without transcript text."""
+def find_preview_phrase(base: str, phrase: str, verify_shared_audio: bool = False) -> dict:
+    """Locate an audible phrase. Set verify_shared_audio to check across reviewed synchronous camera cuts."""
     preview, timeline = reviewed_preview(base)
     workspace = preview.parent
     query = tokens(phrase)
     if not query:
         raise ValueError("Supply a phrase containing words.")
     review = load_json(workspace / "review.json")
-    matches, missing, timing = {}, [], {}
+    matches, missing, timing, occurrences = {}, [], {}, {}
     for clip, transcript in preview_transcripts(workspace, timeline, review):
         if transcript is None:
             missing.append(clip)
@@ -418,17 +475,23 @@ def find_preview_phrase(base: str, phrase: str) -> dict:
         timing[clip] = word_timing_metadata(transcript)
         words = list(timed_words(transcript))
         labels = [word[0] for word in words]
-        matches[clip] = [(words[i][1], max(word[2] for word in words[i:i + len(query)]))
-                         for i, label in enumerate(labels) if label == query[0] and labels[i:i + len(query)] == query]
+        hits = [words[i:i + len(query)] for i, label in enumerate(labels)
+                if label == query[0] and labels[i:i + len(query)] == query]
+        matches[clip] = [(hit[0][1], max(word[2] for word in hit)) for hit in hits]
+        if verify_shared_audio:
+            occurrences[clip] = {tuple((word[1], word[2]) for word in hit) for hit in hits}
     locations = locate_dialogue(timeline, matches)
     for location in locations:
         location.update(timing[location["clip"]])
+    if verify_shared_audio and review.get("direction_audio_checked") and len(occurrences) > 1:
+        locations.extend(verified_shared_locations(workspace, review, timeline, occurrences, timing))
+        locations.sort(key=lambda hit: hit["film_seconds"])
     return {"matches": locations, "missing_transcripts": missing}
 
 
 @server.tool()
-def get_reviewed_dialogue(base: str) -> dict:
-    """Return transcript words wholly inside approved original sound in a sound-reviewed film, in film order."""
+def get_reviewed_dialogue(base: str, verify_shared_audio: bool = False) -> dict:
+    """Return approved dialogue in film order. Set verify_shared_audio to recover words split across synchronous cameras."""
     preview, timeline = reviewed_preview(base)
     workspace = preview.parent
     review = load_json(workspace / "review.json")
@@ -436,6 +499,7 @@ def get_reviewed_dialogue(base: str) -> dict:
         raise ValueError("Choose a workspace with reviewed original audio from export_reviewed_cut.")
     clips = load_json(workspace / "preview-plan.json")["clips"]
     labels, timing, missing = {}, {}, []
+    shared_labels = {}
     for clip, transcript in preview_transcripts(workspace, timeline, review):
         if transcript is None:
             missing.append(clip)
@@ -443,15 +507,28 @@ def get_reviewed_dialogue(base: str) -> dict:
         approved = merge_ranges(clips[clip].get("direction_review", {}).get("approved", []))
         timing[clip] = word_timing_metadata(transcript)
         words = {}
+        shared_words = {}
         for start, end, label in word_entries(transcript):
+            if verify_shared_audio:
+                shared_words.setdefault(((start, end),), []).append(label)
             if any(a <= start < end <= b for a, b in approved):
                 words.setdefault((start, end), []).append(label)
         labels[clip] = words
+        if verify_shared_audio:
+            shared_labels[clip] = shared_words
     words = []
     for location in locate_dialogue(timeline, labels):
         clip = location["clip"]
         for label in labels[clip][tuple(location["source_seconds"])]:
             words.append({**location, "word": label, **timing[clip]})
+    if len(shared_labels) > 1:
+        for location in verified_shared_locations(workspace, review, timeline, shared_labels, timing):
+            parts = location["source_parts"]
+            key = ((parts[0]["source_seconds"][0], parts[-1]["source_seconds"][1]),)
+            agreed = shared_labels[parts[0]["clip"]][key]
+            if all(shared_labels[p["clip"]][key] == agreed for p in parts):
+                words.extend({**location, "word": word} for word in agreed)
+        words.sort(key=lambda word: word["film_seconds"])
     return {"words": words, "missing_transcripts": missing}
 
 
@@ -563,6 +640,21 @@ def wav_content(samples: bytes, rate: int, channels: int) -> AudioContent:
                         data=base64.b64encode(buffer.getvalue()).decode("ascii"))
 
 
+@server.tool()
+def get_revision_transcript(request_audio: str, transcript: str) -> dict:
+    """Read an approved saved transcript after matching its audio_sha256 to the original recording."""
+    recording = Path(request_audio)
+    if not recording.is_file():
+        raise ValueError("Choose the original feedback recording.")
+    document = load_json(Path(transcript))
+    if not isinstance(document, dict) or not isinstance(document.get("text"), str) or not document["text"].strip():
+        raise ValueError("Expected a revision transcript with nonempty text.")
+    digest = file_sha256(recording)
+    if document.get("audio_sha256") != digest:
+        raise ValueError("The saved transcript does not match the feedback recording.")
+    return {"text": document["text"], "audio_sha256": digest}
+
+
 @server.tool(structured_output=False)
 def get_revision_audio(request_audio: str) -> AudioContent:
     """Return a creator-approved feedback recording (up to two minutes) for an audio-capable client."""
@@ -628,38 +720,48 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
     edit = destination / "edit.json"
     edit.write_text(json.dumps(plan, indent=2), encoding="utf-8")
     movie = destination / "film.mp4"
-    run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
     report = destination / "export-check.json"
     size = "x".join(map(str, plan["delivery"]["output_size"]))
-    run_edit("verify-export", str(movie), *framing_check_flags(plan), "--relative-source", "--size", size, "--fps", str(timeline["fps"]),
-             "--duration", str(timeline["duration_seconds"]), "--output", str(report))
-    verification = json.loads(report.read_bytes())
-    # Keep a revision-ready workspace around the same media export.
-    (destination / "preview-plan.json").write_bytes(edit.read_bytes())
-    mapping = load_json(movie.with_suffix(".timeline.json"))
-    repairs = {clip: [{"start": r["start"], "end": r["end"], "reason": "ambience_replacement"}
-                      for r in data.get("ambience", [])] for clip, data in plan["clips"].items()}
-    inventory_path = (workspace / review["inventory"]).resolve()
-    transcripts = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
-                   else inventory_path.parent.parent / "transcripts")
-    final_review = {**review, "direction_audio_checked": True, "preview": movie.name,
-                    "timeline": movie.with_suffix(".timeline.json").name, "technical_review": report.name,
-                    "parent": os.path.relpath(workspace, destination),
-                    "inventory": os.path.relpath(inventory_path, destination),
-                    "source_root": os.path.relpath(source_root, destination),
-                    "transcripts": os.path.relpath(transcripts, destination),
-                    "dialogue_review": review_dialogue_edges(mapping, transcripts, load_json),
-                    "audio_withheld_in_preview": withheld_in_segments(repairs, plan["segments"])}
-    for key in ("editorial_review", "request_transcript"):
-        if key in review:
-            final_review[key] = os.path.relpath(workspace / review[key], destination)
-    changes = {"version": 1, "request": "Apply the reviewed soundtrack.",
-               "parent_preview_sha256": parent_preview_sha256,
-               "parent_timeline_sha256": revision_context(workspace)["parent_timeline_sha256"],
-               "segments": [{"from": i} for i in range(len(plan["segments"]))]}
-    final_review["parent_fingerprints"] = {key: changes[key] for key in ("parent_timeline_sha256", "parent_preview_sha256")}
-    (destination / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
-    (destination / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix=".verify-", dir=destination) as folder:
+        staged = Path(folder) / movie.name
+        staged_report = staged.parent / report.name
+        run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(staged))
+        try:
+            run_edit("verify-export", str(staged), *framing_check_flags(plan), "--relative-source",
+                     "--size", size, "--fps", str(timeline["fps"]),
+                     "--duration", str(timeline["duration_seconds"]), "--output", str(staged_report))
+        finally:
+            if staged_report.is_file():
+                staged_report.rename(report)
+        verification = json.loads(report.read_bytes())
+        staged.with_suffix(".timeline.json").rename(movie.with_suffix(".timeline.json"))
+        # Keep a revision-ready workspace around the same media export.
+        (destination / "preview-plan.json").write_bytes(edit.read_bytes())
+        mapping = load_json(movie.with_suffix(".timeline.json"))
+        repairs = {clip: [{"start": r["start"], "end": r["end"], "reason": "ambience_replacement"}
+                          for r in data.get("ambience", [])] for clip, data in plan["clips"].items()}
+        inventory_path = (workspace / review["inventory"]).resolve()
+        transcripts = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
+                       else inventory_path.parent.parent / "transcripts")
+        final_review = {**review, "direction_audio_checked": True, "preview": movie.name,
+                        "timeline": movie.with_suffix(".timeline.json").name, "technical_review": report.name,
+                        "parent": os.path.relpath(workspace, destination),
+                        "inventory": os.path.relpath(inventory_path, destination),
+                        "source_root": os.path.relpath(source_root, destination),
+                        "transcripts": os.path.relpath(transcripts, destination),
+                        "dialogue_review": review_dialogue_edges(mapping, transcripts, load_json),
+                        "audio_withheld_in_preview": withheld_in_segments(repairs, plan["segments"])}
+        for key in ("editorial_review", "request_transcript"):
+            if key in review:
+                final_review[key] = os.path.relpath(workspace / review[key], destination)
+        changes = {"version": 1, "request": "Apply the reviewed soundtrack.",
+                   "parent_preview_sha256": parent_preview_sha256,
+                   "parent_timeline_sha256": revision_context(workspace)["parent_timeline_sha256"],
+                   "segments": [{"from": i} for i in range(len(plan["segments"]))]}
+        final_review["parent_fingerprints"] = {key: changes[key] for key in ("parent_timeline_sha256", "parent_preview_sha256")}
+        (destination / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
+        (destination / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
+        os.link(staged, movie)
     return {"movie": str(movie), "plan": str(edit), "timeline": str(movie.with_suffix(".timeline.json")),
             "verification": str(report), "status": verification["status"], "warnings": verification["warnings"]}
 

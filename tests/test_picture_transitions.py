@@ -1,7 +1,9 @@
+import json
 import math
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,6 +95,42 @@ class RenderTests(unittest.TestCase):
         self.assertAlmostEqual(self.sample(pcm, 20), -6554, delta=16)
         self.assertAlmostEqual(self.sample(pcm, 30.5), 1638, delta=16)
         self.assertAlmostEqual(self.sample(pcm, 32), 9830, delta=16)
+
+    def test_withheld_outgoing_audio_cannot_enter_export_through_crossfade(self):
+        # The two originals differ only in the outgoing quarter-second overlap.
+        changed = self.folder / "marked-tail.mkv"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-i", self.pieces[0], "-f", "lavfi", "-i",
+            f"aevalsrc='if(lt(n,36000),0.1,-0.5)':s={SAMPLE_RATE}:d=1:c=stereo",
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "pcm_s16le", changed,
+        ], check=True)
+        boundary = 36000 * 4
+        baseline = self.read_audio(self.pieces[0])
+        marked = self.read_audio(changed)
+        self.assertEqual(baseline[:boundary], marked[:boundary])
+        self.assertNotEqual(baseline[boundary:], marked[boundary:])
+        cli = Path(__file__).resolve().parents[1] / "scripts/video_script_injection.py"
+        for protected in (False, True):
+            rendered = []
+            for source in (self.pieces[0], changed):
+                plan = {
+                    "version": 1,
+                    "clips": {"a": {"file": str(source), "mute": [[.75, 1]] if protected else []},
+                              "b": {"file": str(self.pieces[1]), "mute": []}},
+                    "segments": [{"clip": clip, "start": 0, "end": 1} for clip in ("a", "b")],
+                    "picture_joins": [join(0)],
+                }
+                path = self.folder / f"privacy-{protected}-{source.stem}.json"
+                path.write_text(json.dumps(plan))
+                output = path.with_suffix(".mp4")
+                subprocess.run([sys.executable, cli, "render", path, "--size", f"{WIDTH}x{HEIGHT}",
+                                "--fps", str(FPS), "--output", output], check=True, stdout=subprocess.DEVNULL)
+                rendered.append(self.read_audio(output))
+            if protected:
+                self.assertEqual(*rendered)
+                self.assertGreater(self.sample(rendered[0], 11), 1000)
+            else:
+                self.assertNotEqual(rendered[0][boundary:SAMPLE_RATE * 4], rendered[1][boundary:SAMPLE_RATE * 4])
 
     def test_hard_cut_fades_between_overlaps_dip_to_silence_at_the_correct_sample(self):
         output = self.folder / "mixed.mkv"

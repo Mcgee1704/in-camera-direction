@@ -195,6 +195,14 @@ class RepairTrackTests(unittest.TestCase):
         self.assertEqual(repaired[RATE // 2:RATE * 3 // 5], frames[RATE // 2:RATE * 3 // 5])
         self.assertEqual(repaired[RATE * 5 // 4:], [(0, 0)] * (RATE // 4))
 
+    def test_range_gain_uses_source_time_and_exclusive_end_on_both_channels(self):
+        self.write_source([(1000, -2000)] * 480)
+        filters = tone_filters({"gain_ranges": [{"start": 2.002, "end": 2.006, "gain_db": -6}]}, start=2)
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.source), "-af", ",".join(filters),
+                        str(self.output)], check=True)
+        result = self.read_output()
+        self.assertEqual(result, [(1000, -2000)] * 96 + [(501, -1002)] * 192 + [(1000, -2000)] * 192)
+
     def test_tone_filters_attenuate_out_of_band_sound_and_raise_midband_gain(self):
         frequencies = (100, 1_000, 8_000)
         signal = [round(sum(1_000 * math.sin(2 * math.pi * hz * frame / RATE)
