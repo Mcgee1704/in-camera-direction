@@ -97,10 +97,13 @@ class FinishingWorkflowTests(unittest.TestCase):
             decoded = []
             for level in (.7, -.7):
                 source = root / f"{level}.mkv"
+                # A 50 ms packet gap precedes the protected interval.
                 # Source samples 11025 through 33074 are the only difference.
                 sound = f"aevalsrc='if(between(n,11025,33074),{level},.1*sin(2*PI*370*t))':s=44100:d=1"
                 subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x32:r=24:d=1",
-                                "-f", "lavfi", "-i", sound, "-c:v", "libx264", "-c:a", "pcm_s16le", source],
+                                "-f", "lavfi", "-i", sound, "-af",
+                                "asetnsamples=n=441:p=0,aselect='not(between(t,.05,.099))'",
+                                "-c:v", "libx264", "-c:a", "pcm_s16le", source],
                                check=True)
                 plan = {"version": 1, "clips": {"a": {"file": source.name, "mute": [[.25, .75]]}},
                         "segments": [{"clip": "a", "start": 0, "end": 1}]}
@@ -115,7 +118,8 @@ class FinishingWorkflowTests(unittest.TestCase):
             samples = array("h", decoded[0])
             if sys.byteorder == "big":
                 samples.byteswap()
-            self.assertGreater(tone_level(samples, .05, .2, 370), 500)
+            self.assertLess(max(map(abs, samples[round(.065 * RATE):round(.085 * RATE)])), 8)
+            self.assertGreater(tone_level(samples, .12, .2, 370), 500)
             self.assertEqual(max(map(abs, samples[RATE // 3:2 * RATE // 3])), 0)
 
     def test_adjacent_fractional_split_preserves_picture_clock_and_sample_timed_sound(self):

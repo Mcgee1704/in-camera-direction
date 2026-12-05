@@ -18,7 +18,7 @@ if __package__:
     from .audio_comparison import compare_audio_protection
     from .ambience_candidates import add_ambience_candidates_command
     from .auto_reframe import add_auto_reframe_command
-    from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
+    from .audio_finish import SAMPLE_RATE, repair_track, source_clock_filter, tone_filters, validate_replacements
     from .audio_transitions import join_audio, validate_audio_joins
     from .direction_audio_review import validate_direction_audio_review
     from .edit_timeline import build_edit_timeline
@@ -37,7 +37,7 @@ else:
     from audio_comparison import compare_audio_protection
     from ambience_candidates import add_ambience_candidates_command
     from auto_reframe import add_auto_reframe_command
-    from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
+    from audio_finish import SAMPLE_RATE, repair_track, source_clock_filter, tone_filters, validate_replacements
     from audio_transitions import join_audio, validate_audio_joins
     from direction_audio_review import validate_direction_audio_review
     from edit_timeline import build_edit_timeline
@@ -358,7 +358,7 @@ def interval(bounds, duration):
 
 def segment_audio_filters(start, end, mutes, audio_effects):
     length = end - start
-    audio = ["aresample=48000:first_pts=0", "aformat=channel_layouts=stereo", "apad"]
+    audio = [source_clock_filter(SAMPLE_RATE), "aformat=channel_layouts=stereo", "apad"]
     overlaps = [
         f"(gte(t,{max(first - start, 0):.6f})*lt(t,{min(last - start, length):.6f}))"
         for first, last in mutes if first < end and start < last
@@ -518,7 +518,7 @@ def mask_before_resampling(source, rate, duration, mutes, output, storage):
         stop = math.ceil(Decimal(str(end)) * rate)
         intervals.append(f"between(n,{first},{stop - 1})")
     muted = "+".join(intervals)
-    filters = (f"aresample={rate}:first_pts=0,aformat=channel_layouts=stereo,"
+    filters = (f"{source_clock_filter(rate)},aformat=channel_layouts=stereo,"
                f"aeval=exprs='if({muted},0,val(ch))':c=same,aresample={SAMPLE_RATE}")
     storage.check(math.ceil(duration * SAMPLE_RATE) * 4 + 128)
     storage.run(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file",
@@ -528,7 +528,7 @@ def mask_before_resampling(source, rate, duration, mutes, output, storage):
 
 def source_audio_trim(start):
     # Restore the container clock before selecting samples from an unseeked input.
-    return f"aresample={SAMPLE_RATE}:first_pts=0,atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
+    return f"{source_clock_filter(SAMPLE_RATE)},atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
 
 
 def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, align=False):

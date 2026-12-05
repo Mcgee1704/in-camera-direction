@@ -22,6 +22,7 @@ import wave
 from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from audio_comparison import compare_audio_protection as compare_protection
+from audio_finish import source_clock_filter
 from auto_reframe import TILE_FOV, TILE_YAWS, tile_sheet_filters
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
@@ -172,7 +173,7 @@ def get_source_audio(source: str, inventory: str, clip: str, start_seconds: floa
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", *seek_args, "-protocol_whitelist", "file",
         "-format_whitelist", SOURCE_FORMATS, "-i", str(path),
         "-map", "0:a:0", "-vn", "-af",
-        f"aresample={rate}:async=1:first_pts=0,atrim=start_sample={first-offset}:end_sample={last-offset}",
+        f"{source_clock_filter(rate)},atrim=start_sample={first-offset}:end_sample={last-offset}",
         "-ac", "2", "-f", "s16le", "pipe:1",
     ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     if result.returncode or len(result.stdout) != (last - first) * 4:
