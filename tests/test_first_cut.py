@@ -37,6 +37,23 @@ class WithheldAudioReportTests(unittest.TestCase):
 
 
 class SoundRevisionTests(unittest.TestCase):
+    def test_adjust_source_replacement_once_across_reused_shots(self):
+        repair = {"start": 1, "end": 2, "donor_start": 3, "donor_gain_db": -1}
+        base = {"clips": {"A": {"ambience": [repair]}},
+                "segments": [{"clip": "A", "start": 0, "end": 4}] * 2}
+        change = {"from": 1, "source_seconds": 1.25, "gain_db_delta": -6}
+        changes = {"version": 1, "request": "Lower just the room tone",
+                   "segments": [{"from": 0}], "room_tone_gains": [change]}
+        revised = apply_changes(base, changes)
+        self.assertEqual(revised["clips"]["A"]["ambience"], [{**repair, "donor_gain_db": -7}])
+        self.assertEqual(repair["donor_gain_db"], -1)
+        for bad in ([change, {**change, "from": 0}], [{**change, "source_seconds": 2}],
+                    [{**change, "gain_db_delta": 15}]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                apply_changes(base, {**changes, "room_tone_gains": bad})
+        with self.assertRaises(ValueError):
+            apply_changes(base, {**changes, "segments": [{"from": 0, "start": 2}]})
+
     def test_relative_gain_preserves_other_sound_controls(self):
         original = {"clip": "A", "start": 0, "end": 4, "audio": {"gain_db": -2, "highpass_hz": 80}}
         base = {"segments": [original]}

@@ -31,6 +31,7 @@ class Replacement:
     end: int
     donor_start: int
     fade: int
+    donor_gain_db: float = 0
 
     @property
     def donor_end(self):
@@ -64,8 +65,8 @@ def validate_replacements(duration, replacements):
     required = {"start", "end", "donor_start"}
     for index, entry in enumerate(replacements, 1):
         name = f"replacement {index}"
-        if not isinstance(entry, dict) or not required <= entry.keys() <= required | {"fade"}:
-            raise ValueError(f"{name} requires start, end and donor_start, with optional fade")
+        if not isinstance(entry, dict) or not required <= entry.keys() <= required | {"fade", "donor_gain_db"}:
+            raise ValueError(f"{name} requires start, end and donor_start, with optional fade and donor_gain_db")
         start = _seconds(entry["start"], f"{name} start")
         end = _seconds(entry["end"], f"{name} end")
         donor = _seconds(entry["donor_start"], f"{name} donor_start")
@@ -74,8 +75,10 @@ def validate_replacements(duration, replacements):
             raise ValueError(f"{name} has an invalid time range")
 
         # Widen the removed span so partial sample frames at its edges are included.
+        gain = entry.get("donor_gain_db", 0)
+        tone_filters({"gain_db": gain})
         repair = Replacement(math.floor(start * SAMPLE_RATE), math.ceil(end * SAMPLE_RATE),
-                             round(donor * SAMPLE_RATE), round(fade * SAMPLE_RATE))
+                             round(donor * SAMPLE_RATE), round(fade * SAMPLE_RATE), gain)
         for label, first, last in (
             ("destination", repair.start - repair.fade, repair.end + repair.fade),
             ("donor", repair.donor_start - repair.fade, repair.donor_end + repair.fade),
@@ -110,12 +113,21 @@ def tone_filters(settings):
     return tuple(filters)
 
 
-def _copy_range(source, output, start, end):
+def _scaled_pcm(samples, gain):
+    if gain == 1:
+        return samples
+    result = bytearray(len(samples))
+    for index, (value,) in enumerate(struct.iter_unpack("<h", samples)):
+        struct.pack_into("<h", result, 2 * index, max(-32768, min(32767, round(value * gain))))
+    return result
+
+
+def _copy_range(source, output, start, end, gain=1):
     source.seek(start * FRAME_WIDTH)
     for position in range(start, end, CHUNK_FRAMES):
         frames = min(CHUNK_FRAMES, end - position)
         samples = source.read(frames * FRAME_WIDTH)
-        output.writeframesraw(samples.ljust(frames * FRAME_WIDTH, b"\0"))
+        output.writeframesraw(_scaled_pcm(samples, gain).ljust(frames * FRAME_WIDTH, b"\0"))
 
 
 def _require_donor_signal(donor, repair):
@@ -127,13 +139,13 @@ def _require_donor_signal(donor, repair):
     raise ValueError(f"replacement donor at {repair.donor_start / SAMPLE_RATE:g}s is silent")
 
 
-def _blend(source, donor, output, start, donor_start, frames, toward_donor):
+def _blend(source, donor, output, start, donor_start, frames, toward_donor, gain):
     source.seek(start * FRAME_WIDTH)
     donor.seek(donor_start * FRAME_WIDTH)
     for position in range(0, frames, CHUNK_FRAMES):
         count = min(CHUNK_FRAMES, frames - position)
         original = source.read(count * FRAME_WIDTH).ljust(count * FRAME_WIDTH, b"\0")
-        replacement = donor.read(count * FRAME_WIDTH)
+        replacement = _scaled_pcm(donor.read(count * FRAME_WIDTH), gain)
         mixed = bytearray(count * FRAME_WIDTH)
         pairs = zip(struct.iter_unpack("<hh", original), struct.iter_unpack("<hh", replacement))
         for offset, (original_frame, donor_frame) in enumerate(pairs):
@@ -181,13 +193,14 @@ def repair_track(source: Path, duration: float, replacements: list, output: Path
             position = 0
             for repair in repairs:
                 _require_donor_signal(donor, repair)
+                gain = 10 ** (repair.donor_gain_db / 20)
                 fade = repair.fade
                 _copy_range(original, track, position, repair.start - fade)
                 _blend(original, donor, track, repair.start - fade,
-                       repair.donor_start - fade, fade, toward_donor=True)
-                _copy_range(donor, track, repair.donor_start, repair.donor_end)
+                       repair.donor_start - fade, fade, toward_donor=True, gain=gain)
+                _copy_range(donor, track, repair.donor_start, repair.donor_end, gain)
                 _blend(original, donor, track, repair.end, repair.donor_end,
-                       fade, toward_donor=False)
+                       fade, toward_donor=False, gain=gain)
                 position = repair.end + fade
             _copy_range(original, track, position, frames)
         result.replace(output)

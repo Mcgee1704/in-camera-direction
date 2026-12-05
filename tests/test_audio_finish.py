@@ -43,7 +43,7 @@ class ReplacementValidationTests(unittest.TestCase):
         for changes in (
             {"start": False}, {"end": float("nan")}, {"start": .6},
             {"donor_start": -.1}, {"donor_start": 1.9}, {"fade": -.1},
-            {"fade": .3}, {"gain": 4}, {"end": "0.5"}, {"end": 10 ** 400},
+            {"fade": .3}, {"donor_gain_db": True}, {"donor_gain_db": 13}, {"gain": 4}, {"end": "0.5"}, {"end": 10 ** 400},
         ):
             with self.subTest(changes=changes):
                 with self.assertRaises(ValueError):
@@ -105,6 +105,20 @@ class RepairTrackTests(unittest.TestCase):
         self.assertNotEqual(repaired[end:end + fade], frames[end:end + fade])
         self.assertEqual(repaired[start:end], frames[donor:donor + end - start])
         self.assertGreater(sum(abs(left) for left, _ in repaired[start:end]) / (end - start), 500)
+
+    def test_donor_gain_also_scales_fades_and_leaves_original_level_intact(self):
+        frames = [(1600, -800)] * RATE
+        self.write_source(frames)
+        repair_track(self.source, 1, [
+            {"start": .25, "end": .5, "donor_start": .65, "fade": .01, "donor_gain_db": -6},
+        ], self.output)
+        output = self.read_output()
+        scaled = tuple(round(x * 10 ** (-6 / 20)) for x in frames[0])
+        self.assertEqual(output[RATE // 4:RATE // 2], [scaled] * (RATE // 4))
+        self.assertEqual(output[:11520], frames[:11520])
+        self.assertEqual(output[24480:], frames[24480:])
+        for i in (11760, 24240):
+            self.assertAlmostEqual(output[i][0], (1600 + scaled[0]) / 2, delta=2)
 
     def test_fractional_bounds_widen_to_contain_the_full_marked_span(self):
         frames = [ambience(frame) for frame in range(RATE)]
