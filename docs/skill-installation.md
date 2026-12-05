@@ -19,6 +19,8 @@ Project discovery of the packaged skill was verified with Codex CLI 0.174.0, Cla
 
 To test the packaged integration with an installed Claude Code client, run `uv run --with 'mcp>=1.12,<2' python tests/check_claude_client.py` from the repository. The check uses a temporary project and user configuration. It verifies skill and agent discovery and asks the client which editing tools it received over MCP. It finishes before submitting a provider request.
 
+To check an actual provider's editing decision, run `python tests/check_external_editor.py` from the repository. Give the printed two-shot brief to the selected hosted editor and save its raw JSON answer as `reply.json`. Run `python tests/check_external_editor.py reply.json` on the rendering machine. It generates synthetic pictures and tones, binds the reply to the parent cut, then compares source timing, all decoded pictures and both films’ decoded sound against a reference edit. Only the brief needs to leave the rendering machine. Keep the provider identity and raw answer with the result. A manually corrected answer is an assisted run.
+
 Render in an execution workspace where the footage is available and Python 3.11, FFmpeg and ffprobe can run. When a host only offers media interpretation and file generation, use the [editorial handoff](agent-handoff.md#hand-off-from-planning-only-environments) and render in a compatible workspace. Keep source media separate from the skill installation package.
 
 ## Editing agent and MCP tools
