@@ -364,6 +364,12 @@ class FirstCutTests(unittest.TestCase):
             selections = json.loads((version / revised_report["editorial_review"]).read_text())
             self.assertEqual(selections["summary"], revised_report["editorial_summary"])
             self.assertEqual(selections["interpretation"], "Use the selected panorama opening.")
+            self.assertNotIn("creator_revision", json.loads(run_cli("revision-context", version).stdout))
+            prior = json.loads(run_cli("revision-context", version, "--include-request").stdout)
+            self.assertEqual(prior["creator_revision"], {"request": revised_report["request"],
+                                                        "interpretation": selections["interpretation"]})
+            self.assertNotIn("creator_revision", json.loads(run_cli("revision-context", workspace,
+                                                                    "--include-request").stdout))
             self.assertEqual([(shot["file"], shot["start"], shot["end"])
                               for shot in selections["selected"]],
                              [(names[2], 0, 2.12), (names[0], .5, 1.5)])

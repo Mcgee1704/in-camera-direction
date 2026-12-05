@@ -162,9 +162,16 @@ def parent_cut_context(base, review, timeline, shots):
 
 
 def revision_context(base, include_camera=False, include_sound=False, include_sync=False, include_joins=False,
-                     include_parent=False, include_film_hash=False):
+                     include_parent=False, include_film_hash=False, include_request=False):
     """Project a verified timeline onto the numeric fields a remote planner needs."""
     review, timeline, context = timeline_context(base)
+    if include_request and isinstance(review.get("request"), str):
+        decision = {"request": review["request"]}
+        if review.get("editorial_review"):
+            editorial = json.loads((base / review["editorial_review"]).read_bytes())
+            if isinstance(editorial.get("interpretation"), str):
+                decision["interpretation"] = editorial["interpretation"]
+        context["creator_revision"] = decision
     if include_film_hash:
         context["parent_film_sha256"] = file_sha256(base / review["preview"])
     shots = context["segments"]
@@ -748,6 +755,7 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
 def add_revise_cut_command(commands, dispatch, read, save, check_source, transcribe_words):
     context = commands.add_parser("revision-context", help="Print timing-only JSON for a revision planner")
     context.add_argument("base", type=Path, help="Verified parent workspace")
+    context.add_argument("--include-request", action="store_true", help="Include the previous creator request and its recorded interpretation")
     context.add_argument("--include-film-hash", action="store_true", help="Hash the rendered movie for feedback on a screened copy")
     context.add_argument("--include-parent", action="store_true", help="Locate omitted shots and map retained shots to the preceding version")
     context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
@@ -756,7 +764,7 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     context.add_argument("--include-sync", action="store_true", help="Include source times of matched actions")
     context.set_defaults(handler=lambda args: print(json.dumps(
         revision_context(args.base, args.include_camera, args.include_sound, args.include_sync, args.include_joins,
-                         args.include_parent, args.include_film_hash), indent=2)))
+                         args.include_parent, args.include_film_hash, args.include_request), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")
