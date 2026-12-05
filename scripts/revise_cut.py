@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 if __package__:
+    from .source_evidence import file_sha256
     from .audio_transitions import validate_audio_joins
     from .picture_transitions import validate_picture_joins
     from .audio_finish import tone_filters
@@ -17,6 +18,7 @@ if __package__:
     from .first_cut import merge_ranges, render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
+    from source_evidence import file_sha256
     from audio_transitions import validate_audio_joins
     from picture_transitions import validate_picture_joins
     from audio_finish import tone_filters
@@ -133,13 +135,15 @@ def parent_cut_context(base, review, timeline, shots):
     parent = (base / review["parent"]).resolve()
     if parent == base.resolve():
         raise ValueError("The revision refers to itself as its parent.")
-    _, parent_timeline, parent_context = timeline_context(parent)
+    parent_review, parent_timeline, parent_context = timeline_context(parent)
     changes = json.loads((base / "changes.json").read_bytes())
     recorded = review.get("parent_fingerprints", {})
     if "parent_preview_sha256" in recorded or "parent_preview_sha256" in changes:
         parent_context["parent_preview_sha256"] = hashlib.sha256((parent / "preview-plan.json").read_bytes()).hexdigest()
+    if "parent_film_sha256" in recorded or "parent_film_sha256" in changes:
+        parent_context["parent_film_sha256"] = file_sha256(parent / parent_review["preview"])
     checked = []
-    for key in ("parent_timeline_sha256", "parent_preview_sha256"):
+    for key in ("parent_timeline_sha256", "parent_preview_sha256", "parent_film_sha256"):
         for document in (changes, recorded):
             if key in document and document[key] != parent_context.get(key):
                 raise ValueError(f"The recorded parent has changed ({key}).")
@@ -158,9 +162,11 @@ def parent_cut_context(base, review, timeline, shots):
 
 
 def revision_context(base, include_camera=False, include_sound=False, include_sync=False, include_joins=False,
-                     include_parent=False):
+                     include_parent=False, include_film_hash=False):
     """Project a verified timeline onto the numeric fields a remote planner needs."""
     review, timeline, context = timeline_context(base)
+    if include_film_hash:
+        context["parent_film_sha256"] = file_sha256(base / review["preview"])
     shots = context["segments"]
     if include_sync or include_joins:
         fps = timeline["fps"]
@@ -492,7 +498,7 @@ def protect_roll_audio(parent, preview, review, rows):
 def apply_changes(base, changes, rows=None):
     if not isinstance(changes, dict) or changes.get("version") != 1:
         raise ValueError("Expected a version 1 revision.")
-    if changes.keys() - {"version", "request", "segments", "roll_cut", "room_tone_gains", "picture_joins", "audio_joins", "parent_timeline_sha256", "parent_preview_sha256"}:
+    if changes.keys() - {"version", "request", "segments", "roll_cut", "room_tone_gains", "picture_joins", "audio_joins", "parent_timeline_sha256", "parent_preview_sha256", "parent_film_sha256"}:
         raise ValueError("Unexpected revision field.")
     entries = changes["segments"]
     if not isinstance(entries, list) or not entries:
@@ -671,7 +677,10 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
         "parent_preview_sha256": hashlib.sha256(preview_bytes).hexdigest(),
     }
     if isinstance(changes, dict):
-        for key, label in (("parent_timeline_sha256", "timeline"), ("parent_preview_sha256", "preview plan")):
+        if "parent_film_sha256" in changes:
+            parent_fingerprints["parent_film_sha256"] = file_sha256(base / review["preview"])
+        for key, label in (("parent_timeline_sha256", "timeline"), ("parent_preview_sha256", "preview plan"),
+                           ("parent_film_sha256", "film")):
             if key in changes and changes[key] != parent_fingerprints[key]:
                 raise ValueError(f"Revision refers to a different parent {label}.")
     revision = rebase_sources(apply_changes(editable, changes, rows), base, output, source_root, rows, check_source)
@@ -733,6 +742,7 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
 def add_revise_cut_command(commands, dispatch, read, save, check_source, transcribe_words):
     context = commands.add_parser("revision-context", help="Print timing-only JSON for a revision planner")
     context.add_argument("base", type=Path, help="Verified parent workspace")
+    context.add_argument("--include-film-hash", action="store_true", help="Hash the rendered movie for feedback on a screened copy")
     context.add_argument("--include-parent", action="store_true", help="Locate omitted shots and map retained shots to the preceding version")
     context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
     context.add_argument("--include-sound", action="store_true", help="Include shot and room-tone levels")
@@ -740,7 +750,7 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     context.add_argument("--include-sync", action="store_true", help="Include source times of matched actions")
     context.set_defaults(handler=lambda args: print(json.dumps(
         revision_context(args.base, args.include_camera, args.include_sound, args.include_sync, args.include_joins,
-                         args.include_parent), indent=2)))
+                         args.include_parent, args.include_film_hash), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")

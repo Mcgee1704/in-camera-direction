@@ -104,6 +104,8 @@ Have the planner copy both `parent_timeline_sha256` and `parent_preview_sha256` 
 beside `request` and `segments`. Apply that file with `revise-cut` in the
 workspace holding the originals. The renderer checks the supplied fingerprints before creating a revision. The preview-plan fingerprint distinguishes cuts with identical timing and different source hashes or camera and sound decisions. Legacy change files can still be applied.
 
+When reviewing an exported movie, use `revision-context --include-film-hash` or MCP `get_revision_context(include_film_hash=true)`. Compare `parent_film_sha256` with the SHA-256 of the exact file screened by the creator. Carry the matching value into the changes alongside the two plan fingerprints. This catches swapped exports even when the timeline and preview plan in the workspace are identical. A separately re-encoded viewing copy needs its own link back to the reviewed export.
+
 With MCP, pass the changes object itself as the `changes` argument to
 `revise_cut`, alongside `base` and a fresh `output` workspace on the server.
 This lets the planning client submit the decision without writing a file on
