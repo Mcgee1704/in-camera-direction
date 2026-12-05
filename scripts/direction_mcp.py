@@ -163,17 +163,28 @@ def get_source_audio(source: str, inventory: str, clip: str, start_seconds: floa
     seek = max(0, first // rate - 1)
     # A video-keyframe seek can discard earlier microphone packets in Matroska.
     # Decode from the container origin while the preroll precedes the first picture.
-    if seek:
-        _, video, _ = probe_media(path, format_whitelist=SOURCE_FORMATS)
-        if seek < video.get("start_offset_seconds", 0):
-            seek = 0
+    _, video, audio = probe_media(path, format_whitelist=SOURCE_FORMATS)
+    if seek < video.get("start_offset_seconds", 0):
+        seek = 0
+    native_rate = int(audio[0]["sample_rate"])
+    filters = []
+    if native_rate != rate:
+        # Keep the original clock and silence unapproved neighbours before
+        # resampling. Trimming only the converted signal would mix them in.
+        begin = math.ceil((start - seek) * native_rate)
+        stop = math.floor((end - seek) * native_rate)
+        if begin >= stop:
+            raise ValueError("Select at least one complete source sample.")
+        filters.extend([source_clock_filter(native_rate), "aformat=channel_layouts=stereo",
+                        f"aeval=exprs='if(between(n,{begin},{stop - 1}),val(ch),0)':c=same"])
     seek_args = ["-ss", str(seek)] if seek else []
     offset = seek * rate
+    filters.extend([source_clock_filter(rate), f"atrim=start_sample={first-offset}:end_sample={last-offset}"])
     result = subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", *seek_args, "-protocol_whitelist", "file",
         "-format_whitelist", SOURCE_FORMATS, "-i", str(path),
         "-map", "0:a:0", "-vn", "-af",
-        f"{source_clock_filter(rate)},atrim=start_sample={first-offset}:end_sample={last-offset}",
+        ",".join(filters),
         "-ac", "2", "-f", "s16le", "pipe:1",
     ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     if result.returncode or len(result.stdout) != (last - first) * 4:

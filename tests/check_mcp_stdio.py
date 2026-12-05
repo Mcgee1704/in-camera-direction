@@ -204,6 +204,26 @@ async def check():
             assert not late.isError, late.content
             with wave.open(io.BytesIO(base64.b64decode(late.content[1].data)), "rb") as excerpt:
                 assert excerpt.readframes(excerpt.getnframes()) == raw[117600 * 4:136800 * 4]
+            # Resampling an approved excerpt must not mix in adjacent private samples.
+            excerpts = []
+            for name, outside in (("plus", .7), ("minus", -.7)):
+                folder = root / name
+                folder.mkdir()
+                sound = f"aevalsrc='if(between(n,11025,22049),.15*sin(2*PI*370*t),{outside})':s=44100:d=1"
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x32:r=24:d=1",
+                                "-f", "lavfi", "-i", sound, "-c:v", "libx264", "-c:a", "pcm_s16le",
+                                str(folder / "example.mkv")], check=True)
+                inspected = await client.call_tool("inspect_footage", {"source": str(folder),
+                                                   "output": str(root / (name + "-inventory"))})
+                inventory = inspected.content[0].text
+                row, = json.loads(Path(inventory).read_bytes())["sources"]
+                response = await client.call_tool("get_source_audio", {"source": str(folder), "inventory": inventory,
+                                                  "clip": row["clip"], "start_seconds": .25, "end_seconds": .5})
+                assert not response.isError, response.content
+                with wave.open(io.BytesIO(base64.b64decode(response.content[1].data)), "rb") as excerpt:
+                    assert (excerpt.getnframes(), excerpt.getframerate(), excerpt.getnchannels()) == (12000, 48000, 2)
+                    excerpts.append(excerpt.readframes(12000))
+            assert any(excerpts[0]) and excerpts[0] == excerpts[1], "Unapproved audio influenced the excerpt"
             # Matroska seeks to the first video keyframe even for an input seek of zero.
             early_folder = root / "mic-before-picture"
             early_folder.mkdir()
