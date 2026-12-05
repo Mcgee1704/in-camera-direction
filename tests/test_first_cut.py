@@ -10,8 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.direction_audio_review import validate_direction_audio_review
 from scripts.first_cut import withheld_in_segments
-from scripts.revise_cut import apply_changes, request_changes
+from scripts.revise_cut import apply_changes, protect_roll_audio, request_changes
 
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.py"
@@ -34,6 +35,68 @@ class WithheldAudioReportTests(unittest.TestCase):
         self.assertEqual(report, {"A": [{**note, "end": 3},
                                         {**note, "start": 6, "end": 9}]})
         self.assertEqual(note["end"], 10)
+
+
+class RollCutTests(unittest.TestCase):
+    def setUp(self):
+        self.base = {"segments": [{"clip": "A", "start": 1, "end": 3},
+                                  {"clip": "B", "start": 4, "end": 7}]}
+        self.rows = {"A": {"duration_seconds": 4}, "B": {"duration_seconds": 8}}
+        self.change = {"version": 1, "request": "Move the switch", "segments": [{"from": 0}, {"from": 1}]}
+
+    def roll(self, delta, edge=0):
+        return apply_changes(self.base, {**self.change, "roll_cut": {"after_segment": edge, "seconds": delta}},
+                             self.rows)
+
+    def test_later_keeps_source_offset_and_moves_audio_join(self):
+        self.base["audio_joins"] = [{"after_segment": 0, "fade": .2}]
+        self.change["segments"][0]["gain_db_delta"] = -2
+        result = self.roll(1)
+        self.assertEqual([(s["start"], s["end"]) for s in result["segments"]], [(1, 4), (5, 7)])
+        self.assertEqual(result["audio_joins"], self.base["audio_joins"])
+
+    def test_roll_moves_dissolve_unless_explicitly_replaced(self):
+        self.base["picture_joins"] = [{"after_segment": 0, "duration": .2, "type": "dissolve"}]
+        self.assertEqual(self.roll(.5)["picture_joins"], self.base["picture_joins"])
+        self.change["picture_joins"] = []
+        self.assertEqual(self.roll(.5)["picture_joins"], [])
+
+    def test_invalid_edges_offsets_inventory_and_animation(self):
+        for edge, delta in ((1, 1), (-1, 1), (True, 1), (0, 0), (0, 1.2), (0, -2),
+                            (0, True), (0, float("nan")), (0, float("inf")), (0, .0123)):
+            with self.subTest(edge=edge, delta=delta), self.assertRaises(ValueError):
+                self.roll(delta, edge)
+        self.base["segments"][1]["start"] = .25
+        with self.assertRaisesRegex(ValueError, "source inventory"):
+            self.roll(-.5)
+        self.base["segments"][0]["effects"] = [{"type": "push_in"}]
+        with self.assertRaisesRegex(ValueError, "animated crop"):
+            self.roll(.5)
+
+    def test_another_parent_shot_and_reviewed_approval(self):
+        parent = {"segments": [{"clip": "A", "start": 0, "end": .5},
+                               {"clip": "A", "start": 1, "end": 2}]}
+        clip = {"mute": [[.4, .8]], "direction_review": {"approved": [[2, 2.2]]}}
+        preview = {"segments": [{"clip": "A", "start": 0, "end": 3}], "clips": {"A": clip}}
+        review = {"audio_withheld_in_preview": {}, "direction_audio_checked": True}
+        report = protect_roll_audio(parent, preview, review, {"A": {"audio": True}})
+        self.assertEqual(clip["mute"], [[.4, .8], [.8, 1], [2.2, 3]])
+        self.assertEqual([r["reason"] for r in report["A"]],
+                         ["parent_preview_mute", "new_source_audio_not_reviewed", "new_source_audio_not_reviewed"])
+
+    def test_checked_cut_revalidates_new_audio(self):
+        parent = {"segments": [{"clip": "A", "start": 1, "end": 2}]}
+        for approval_end in (2, 3):
+            with self.subTest(approval_end=approval_end):
+                clip = {"mute": [], "direction_review": {"approved": [[1, approval_end]]}}
+                preview = {"segments": [{"clip": "A", "start": 1, "end": 3}], "clips": {"A": clip}}
+                protect_roll_audio(parent, preview, {"audio_withheld_in_preview": {}, "direction_audio_checked": True},
+                                   {"A": {"audio": True}})
+                if approval_end == 3:
+                    validate_direction_audio_review(preview, {"A": 3}, {"A": True})
+                else:
+                    with self.assertRaisesRegex(ValueError, "needs a full ambience replacement"):
+                        validate_direction_audio_review(preview, {"A": 3}, {"A": True})
 
 
 class SoundRevisionTests(unittest.TestCase):
@@ -281,6 +344,27 @@ class FirstCutTests(unittest.TestCase):
             self.assertLess(peak(revised_samples, 2.3, 2.6), 20)
             self.assertGreater(peak(revised_samples, 2.91, 3), 1000)
             self.assertEqual(json.loads((version / "export-check.json").read_text())["status"], "passed")
+
+            # The panorama ends half a second earlier. Source A begins half a second earlier,
+            # including both a previously hidden direction cue and newly exposed original sound.
+            rolled = root / "rolled"
+            roll = {"version": 1, "request": "Switch half a second earlier",
+                    "segments": [{"from": 0}, {"from": 1}], "roll_cut": {"after_segment": 0, "seconds": -.5}}
+            change.write_text(json.dumps(roll))
+            result = run_cli("revise-cut", version, "--changes", change, "--output", rolled)
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+            self.assertEqual(json.loads((rolled / "changes.json").read_text()), roll)
+            mapping = json.loads((rolled / "preview.timeline.json").read_text())
+            previous = json.loads((version / "preview.timeline.json").read_text())
+            self.assertEqual(mapping["frame_count"], previous["frame_count"])
+            self.assertEqual(mapping["segments"][1]["start_frame"], previous["segments"][1]["start_frame"] - 12)
+            self.assertEqual([s["source_range"] for s in mapping["segments"]], [[0, 1.62], [0, 1.5]])
+            muted = json.loads((rolled / "review.json").read_text())["audio_withheld_in_preview"][ids[0]]
+            self.assertIn({"reason": "new_source_audio_not_reviewed", "start": 0, "end": .4}, muted)
+            self.assertIn({"reason": "parent_preview_mute", "start": .4, "end": .5}, muted)
+            samples = mono_samples(rolled / "preview.mp4")
+            self.assertLess(peak(samples, 1.74, 2.4), 20)
+            self.assertGreater(peak(samples, 2.95, 3.08), 1000)
 
             # An audio-only request with no recognized words must stop before model selection.
             voice = root / "feedback.wav"

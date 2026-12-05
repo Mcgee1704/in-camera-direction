@@ -5,19 +5,20 @@ import json
 import math
 import os
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 if __package__:
     from .audio_finish import tone_filters
     from .sphere_reframe import compile_layout, shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
-    from .first_cut import render_preview, withheld_in_segments
+    from .first_cut import merge_ranges, render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
     from audio_finish import tone_filters
     from sphere_reframe import compile_layout, shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
-    from first_cut import render_preview, withheld_in_segments
+    from first_cut import merge_ranges, render_preview, withheld_in_segments
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 
 
@@ -31,6 +32,8 @@ REVISION_SCHEMA = {
         "status": {"enum": ["ready", "unsupported"]},
         "reason": {"type": "string", "maxLength": 300},
         "order": {"type": "array", "items": {"type": "integer"}},
+        "roll_cut": {"type": "object", "required": ["after_segment", "seconds"],
+                     "properties": {"after_segment": {"type": "integer"}, "seconds": {"type": "number"}}},
         "adjustments": {
             "type": "array", "items": {
                 "type": "object", "required": ["from"],
@@ -169,6 +172,9 @@ def request_changes(port, model_tag, request, base, timeline, rows):
         "adjustments use the ORIGINAL from indexes from the inventory, never positions in "
         "the reordered list. Example: source index 0 is A, index 1 is B. For 'start with B and trim "
         "the first second off A', return order [1,0] and adjustments [{from:0,head_trim_seconds:1}]. "
+        "To move a cut between two views earlier or later while keeping their combined duration, "
+        "use roll_cut with after_segment (the outgoing zero-based position in order) and seconds "
+        "(negative for earlier, positive for later). Leave roll_cut absent for other edits. "
         "Leave untouched segments out of adjustments. To cut off time at a clip's "
         "beginning, use head_trim_seconds and omit the other time fields. For example, 'vorne eine "
         "Sekunde weg' or 'am Anfang eine Sekunde kürzen' means head_trim_seconds=1, with the original "
@@ -197,7 +203,9 @@ def request_changes(port, model_tag, request, base, timeline, rows):
     def validated_changes(response):
         entries = revision_entries(response, base["segments"])
         changes = {"version": 1, "request": request, "segments": entries}
-        apply_changes(base, changes)
+        if "roll_cut" in response:
+            changes["roll_cut"] = response["roll_cut"]
+        apply_changes(base, changes, rows)
         return changes
 
     response = revision_response(port, payload)
@@ -318,18 +326,82 @@ def revised_room_tone(base, segments, adjustments):
     return clips
 
 
-def apply_changes(base, changes):
+def roll_boundary(changes, entries, fps):
+    if "roll_cut" not in changes:
+        return None, 0
+    roll = changes["roll_cut"]
+    if not isinstance(roll, dict) or roll.keys() != {"after_segment", "seconds"}:
+        raise ValueError("A roll_cut requires after_segment and seconds.")
+    edge, delta = roll["after_segment"], roll["seconds"]
+    if type(edge) is not int or not 0 <= edge < len(entries) - 1:
+        raise ValueError("Choose a cut between two retained segments.")
+    if type(delta) not in (int, float) or not math.isfinite(delta) or delta == 0:
+        raise ValueError("Supply a finite, nonzero roll_cut offset in seconds.")
+    frames = delta * fps
+    if (not math.isfinite(frames) or round(frames) == 0
+            or not math.isclose(frames, round(frames), rel_tol=0, abs_tol=1e-7)):
+        raise ValueError(f"A roll_cut offset must span a whole number of output frames at {fps} fps.")
+    return edge, delta
+
+
+def uncovered(start, end, covered):
+    """Yield gaps in a source interval outside already classified ranges."""
+    for first, last in merge_ranges((a, b) for a, b in covered):
+        if start < min(first, end):
+            yield start, min(first, end)
+        start = max(start, last)
+        if start >= end:
+            break
+    if start < end:
+        yield start, end
+
+
+def protect_roll_audio(parent, preview, review, rows):
+    restrictions = {clip: list(spans) for clip, spans in review["audio_withheld_in_preview"].items()}
+    for clip_id, clip in preview["clips"].items():
+        if not rows[clip_id].get("audio"):
+            continue
+        reasons = restrictions.setdefault(clip_id, [])
+        known = [(span["start"], span["end"]) for span in reasons]
+        mutes = list(clip.get("mute", []))
+        for first, last in mutes:
+            reasons.extend({"start": a, "end": b, "reason": "parent_preview_mute"}
+                           for a, b in uncovered(first, last, known))
+        repairs = [(r["start"], r["end"]) for r in clip.get("ambience", [])]
+        for first, last in repairs:
+            reasons.extend({"start": a, "end": b, "reason": "ambience_replacement"}
+                           for a, b in uncovered(first, last, known))
+        covered = [(shot["start"], shot["end"]) for shot in parent["segments"] if shot["clip"] == clip_id]
+        covered.extend(mutes)
+        covered.extend(repairs)
+        if review.get("direction_audio_checked"):
+            covered.extend(clip["direction_review"]["approved"])
+        for shot in preview["segments"]:
+            if shot["clip"] != clip_id:
+                continue
+            for first, last in uncovered(shot["start"], shot["end"], covered):
+                mutes.append([first, last])
+                covered.append((first, last))
+                reasons.append({"start": first, "end": last, "reason": "new_source_audio_not_reviewed"})
+        # Keep existing mute edges intact: a reviewed ambience core may replace one exact mute.
+        clip["mute"] = sorted(mutes)
+    return restrictions
+
+
+def apply_changes(base, changes, rows=None):
     if not isinstance(changes, dict) or changes.get("version") != 1:
         raise ValueError("Expected a version 1 revision.")
-    if changes.keys() - {"version", "request", "segments", "room_tone_gains", "picture_joins", "audio_joins", "parent_timeline_sha256", "parent_preview_sha256"}:
+    if changes.keys() - {"version", "request", "segments", "roll_cut", "room_tone_gains", "picture_joins", "audio_joins", "parent_timeline_sha256", "parent_preview_sha256"}:
         raise ValueError("Unexpected revision field.")
     entries = changes["segments"]
     if not isinstance(entries, list) or not entries:
         raise ValueError("Choose at least one source segment for the revision.")
     if not isinstance(changes["request"], str) or not changes["request"].strip():
         raise ValueError("Record the creator's requested change.")
+    fps = base.get("delivery", {}).get("fps", 30)
+    roll_edge, roll_delta = roll_boundary(changes, entries, fps)
     segments = []
-    for entry in entries:
+    for index, entry in enumerate(entries):
         if not isinstance(entry, dict) or entry.keys() - EDIT_FIELDS:
             raise ValueError("Unexpected revision segment field.")
         position = entry.get("from")
@@ -340,6 +412,19 @@ def apply_changes(base, changes):
         if (any(type(value) not in (int, float) or not math.isfinite(value) for value in (start, end))
                 or not original["start"] <= start < end <= original["end"]):
             raise ValueError("Revision trims must stay inside the selected source segment.")
+        if roll_edge is not None and index in (roll_edge, roll_edge + 1):
+            field = "end" if index == roll_edge else "start"
+            if field in entry:
+                raise ValueError("A roll_cut and an explicit trim cannot set the same boundary.")
+            shifted = float(Decimal(str(original[field])) + Decimal(str(roll_delta)))
+            if field == "end":
+                end = shifted
+            else:
+                start = shifted
+            if rows is None or not 0 <= start < end <= rows[original["clip"]]["duration_seconds"]:
+                raise ValueError("Both rolled shots must have positive duration within their source inventory.")
+            if end - start < 1 / fps - 1e-8:
+                raise ValueError("Each rolled shot must span at least one output frame.")
         revised = {**original, "start": start, "end": end}
         trimmed = (start, end) != (original["start"], original["end"])
         camera_fields = entry.keys() & {"reframe", "spherical_layout", "hfov_delta"}
@@ -424,8 +509,9 @@ def apply_changes(base, changes):
             edge = left["from"]
             if edge not in by_edge or right["from"] != edge + 1:
                 continue
-            if (segments[index]["end"] == base["segments"][edge]["end"] and
-                    segments[index + 1]["start"] == base["segments"][edge + 1]["start"]):
+            unchanged = (segments[index]["end"] == base["segments"][edge]["end"]
+                         and segments[index + 1]["start"] == base["segments"][edge + 1]["start"])
+            if unchanged or index == roll_edge:
                 retained.append({**by_edge[edge], "after_segment": index})
         if retained:
             result[key] = retained
@@ -487,11 +573,14 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
         checksum = hashlib.sha256(preview_bytes).hexdigest()
         if changes["parent_preview_sha256"] != checksum:
             raise ValueError("Revision refers to a different parent preview plan.")
-    revision = rebase_sources(apply_changes(editable, changes), base, output, source_root, rows, check_source)
-    preview = rebase_sources(apply_changes(restricted, changes), base, output, source_root, rows, check_source)
+    revision = rebase_sources(apply_changes(editable, changes, rows), base, output, source_root, rows, check_source)
+    preview = rebase_sources(apply_changes(restricted, changes, rows), base, output, source_root, rows, check_source)
     if "room_tone_gains" not in changes and all(revision.get(key, []) == editable.get(key, [])
            for key in ("segments", "picture_joins", "audio_joins")):
         raise ValueError("The revision contains no changes to the current cut.")
+    restrictions = review["audio_withheld_in_preview"]
+    if "roll_cut" in changes:
+        restrictions = protect_roll_audio(restricted, preview, review, rows)
     output.mkdir(parents=True, exist_ok=False)
     save(output / "edit.json", revision)
     # Older review versions store their transcripts next to the original evidence folder.
@@ -499,6 +588,17 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                    else inventory.parent.parent / "transcripts")
     artifacts = render_preview(output, preview, dispatch, read, save, args.reserve_mib, transcripts,
                                check_audio=review.get("direction_audio_checked", False))
+    if ("roll_cut" in changes
+            and [entry["from"] for entry in changes["segments"]] == list(range(len(editable["segments"])))
+            and all(not entry.keys() & {"start", "end"} for entry in changes["segments"])
+            and preview.get("picture_joins", []) == restricted.get("picture_joins", [])):
+        before = read(base / review["timeline"])
+        after = read(output / artifacts["timeline"])
+        incoming = changes["roll_cut"]["after_segment"] + 1
+        offset = round(changes["roll_cut"]["seconds"] * before["fps"])
+        if (after["frame_count"] != before["frame_count"]
+                or after["segments"][incoming]["start_frame"] != before["segments"][incoming]["start_frame"] + offset):
+            raise ValueError("The rendered roll_cut does not match the requested frame offset and film length.")
     report = {**review, **artifacts, "status": "preview_ready", "edit_plan": "edit.json",
               "parent": os.path.relpath(base, output), "picture_order": "creator revision",
               "request": changes["request"], "revision_model": model}
@@ -522,7 +622,7 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                                             if clip in preview["clips"]]
     report["warnings"] = [item for item in review["warnings"] if item["clip"] in preview["clips"]]
     report["audio_withheld_in_preview"] = withheld_in_segments(
-        review["audio_withheld_in_preview"], preview["segments"])
+        restrictions, preview["segments"])
     save(output / "changes.json", changes)
     save(output / "review.json", report)
     print(output / "review.json")
