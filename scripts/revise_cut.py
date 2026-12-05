@@ -32,8 +32,11 @@ REVISION_SCHEMA = {
         "status": {"enum": ["ready", "unsupported"]},
         "reason": {"type": "string", "maxLength": 300},
         "order": {"type": "array", "items": {"type": "integer"}},
-        "roll_cut": {"type": "object", "required": ["after_segment", "seconds"],
-                     "properties": {"after_segment": {"type": "integer"}, "seconds": {"type": "number"}}},
+        "roll_cut": {"type": "object", "required": ["after_segment"],
+                     "oneOf": [{"required": ["frames"]}, {"required": ["seconds"]}],
+                     "additionalProperties": False,
+                     "properties": {"after_segment": {"type": "integer"}, "seconds": {"type": "number"},
+                                    "frames": {"type": "integer"}}},
         "adjustments": {
             "type": "array", "items": {
                 "type": "object", "required": ["from"],
@@ -119,6 +122,8 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                       "film_seconds": timing[2:]})
     context = {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
                "segments": shots}
+    if include_sync:
+        context["fps"] = timeline["fps"]
     if include_camera or include_sound or include_sync:
         plan_bytes = (base / "preview-plan.json").read_bytes()
         plan = json.loads(plan_bytes)
@@ -173,7 +178,7 @@ def request_changes(port, model_tag, request, base, timeline, rows):
         "the reordered list. Example: source index 0 is A, index 1 is B. For 'start with B and trim "
         "the first second off A', return order [1,0] and adjustments [{from:0,head_trim_seconds:1}]. "
         "To move a cut between two views earlier or later while keeping their combined duration, "
-        "use roll_cut with after_segment (the outgoing zero-based position in order) and seconds "
+        "use roll_cut with after_segment (the outgoing zero-based position in order) and either frames or seconds "
         "(negative for earlier, positive for later). Leave roll_cut absent for other edits. "
         "Leave untouched segments out of adjustments. To cut off time at a clip's "
         "beginning, use head_trim_seconds and omit the other time fields. For example, 'vorne eine "
@@ -330,18 +335,24 @@ def roll_boundary(changes, entries, fps):
     if "roll_cut" not in changes:
         return None, 0
     roll = changes["roll_cut"]
-    if not isinstance(roll, dict) or roll.keys() != {"after_segment", "seconds"}:
-        raise ValueError("A roll_cut requires after_segment and seconds.")
-    edge, delta = roll["after_segment"], roll["seconds"]
+    if not isinstance(roll, dict) or roll.keys() not in ({"after_segment", "seconds"}, {"after_segment", "frames"}):
+        raise ValueError("A roll_cut requires after_segment and exactly one offset in frames or seconds.")
+    edge = roll["after_segment"]
     if type(edge) is not int or not 0 <= edge < len(entries) - 1:
         raise ValueError("Choose a cut between two retained segments.")
+    if "frames" in roll:
+        frames = roll["frames"]
+        if type(frames) is not int or frames == 0:
+            raise ValueError("Supply a nonzero integer frame offset.")
+        return edge, frames
+    delta = roll["seconds"]
     if type(delta) not in (int, float) or not math.isfinite(delta) or delta == 0:
         raise ValueError("Supply a finite, nonzero roll_cut offset in seconds.")
     frames = delta * fps
     if (not math.isfinite(frames) or round(frames) == 0
             or not math.isclose(frames, round(frames), rel_tol=0, abs_tol=1e-7)):
         raise ValueError(f"A roll_cut offset must span a whole number of output frames at {fps} fps.")
-    return edge, delta
+    return edge, round(frames)
 
 
 def uncovered(start, end, covered):
@@ -399,7 +410,7 @@ def apply_changes(base, changes, rows=None):
     if not isinstance(changes["request"], str) or not changes["request"].strip():
         raise ValueError("Record the creator's requested change.")
     fps = base.get("delivery", {}).get("fps", 30)
-    roll_edge, roll_delta = roll_boundary(changes, entries, fps)
+    roll_edge, roll_frames = roll_boundary(changes, entries, fps)
     segments = []
     for index, entry in enumerate(entries):
         if not isinstance(entry, dict) or entry.keys() - EDIT_FIELDS:
@@ -416,7 +427,7 @@ def apply_changes(base, changes, rows=None):
             field = "end" if index == roll_edge else "start"
             if field in entry:
                 raise ValueError("A roll_cut and an explicit trim cannot set the same boundary.")
-            shifted = float(Decimal(str(original[field])) + Decimal(str(roll_delta)))
+            shifted = float(Decimal(str(original[field])) + Decimal(roll_frames) / Decimal(str(fps)))
             if field == "end":
                 end = shifted
             else:
@@ -594,8 +605,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
             and preview.get("picture_joins", []) == restricted.get("picture_joins", [])):
         before = read(base / review["timeline"])
         after = read(output / artifacts["timeline"])
-        incoming = changes["roll_cut"]["after_segment"] + 1
-        offset = round(changes["roll_cut"]["seconds"] * before["fps"])
+        edge, offset = roll_boundary(changes, changes["segments"], before["fps"])
+        incoming = edge + 1
         if (after["frame_count"] != before["frame_count"]
                 or after["segments"][incoming]["start_frame"] != before["segments"][incoming]["start_frame"] + offset):
             raise ValueError("The rendered roll_cut does not match the requested frame offset and film length.")

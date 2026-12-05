@@ -48,6 +48,16 @@ class RollCutTests(unittest.TestCase):
         return apply_changes(self.base, {**self.change, "roll_cut": {"after_segment": edge, "seconds": delta}},
                              self.rows)
 
+    def test_frame_offset_at_60_fps(self):
+        self.base["delivery"] = {"fps": 60}
+        def apply(offset):
+            return apply_changes(self.base, {**self.change, "roll_cut": {"after_segment": 0, **offset}}, self.rows)
+        self.assertEqual(apply({"frames": -1}), self.roll(-1 / 60))
+        self.assertAlmostEqual(apply({"frames": -1})["segments"][1]["start"], 4 - 1 / 60)
+        for offset in ({"frames": 0}, {"frames": True}, {"frames": 0.5}, {"seconds": -1, "frames": -60}):
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                apply(offset)
+
     def test_later_keeps_source_offset_and_moves_audio_join(self):
         self.base["audio_joins"] = [{"after_segment": 0, "fade": .2}]
         self.change["segments"][0]["gain_db_delta"] = -2

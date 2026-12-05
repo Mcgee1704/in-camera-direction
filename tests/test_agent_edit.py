@@ -34,6 +34,7 @@ class AgentPlanTests(unittest.TestCase):
                             "start_seconds": 0, "end_seconds": s["end"] - s["start"]} for s in result["segments"]]}
                 (root / "t.json").write_text(json.dumps(timeline))
                 context = revision_context(root, include_sync=True)
+                self.assertEqual(context["fps"], 60)
                 self.assertNotIn("private", json.dumps(context))
                 mark = context["segments"][1].get("sync_with_previous")
                 self.assertEqual(mark, {"previous_source_seconds": 7.8, "source_seconds": 7.3} if aligned else None)
