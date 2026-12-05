@@ -245,6 +245,8 @@ def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | Non
               eye_distance: float = 1, expect_direction_count: dict[str, int] | None = None,
               framing_plans: dict[str, str] | None = None) -> str:
     """Render a verified preview. Pass transcripts as a server directory or timed-word objects keyed by catalog clip ID.
+    For partially reviewed sources include reviewed_audio_ranges in the transcript, e.g. [[10, 15]]
+    if only source seconds 10 through 15 were heard. Use [] when none were reviewed. Gaps stay muted.
     Pass editorial decisions and per-clip observations as JSON objects or server file paths.
     framing_plans maps source-relative names to existing auto-reframe plan paths on the server.
     eye_distance is the assumed camera-to-eyes distance in metres for panorama framing.
