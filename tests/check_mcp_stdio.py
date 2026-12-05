@@ -271,9 +271,15 @@ async def check():
             shot, = json.loads((framed / "preview-plan.json").read_bytes())["segments"]
             assert shot["reframe"]["yaw"] == 90 and shot["start"] == .5 and shot["end"] == 1.5
             first = root / "first"
+            alternate = footage / "alternate.mp4"
+            alternate.write_bytes((footage / "demo.mp4").read_bytes())
+            selection = root / "selection.json"
+            selection.write_text(json.dumps({"version": 1, "summary": "Use the complete take.",
+                "choices": [{"file": "demo.mp4", "start": 0, "end": 2, "reason": "Complete"}],
+                "unused_takes": [{"file": alternate.name, "reason": "False start"}]}))
             subprocess.run([
                 sys.executable, server.with_name("video_script_injection.py"), "first-cut", footage,
-                "--size", "160x90", "--fps", "24", "--output", first,
+                "--editorial-plan", selection, "--size", "160x90", "--fps", "24", "--output", first,
             ], check=True, capture_output=True)
             context = await client.call_tool("get_revision_context", {"base": str(first)})
             changes = {"version": 1, "request": "Trim the opening half second.",
@@ -309,6 +315,14 @@ async def check():
             assert not clipped.isError, clipped.content
             assert json.loads((next_cut / "review.json").read_bytes())["direction_audio_checked"]
             assert json.loads((next_cut / "preview.timeline.json").read_bytes())["frame_count"] == 24
+            takes = await client.call_tool("get_unused_takes", {"base": str(next_cut)})
+            assert not takes.isError, takes.content
+            take, = json.loads(takes.content[0].text)["unused_takes"]
+            assert take["file"] == alternate.name and take["reason"] == "False start"
+            assert take["source_hash"] == hashlib.sha256(alternate.read_bytes()).hexdigest()
+            alternate.write_bytes(b"changed")
+            stale = await client.call_tool("get_unused_takes", {"base": str(next_cut)})
+            assert stale.isError and "Inventory source changed" in stale.content[0].text
             parent_link = await client.call_tool("get_revision_context", {"base": str(revised), "include_parent": True})
             assert not parent_link.isError, parent_link.content
             mapping = json.loads(parent_link.content[0].text)

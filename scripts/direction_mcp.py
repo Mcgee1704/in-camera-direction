@@ -262,6 +262,40 @@ def get_shot_history(base: str, segment: int) -> dict:
     raise ValueError("The revision history contains a cycle.")
 
 
+@server.tool()
+def get_unused_takes(base: str) -> dict:
+    """Find explicitly discarded takes in the first editor's record for this version."""
+    workspace = Path(base).resolve()
+    visited = set()
+    while workspace not in visited:
+        visited.add(workspace)
+        reviewed_preview(str(workspace))
+        review = load_json(workspace / "review.json")
+        if "parent" not in review:
+            break
+        parent = revision_context(workspace, include_parent=True)["parent"]
+        workspace = Path(parent["base"])
+    else:
+        raise ValueError("The revision history contains a cycle.")
+
+    inventory = (workspace / review["inventory"]).resolve()
+    source = (workspace / review["source_root"]).resolve()
+    editorial = load_json(workspace / review["editorial_review"]) if review.get("editorial_review") else {}
+    rows = {row["clip"]: row for row in inventory_sources(inventory)}
+    takes = []
+    for entry in editorial.get("unused_takes", []):
+        row = rows.get(entry["clip"])
+        if (row is None or row.get("status") != "ready" or row["file"] != entry["file"]
+                or ("source_hash" in entry and entry["source_hash"] != row.get("sha256"))):
+            raise ValueError("The discarded take does not match the first-cut inventory.")
+        check_source(row, source)
+        takes.append({"clip": row["clip"], "file": row["file"], "reason": entry["reason"],
+                      "source_hash": row.get("sha256"), "duration_seconds": row["duration_seconds"],
+                      "sample_seconds": [frame["seek_seconds"] for frame in row.get("frames", [])]})
+    return {"first_cut": str(workspace), "inventory": str(inventory), "source": str(source),
+            "unused_takes": takes}
+
+
 def reviewed_preview(base: str):
     workspace = Path(base)
     review = json.loads((workspace / "review.json").read_bytes())
