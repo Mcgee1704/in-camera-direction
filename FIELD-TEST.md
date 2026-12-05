@@ -70,3 +70,11 @@ For a second cut of the same interval, a separate assistant inspected six forwar
 An eight-second synthetic workshop soundtrack at 24 fps contained a reviewed private cue from source seconds 5.0 to 7.8. Its approved replacement used room tone from the same take with 60 ms fades. A second editor received a written request to lower only the replacement by 6 dB and restore the earlier level after the cue. Through MCP it read the parent review, selected source second 6 inside the replacement and submitted a revision against the parent fingerprints.
 
 All 192 decoded pictures matched the parent. Comparing the decoded stereo waveforms gave 0.000 dB change from 0.1 to 4.9 seconds, −6.000 dB from 5.1 to 7.7 seconds and +0.002 dB from 7.87 to 7.97 seconds after AAC encoding. The edit retained the approved donor and both fades. An independent export of the reviewed sound settings produced a byte-identical MP4. This check measured timing and level. Subjective listening remains open.
+
+## Moving a workshop camera cut
+
+Two ordinary perspective cameras recorded a participant assembling a wooden box. The test used source seconds 243–252 from both camera files for participant 09 with gloves. The editing copies were scaled to 768 × 432 and stripped of audio. At the upward tilt, the gloved hands and the marked end of the box matched at local second 7.80 in the side view and 7.30 in the front view. The first editor cut between those source times at film second 6.60.
+
+A second editor received the verified plan through MCP and the supplied text of a synthetic German feedback recording. The speech service had exhausted its quota. The requested change was to show the front angle one second earlier while retaining the opening and ending. Using the recorded sync point, the revision cut from side second 6.80 to front second 6.30. The incoming frame shows the box resting on the bench before it tilts up. Inspection of the decoded movies located the cut at frame 336, previously 396. Both exports contained 492 frames at 60 fps. The match was checked in the vicinity of this action.
+
+Source by Jiayun Zhang, Petr Byvshev and Yu Xiao, CC BY 4.0. [A video dataset for wooden box assembly](https://zenodo.org/records/4047982)
