@@ -1,4 +1,5 @@
 from array import array
+import hashlib
 import json
 import math
 import os
@@ -184,6 +185,19 @@ class FolderDraftCommandTests(unittest.TestCase):
             spherical_plan.write_text(json.dumps(original))
             stale = run_cli(*command, "--output", root / "stale.json")
             self.assertIn("Source changed since automatic framing", stale.stderr)
+
+            # A hashed panorama survives changed timestamp metadata and keeps its
+            # content binding even when imported into an unhashed inventory.
+            original["clips"]["clip-1"]["source_hash"] = hashlib.sha256(panorama.read_bytes()).hexdigest()
+            spherical_plan.write_text(json.dumps(original))
+            imported = root / "hashed.json"
+            run_cli(*command, "--output", imported, check=True)
+            self.assertEqual(json.loads(imported.read_text())["clips"][second["clip"]]["source_hash"],
+                             original["clips"]["clip-1"]["source_hash"])
+            original["clips"]["clip-1"]["source_hash"] = "0" * 64
+            spherical_plan.write_text(json.dumps(original))
+            mismatch = run_cli(*command, "--output", root / "mismatch.json")
+            self.assertIn("Source changed since automatic framing", mismatch.stderr)
 
 
 if __name__ == "__main__":

@@ -13,12 +13,12 @@ from pathlib import Path
 if __package__:
     from .local_model_review import bounded_read, json_object, local_model, ollama, write_json
     from .review_context import digest
-    from .source_evidence import read_source_transcript
+    from .source_evidence import file_sha256, read_source_transcript
     from .sphere_reframe import compile_reframe
 else:
     from local_model_review import bounded_read, json_object, local_model, ollama, write_json
     from review_context import digest
-    from source_evidence import read_source_transcript
+    from source_evidence import file_sha256, read_source_transcript
     from sphere_reframe import compile_reframe
 
 
@@ -853,6 +853,7 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
     parser.add_argument("source", type=Path)
     parser.add_argument("--stitched", action="store_true", required=True,
                         help="Confirm mono 2:1 equirectangular input")
+    parser.add_argument("--hash", action="store_true", help="Bind the plan to the source content for transfer")
     provider = parser.add_mutually_exclusive_group(required=True)
     provider.add_argument("--model", help="Installed local Ollama vision model")
     provider.add_argument("--observations", type=Path, help="Reuse time-aligned observations")
@@ -925,6 +926,8 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
         aligned = align_windows(windows, duration, args.fps)
         segments = plan_segments(aligned, hold=args.hold, margin=args.margin, size=size,
                                  sigma=args.gaze_sigma, eye_distance=args.eye_distance, fps=args.fps)
+        if args.hash:
+            clip["source_hash"] = file_sha256(source)
         after = source.stat()
         if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
                 after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):

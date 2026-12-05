@@ -115,7 +115,7 @@ def reframe_settings(path, document):
     return {"output_size": size, "fps": fps}
 
 
-def import_reframe(path, source, information, clip_id):
+def import_reframe(path, source, information, clip_id, verified_sha256):
     document = load_json(path)
     settings = reframe_settings(path, document)
     width, height = settings["output_size"]
@@ -127,7 +127,10 @@ def import_reframe(path, source, information, clip_id):
     if (path.parent / original["file"]).resolve() != source:
         raise ValueError(f"Auto-reframe plan refers to a different source: {path}")
     identity = document["framing_analysis"].get("source_identity")
-    if identity is not None:
+    if "source_hash" in original:
+        if original["source_hash"] != (verified_sha256 or file_sha256(source)):
+            raise ValueError(f"Source changed since automatic framing: {source}")
+    elif identity is not None:
         current = source.stat()
         if identity != {"size_bytes": current.st_size, "modified_ns": current.st_mtime_ns}:
             raise ValueError(f"Source changed since automatic framing: {source}")
@@ -201,9 +204,11 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
             source, clip_id, args, duration, bool(audio), find_notes, audio_pauses, mute_end, row.get("sha256"),
         )
         clip_segments = [{"clip": clip_id, "start": 0.0, "end": duration}]
+        source_hash = row.get("sha256")
         if framing_path is not None:
             framed, clip_segments, settings = import_reframe(
-                framing_path, source, (duration, video), clip_id)
+                framing_path, source, (duration, video), clip_id, source_hash)
+            source_hash = framed.get("source_hash", source_hash)
             if delivery is not None and delivery != settings:
                 raise ValueError("Use the same output dimensions and frame rate for all framing plans.")
             delivery = settings
@@ -216,8 +221,8 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
         if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
             raise ValueError(f"Inventory source changed while drafting: {row['file']}. Run inspect again.")
         clips[clip_id] = {"file": os.path.relpath(source, plan_directory), "direction_notes": notes, "mute": mutes}
-        if "sha256" in row:
-            clips[clip_id]["source_hash"] = row["sha256"]
+        if source_hash is not None:
+            clips[clip_id]["source_hash"] = source_hash
         segments.extend(clip_segments)
         warnings.extend(review)
         if row.get("wide_frame_review") and framing_path is None:

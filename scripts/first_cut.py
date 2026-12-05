@@ -113,6 +113,8 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
         plan = directory / f"{clip_id}.json"
         transcript = transcripts / f"{clip_id}.json"
         evidence = ["--transcript", transcript] if transcript.is_file() else []
+        if "sha256" in row:
+            evidence.append("--hash")
         if clip_id in supplied:
             evidence += ["--observations", supplied[clip_id]]
         elif args.vision_model:
