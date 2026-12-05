@@ -36,6 +36,20 @@ class WithheldAudioReportTests(unittest.TestCase):
         self.assertEqual(note["end"], 10)
 
 
+class SoundRevisionTests(unittest.TestCase):
+    def test_relative_gain_preserves_other_sound_controls(self):
+        original = {"clip": "A", "start": 0, "end": 4, "audio": {"gain_db": -2, "highpass_hz": 80}}
+        base = {"segments": [original]}
+        changes = {"version": 1, "request": "Three decibels quieter",
+                   "segments": [{"from": 0, "gain_db_delta": -3}]}
+        revised = apply_changes(base, changes)["segments"][0]
+        self.assertEqual(revised["audio"], {"gain_db": -5, "highpass_hz": 80})
+        self.assertEqual(original["audio"]["gain_db"], -2)
+        for invalid in (True, float("nan"), 0, -29, 15):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_changes(base, {**changes, "segments": [{"from": 0, "gain_db_delta": invalid}]})
+
+
 class LensRevisionTests(unittest.TestCase):
     def test_replace_single_view_with_simultaneous_split(self):
         shot = {"clip": "A", "start": 2, "end": 4, "reframe": {"yaw": 20}}

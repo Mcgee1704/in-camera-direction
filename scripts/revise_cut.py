@@ -8,18 +8,20 @@ import sys
 from pathlib import Path
 
 if __package__:
+    from .audio_finish import tone_filters
     from .sphere_reframe import compile_layout, shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .first_cut import render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
+    from audio_finish import tone_filters
     from sphere_reframe import compile_layout, shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from first_cut import render_preview, withheld_in_segments
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 
 
-EDIT_FIELDS = {"from", "start", "end", "reframe", "spherical_layout", "effects", "hfov_delta"}
+EDIT_FIELDS = {"from", "start", "end", "reframe", "spherical_layout", "effects", "hfov_delta", "gain_db_delta"}
 
 
 REVISION_SCHEMA = {
@@ -37,6 +39,7 @@ REVISION_SCHEMA = {
                     "source_in": {"type": "number"}, "source_out": {"type": "number"},
                     "head_trim_seconds": {"type": "number", "minimum": 0},
                     "tail_trim_seconds": {"type": "number", "minimum": 0},
+                    "gain_db_delta": {"type": "number"},
                     "hfov_delta": {"type": "number", "minimum": -112, "maximum": 112},
                     "reframe": {"type": "object", "properties": {
                         key: {"type": "number"} for key in ("yaw", "pitch", "roll", "hfov")
@@ -148,7 +151,8 @@ def request_changes(port, model_tag, request, base, timeline, rows):
         "Reframe is for a static virtual camera "
         "when explicitly requested and "
         "the selected segment has a virtual camera. Use a complete effects array only if the creator "
-        "asks to replace the look with warm or mono. Audio, captions, new material and unseen subjects "
+        "asks to replace the look with warm or mono. To change the level of a shot, use gain_db_delta. "
+        "For example, three decibels quieter means -3. Captions, new material and unseen subjects "
         "cannot be edited here. Return status ready and the actual edit whenever recorded editorial descriptions, names, indexes or "
         "times identify the requested change. The supplied creator_request already authorizes applying "
         "its specified picture edits. Use hard cuts for reordered clips. Keep all other choices as they "
@@ -215,13 +219,13 @@ def revision_entries(response, segments):
 
 def model_segment(entry, segments):
     fields = {"from", "source_in", "source_out", "head_trim_seconds", "tail_trim_seconds",
-              "effects", "reframe", "hfov_delta"}
+              "effects", "reframe", "hfov_delta", "gain_db_delta"}
     if not isinstance(entry, dict) or entry.keys() - fields:
         raise ValueError("Local model returned an invalid picture edit.")
     index = entry.get("from")
     if type(index) is not int or not 0 <= index < len(segments):
         raise ValueError("Local model selected an unknown edit segment.")
-    normalized = {key: entry[key] for key in ("from", "effects", "reframe", "hfov_delta") if key in entry}
+    normalized = {key: entry[key] for key in ("from", "effects", "reframe", "hfov_delta", "gain_db_delta") if key in entry}
     for boundary, absolute, relative, direction in (
         ("start", "source_in", "head_trim_seconds", 1),
         ("end", "source_out", "tail_trim_seconds", -1),
@@ -319,6 +323,14 @@ def apply_changes(base, changes):
             revised.pop("reframe", None)
             revised["spherical_layout"] = layout
             revised["framing_diagnostics"] = {"reason": "requested revision", "layout": layout["kind"]}
+        if "gain_db_delta" in entry:
+            delta = entry["gain_db_delta"]
+            if type(delta) not in (int, float) or not math.isfinite(delta) or delta == 0:
+                raise ValueError("Supply a finite, nonzero gain change in decibels.")
+            audio = original.get("audio", {})
+            adjusted = {**audio, "gain_db": audio.get("gain_db", 0) + delta}
+            tone_filters(adjusted)
+            revised["audio"] = adjusted
         if "effects" in entry:
             if not isinstance(entry["effects"], list):
                 raise ValueError("Provide a list of supported picture effects.")
