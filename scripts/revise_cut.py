@@ -14,7 +14,7 @@ if __package__:
     from .picture_transitions import validate_picture_joins
     from .audio_finish import tone_filters
     from .visual_effects import compile_effects
-    from .sphere_reframe import compile_layout, shift_field_of_view
+    from .sphere_reframe import compile_layout, field_of_view_shift_range, shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .first_cut import merge_ranges, render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
@@ -24,7 +24,7 @@ else:
     from picture_transitions import validate_picture_joins
     from audio_finish import tone_filters
     from visual_effects import compile_effects
-    from sphere_reframe import compile_layout, shift_field_of_view
+    from sphere_reframe import compile_layout, field_of_view_shift_range, shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from first_cut import merge_ranges, render_preview, withheld_in_segments
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
@@ -309,6 +309,7 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                 camera = camera_context(segment)
                 if camera is not None:
                     shot["camera"] = camera
+                    shot["hfov_delta_range"] = field_of_view_shift_range(camera["views"])
                     decision = camera_decision(segment)
                     if decision is not None:
                         shot["camera_decision"] = decision

@@ -81,6 +81,7 @@ async def check():
             result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
             assert not result.isError and "private" not in result.content[0].text
             shot, = json.loads(result.content[0].text)["segments"]
+            assert shot["hfov_delta_range"] == [-62, 30]
             assert shot["camera_decision"] == {"reason": "sustained support for the selected target",
                                                "contact": 1, "gaze_fit_bounds": [.8, 1]}
             camera_plan["segments"][0]["framing_diagnostics"]["worksite_evidence"]["target"] = "other private object"

@@ -36,6 +36,18 @@ def _with_angles(view: _View, values: dict[str, object]) -> _View:
     })
 
 
+def field_of_view_shift_range(views):
+    """Bounds for one lens adjustment shared by every view and keyframe in a shot."""
+    minimum, maximum = _ANGLE_BOUNDS["hfov"]
+    angles = []
+    for view in views:
+        angles.append(view.get("hfov", _View().hfov))
+        angles.extend(frame["hfov"] for frame in view.get("keyframes", []) if "hfov" in frame)
+    if not angles:
+        raise ValueError("A camera shot must have at least one view.")
+    return [minimum - min(angles), maximum - max(angles)]
+
+
 def shift_field_of_view(view, delta):
     """Shift the opening lens and any explicit lens keyframes, preserving inherited values."""
     minimum, maximum = _ANGLE_BOUNDS["hfov"]
