@@ -563,7 +563,7 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *,
             late_picture = video_starts[clip_id] is not None and start < video_starts[clip_id]
             audio_seek = 0 if late_picture else audio_seek_start(start)
             seek = [] if late_picture else ["-ss", f"{audio_seek:.6f}"]
-            audio_filter = segment_audio_filters(start, end, mutes, sound)
+            audio_filter = segment_audio_filters(start, end, mutes, tone_filters(sound, start))
             if start != audio_seek or late_picture:
                 audio_filter = source_audio_trim(start - audio_seek) + audio_filter
             storage.run([
@@ -641,7 +641,8 @@ def render(args):
             raise ValueError("An output segment must span at least one frame")
         picture = compile_effects(segment.get("effects", []), width=size[0],
                                   height=size[1], fps=args.fps, duration=end - start)
-        sound = tone_filters(segment.get("audio", {}))
+        sound = segment.get("audio", {})
+        tone_filters(sound, start)
         projection = compile_reframe(segment["reframe"], width=size[0], height=size[1],
                                      fps=args.fps, duration=end - start) if "reframe" in segment else []
         if "spherical_layout" in segment:
@@ -690,7 +691,7 @@ def render(args):
         for index, (clip_id, source, start, end, stream, audio, mutes, picture, sound, projection) in enumerate(jobs):
             target = folder / f"{index}.{extension}"
             render_segment(source, target, start, end, stream, audio,
-                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage,
+                           mutes, size, args.fps, picture, tone_filters(sound, start), repaired.get(clip_id), projection, storage,
                            frame_ranges[index], disable_reordering, video_starts[clip_id])
             pieces.append(target)
         manifest = folder / "concat.txt"

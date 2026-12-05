@@ -106,10 +106,10 @@ def validate_replacements(duration, replacements):
     return tuple(sorted(repairs, key=lambda repair: repair.start))
 
 
-def tone_filters(settings):
+def tone_filters(settings, start=0):
     """Convert bounded per-segment audio controls into FFmpeg filters."""
-    if not isinstance(settings, dict) or settings.keys() - {name for name, *_ in TONE_CONTROLS}:
-        raise ValueError("tone settings must be an object with highpass_hz, lowpass_hz or gain_db")
+    if not isinstance(settings, dict) or settings.keys() - ({name for name, *_ in TONE_CONTROLS} | {"gain_ranges"}):
+        raise ValueError("tone settings must be an object with highpass_hz, lowpass_hz or gain_db and optional gain_ranges")
     filters = []
     for name, lower, upper, option in TONE_CONTROLS:
         if name not in settings:
@@ -121,6 +121,28 @@ def tone_filters(settings):
         filters.append(f"{option}{value}{unit}")
     if settings.get("highpass_hz", 0) >= settings.get("lowpass_hz", SAMPLE_RATE / 2):
         raise ValueError("highpass_hz must be lower than lowpass_hz")
+    ranges = settings.get("gain_ranges", [])
+    if not isinstance(ranges, list):
+        raise ValueError("gain_ranges must be a list of source-time gain settings")
+    origin = round(Decimal(str(start)) * SAMPLE_RATE)
+    previous_end = 0
+    adjustments = []
+    for item in ranges:
+        if not isinstance(item, dict) or item.keys() != {"start", "end", "gain_db"}:
+            raise ValueError("Each gain range requires start, end and gain_db")
+        first, last, gain = item["start"], item["end"], item["gain_db"]
+        if (any(type(v) not in (int, float) for v in (first, last, gain))
+                or not previous_end <= first < last <= 2**31 or not -30 <= gain <= 12):
+            raise ValueError("Gain ranges must be finite, ordered, disjoint and within the supported level range")
+        left, right = (round(Decimal(str(t)) * SAMPLE_RATE) - origin for t in (first, last))
+        if left == right:
+            raise ValueError("A gain range must cover at least one audio sample")
+        previous_end = last
+        adjustments.append(f"between(n,{left},{right - 1})*({10 ** (gain / 20) - 1:.16g})")
+    if adjustments:
+        multiplier = "1+" + "+".join(adjustments)
+        channels = "|".join(f"val({ch})*({multiplier})" for ch in range(CHANNELS))
+        filters.append(f"aeval=exprs='{channels}':c=same,aformat=channel_layouts=stereo")
     return tuple(filters)
 
 

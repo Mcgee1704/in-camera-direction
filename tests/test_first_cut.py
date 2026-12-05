@@ -127,6 +127,17 @@ class SoundRevisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_changes(base, {**changes, "segments": [{"from": 0, "start": 2}]})
 
+    def test_range_gain_preserves_cut_and_validates_selected_source_span(self):
+        shot = {"clip": "A", "start": 2, "end": 4, "audio": {"gain_db": -2}}
+        span = {"start": 2.5, "end": 3.75, "gain_db": -3}
+        change = {"version": 1, "request": "Lower the second sentence",
+                  "segments": [{"from": 0, "gain_ranges": [span]}]}
+        revised = apply_changes({"segments": [shot]}, change)["segments"]
+        self.assertEqual(revised, [{**shot, "audio": {"gain_db": -2, "gain_ranges": [span]}}])
+        for invalid in ([span, span], [{**span, "start": 1}], [{**span, "gain_db": float("inf")}]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                apply_changes({"segments": [shot]}, {**change, "segments": [{"from": 0, "gain_ranges": invalid}]})
+
     def test_relative_gain_preserves_other_sound_controls(self):
         original = {"clip": "A", "start": 0, "end": 4, "audio": {"gain_db": -2, "highpass_hz": 80}}
         base = {"segments": [original]}

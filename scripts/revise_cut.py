@@ -30,7 +30,7 @@ else:
     from local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 
 
-EDIT_FIELDS = {"from", "start", "end", "reframe", "spherical_layout", "effects", "hfov_delta", "gain_db_delta"}
+EDIT_FIELDS = {"from", "start", "end", "reframe", "spherical_layout", "effects", "hfov_delta", "gain_db_delta", "gain_ranges"}
 
 
 REVISION_SCHEMA = {
@@ -164,7 +164,8 @@ def sound_context(segment, clip, bounds):
             gain = repair.get("donor_gain_db", 0)
             tone_filters({"gain_db": gain})
             replacements.append({"source_seconds": [first, last], "donor_gain_db": gain})
-    return {"gain_db": tone.get("gain_db", 0), "room_tone": replacements}
+    return {"gain_db": tone.get("gain_db", 0), "room_tone": replacements,
+            **({"gain_ranges": tone["gain_ranges"]} if tone.get("gain_ranges") else {})}
 
 
 def timeline_context(base):
@@ -779,6 +780,12 @@ def apply_changes(base, changes, rows=None):
             audio = original.get("audio", {})
             adjusted = {**audio, "gain_db": audio.get("gain_db", 0) + delta}
             tone_filters(adjusted)
+            revised["audio"] = adjusted
+        if "gain_ranges" in entry:
+            adjusted = {**revised.get("audio", {}), "gain_ranges": entry["gain_ranges"]}
+            tone_filters(adjusted)
+            if any(not start <= item["start"] < item["end"] <= end for item in entry["gain_ranges"]):
+                raise ValueError("Requested gain ranges must stay inside the revised segment")
             revised["audio"] = adjusted
         if "effects" in entry:
             if not isinstance(entry["effects"], list):
