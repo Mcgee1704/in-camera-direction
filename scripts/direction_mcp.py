@@ -31,7 +31,7 @@ from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
-from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript, sample_jpeg
+from source_evidence import NATIVE_360_EXTENSIONS, file_sha256, probe_media, read_source_transcript, sample_jpeg
 from video_script_injection import timed_words, tokens, word_entries
 from sphere_reframe import compile_reframe
 
@@ -595,6 +595,21 @@ def wav_content(samples: bytes, rate: int, channels: int) -> AudioContent:
         recording.writeframes(samples)
     return AudioContent(type="audio", mimeType="audio/wav",
                         data=base64.b64encode(buffer.getvalue()).decode("ascii"))
+
+
+@server.tool()
+def get_revision_transcript(request_audio: str, transcript: str) -> dict:
+    """Read an approved saved transcript after matching its audio_sha256 to the original recording."""
+    recording = Path(request_audio)
+    if not recording.is_file():
+        raise ValueError("Choose the original feedback recording.")
+    document = load_json(Path(transcript))
+    if not isinstance(document, dict) or not isinstance(document.get("text"), str) or not document["text"].strip():
+        raise ValueError("Expected a revision transcript with nonempty text.")
+    digest = file_sha256(recording)
+    if document.get("audio_sha256") != digest:
+        raise ValueError("The saved transcript does not match the feedback recording.")
+    return {"text": document["text"], "audio_sha256": digest}
 
 
 @server.tool(structured_output=False)
