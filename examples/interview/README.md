@@ -10,10 +10,11 @@ Mit Python ab 3.11, FFmpeg, ffprobe und uv im Stammverzeichnis ausführen. Der Z
 uv run examples/interview/replay.py /pfad/Hannah_Wakeford_Soundbites.webm work/interview
 ```
 
-Der Lauf übernimmt die archivierte Schnittentscheidung und den schriftlichen Änderungswunsch. Für den Schnitt genügen lokale Medienwerkzeuge. uv benötigt beim ersten Lauf Zugriff auf die angegebenen Python-Pakete.
+Der Lauf erzeugt zwei eigenständige Revisionen aus derselben Erstfassung. Für die Sprachrevision hörte ein zweiter Codex-Assistent die synthetische deutsche Regienotiz über einen freigegebenen Spracherkennungsdienst ab und entschied anhand des Elternplans. Der Nachbau verwendet die [Regienotiz](revision.wav) und die [archivierte Transkription und Schnittentscheidung](spoken.json). Er prüft vor der Revision Aufnahme, Zeitleiste und Einstellungen der Erstfassung. Für den Schnitt genügen lokale Medienwerkzeuge. uv benötigt beim ersten Lauf Zugriff auf die angegebenen Python-Pakete.
 
 - `Erstfassung/film.mp4` zeigt die Frage und Antwort in 839 Bildern bei 24 Bildern pro Sekunde.
 - `Revision/preview.mp4` zeigt dieselbe Antwort in einer Fassung mit 764 Bildern.
-- `Pruefung.json` enthält den Vergleich der dekodierten Tonspuren mit dem Arbeitsclip für das Lachen und die gesprochene Antwort. Die Prüfung kontrolliert auch die Länge der Fragetafel und beider Filme. Die technischen Exportberichte stehen im jeweiligen Versionsordner.
+- `Sprachrevision/preview.mp4` setzt den gesprochenen Wunsch nach genau vier Sekunden Fragetafel um. Alle 722 Bilder der folgenden Einstellung müssen mit der Erstfassung übereinstimmen.
+- `Pruefung.json` enthält den Vergleich der dekodierten Tonspuren mit dem Arbeitsclip für das Lachen und die gesprochene Antwort. Die Prüfung kontrolliert auch die Länge der Fragetafel und aller drei Filme. Die technischen Exportberichte stehen im jeweiligen Versionsordner.
 
 Quelle für beide Bearbeitungen ist NASA Goddard Space Flight Center, Scientific Visualization Studio. Änderungen umfassen Kürzung, Skalierung und erneute Kodierung.

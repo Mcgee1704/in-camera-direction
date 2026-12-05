@@ -55,6 +55,34 @@ def compare_sound(original, movie, timeline, title_frames, answer_start_frame):
     return results
 
 
+def replay_spoken(first, context, work):
+    decision = json.loads((HERE / "spoken.json").read_bytes())
+    if hashlib.sha256((HERE / "revision.wav").read_bytes()).hexdigest() != decision["audio_sha256"]:
+        raise ValueError("The voice recording differs from the transcribed request")
+    settings = json.loads((first / "preview-plan.json").read_bytes())
+    # The Matroska container gets a new identity on export. Check the original NASA
+    # file before rendering and compare every other parent setting at handoff.
+    clip, = settings["clips"].values()
+    del clip["source_hash"]
+    fingerprint = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+    if (fingerprint != decision["parent_settings_sha256"]
+            or context["parent_timeline_sha256"] != decision["parent_timeline_sha256"]):
+        raise ValueError("The rebuilt parent differs from the one reviewed by the second editor")
+    changes = {key: value for key, value in context.items() if key.startswith("parent_")}
+    changes.update(version=1, request=decision["request"], segments=decision["segments"])
+    request = work / "spoken-changes.json"
+    request.write_text(json.dumps(changes, ensure_ascii=False), encoding="utf-8")
+    output = work / "Sprachrevision"
+    cli("revise-cut", first, "--changes", request, "--output", output)
+    return output
+
+
+def picture_hashes(movie):
+    frames = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-map", "0:v:0",
+                                      "-f", "framemd5", "-"], text=True)
+    return [line.rsplit(",", 1)[1].strip() for line in frames.splitlines() if not line.startswith("#")]
+
+
 def replay(source, work):
     with source.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != SOURCE_HASH:
@@ -84,9 +112,14 @@ def replay(source, work):
     request.write_text(json.dumps(changes, ensure_ascii=False), encoding="utf-8")
     revised = work / "Revision"
     cli("revise-cut", first, "--changes", request, "--output", revised)
+    spoken = replay_spoken(first, context, work)
+    first_frames = picture_hashes(first / "film.mp4")
+    spoken_frames = picture_hashes(spoken / "preview.mp4")
+    if len(spoken_frames) != 818 or first_frames[117:] != spoken_frames[96:]:
+        raise ValueError("The spoken revision must retain every frame of the interview shot")
     original = samples(clip)
     report = {"source": SOURCE_PAGE, "source_sha256": SOURCE_HASH}
-    for path, title, start in ((first, 117, 154), (revised, 72, 184)):
+    for path, title, start in ((first, 117, 154), (revised, 72, 184), (spoken, 96, 154)):
         info = json.loads((path / "review.json").read_bytes())
         if json.loads((path / info["technical_review"]).read_bytes())["status"] != "passed":
             raise ValueError(f"Technical verification failed in {path.name}")
