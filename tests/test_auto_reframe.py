@@ -263,6 +263,40 @@ class ChoiceTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class CommandTests(unittest.TestCase):
+    def test_rendered_worksite_stays_still_through_glance(self):
+        cli = [sys.executable, str(Path(__file__).resolve().parents[1] / "scripts/video_script_injection.py")]
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source, evidence, edit, movie = (root / name for name in
+                                              ("panorama.mp4", "obs.json", "edit.json", "preview.mp4"))
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=384x192:r=24",
+                            "-vf", "loop=loop=-1:size=1:start=0,setpts=N/(24*TB)", "-frames:v", "192",
+                            source], check=True)
+            origin = [-.75, .60, .27]
+            area = {**TABLE, "x": .47, "y": .51, "span": 65}
+            contact = {**SCREW, "x": .6, "y": .63, "span": 14, "depth": [1.5, 1.5]}
+            head = [1.5 * ray - eye for ray, eye in zip(tile_ray(contact), origin)]
+            rows = []
+            for start, end, visible, glance in ((0, 1, False, False), (1, 2, True, False),
+                                                (2, 3, True, False), (3, 3.5, False, True),
+                                                (3.5, 4, True, False), (4, 8, False, True)):
+                rows.append({"start": start, "end": end, "targets": [area, contact] if visible else [area],
+                             "gaze": {"head": [-1, 0, 0] if glance else head, "origin": origin}})
+            evidence.write_text(json.dumps({"version": 1, "windows": rows}))
+            subprocess.run([*cli, "auto-reframe", source, "--stitched", "--observations", evidence,
+                            "--size", "192x108", "--fps", "24", "--output", edit], check=True, capture_output=True)
+            subprocess.run([*cli, "render", edit, "--timeline", "--output", movie], check=True, capture_output=True)
+            data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-vf", "scale=64:36,format=gray",
+                                            "-f", "rawvideo", "-"])
+            stride = 64 * 36
+            frames = [data[i:i + stride] for i in range(0, len(data), stride)]
+            def difference(i, j):
+                return sum(abs(a - b) for a, b in zip(frames[i], frames[j])) / stride
+            self.assertEqual(len(frames), 192)
+            self.assertLess(max(difference(60, i) for i in range(72, 118)), 1)
+            self.assertGreater(difference(60, 150), 10)
+            self.assertLess(difference(0, 150), 1)
+
     def test_rendered_split_and_inset_use_two_views_and_one_continuous_audio_track(self):
         cli = [sys.executable, "-B", str(Path(__file__).resolve().parents[1]
                                         / "scripts/video_script_injection.py")]
