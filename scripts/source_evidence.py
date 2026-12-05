@@ -135,10 +135,15 @@ def extract_sample(source, destination, stream, seek):
     """Save one JPEG and return the decoded frame time on the container clock."""
     with tempfile.TemporaryDirectory(dir=destination.parent) as stage:
         image = Path(stage) / "sample.jpg"
+        # Decode a short preroll for transport streams whose input seek lands
+        # after the keyframe needed to reconstruct the requested picture.
+        preroll = max(0, seek - 5)
+        seek_options = ["-ss", f"{preroll:.6f}"] if preroll else []
         result = subprocess.run(
             ["ffmpeg", "-v", "info", "-hide_banner", "-nostats", "-nostdin", "-copyts", "-start_at_zero",
-             "-ss", f"{seek:.6f}", "-protocol_whitelist", "file", "-i", str(source), "-map", f"0:{stream}",
-             "-frames:v", "1", "-vf", "trim=end_frame=1,scale=384:384:force_original_aspect_ratio=decrease,"
+             *seek_options, "-protocol_whitelist", "file", "-i", str(source), "-map", f"0:{stream}",
+             "-frames:v", "1", "-vf", f"trim=start={seek:.6f},trim=end_frame=1,"
+             "scale=384:384:force_original_aspect_ratio=decrease,"
              "settb=1/1000000,showinfo", "-fps_mode", "passthrough", "-an", "-sn", "-dn",
              "-map_metadata", "-1", "-q:v", "4", "-update", "1", str(image)],
             check=True, capture_output=True, timeout=45,

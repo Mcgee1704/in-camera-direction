@@ -97,3 +97,18 @@ class InspectCommandTests(unittest.TestCase):
             self.assertEqual(scene_frames(root, row, source, 1.1, 1.2), [])
             frames = scene_frames(root, row, source, 1.1, 1.45)
             self.assertEqual([f["seek_seconds"] for f in frames], [1.25])
+
+    def test_transport_stream_with_nonzero_origin_and_frame_gap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media, evidence = root / "media", root / "evidence"
+            media.mkdir()
+            source = media / "vlog.mts"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=25:d=2",
+                            "-vf", "select='lt(n,12)+gte(n,32)'", "-fps_mode", "vfr", "-c:v", "libx264",
+                            "-output_ts_offset", "10", "-f", "mpegts", source], check=True)
+            subprocess.run([sys.executable, CLI, "inspect", media, "--output", evidence, "--frames-per-clip", "5"],
+                           check=True, capture_output=True)
+            row, = json.loads((evidence / "inventory.json").read_bytes())["sources"]
+            self.assertEqual([f["seek_seconds"] for f in row["frames"]], [.2, 1.28, 1.4, 1.8])
+            self.assertNotIn("missing_frame_seeks", row)
