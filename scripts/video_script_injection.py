@@ -444,11 +444,12 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
         seek_options.extend(["-ss", f"{picture_start:.6f}"])
     command = ["ffmpeg", "-v", "error", "-nostdin", *seek_options,
                "-protocol_whitelist", "file", "-i", str(source)]
+    audio_seek = audio_seek_start(start)
     separate_audio = repaired is not None or (
-        has_audio and not late_picture and (picture_start != start or "-noaccurate_seek" in seek_options)
+        has_audio and not late_picture and (picture_start != start or audio_seek != start or "-noaccurate_seek" in seek_options)
     )
     if separate_audio:
-        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired or source)]
+        command += ["-ss", f"{audio_seek:.6f}", "-protocol_whitelist", "file", "-i", str(repaired or source)]
     elif not has_audio:
         command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
     if isinstance(projection, str):
@@ -460,6 +461,8 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
     audio_filter = segment_audio_filters(start, end, mutes, audio_effects)
     if late_picture and has_audio and not separate_audio:
         audio_filter = source_audio_trim(start) + audio_filter
+    elif separate_audio and audio_seek != start:
+        audio_filter = source_audio_trim(start - audio_seek) + audio_filter
     if frame_range:
         # Sound changes keep their sample-time boundaries even between picture frames.
         audio_filter += f",atrim=end_sample={round(end * SAMPLE_RATE) - round(start * SAMPLE_RATE)}"
@@ -500,6 +503,12 @@ def count_video_frames(path):
     return count
 
 
+def audio_seek_start(start):
+    # A millisecond container clock can round a seek between ticks. Select the
+    # remainder on the decoded sample clock after seeking a nearby whole second.
+    return start if abs(start * 1000 - round(start * 1000)) < 1e-7 else math.floor(start)
+
+
 def source_audio_trim(start):
     # Restore the container clock before selecting samples from an unseeked input.
     return f"aresample={SAMPLE_RATE}:first_pts=0,atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
@@ -530,10 +539,11 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *,
             end = jobs[last][3]
             audio = folder / f"camera-audio-{first}.wav"
             late_picture = video_starts[clip_id] is not None and start < video_starts[clip_id]
-            seek = [] if late_picture else ["-ss", f"{start:.6f}"]
+            audio_seek = 0 if late_picture else audio_seek_start(start)
+            seek = [] if late_picture else ["-ss", f"{audio_seek:.6f}"]
             audio_filter = segment_audio_filters(start, end, mutes, sound)
-            if late_picture:
-                audio_filter = source_audio_trim(start) + audio_filter
+            if start != audio_seek or late_picture:
+                audio_filter = source_audio_trim(start - audio_seek) + audio_filter
             storage.run([
                 "ffmpeg", "-v", "error", "-nostdin", *seek,
                 "-protocol_whitelist", "file", "-i", str(source), "-map", "0:a:0",

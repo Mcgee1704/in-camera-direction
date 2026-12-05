@@ -634,6 +634,24 @@ class CommandTests(unittest.TestCase):
             subprocess.run([*cli, "render", str(edit), "--output", str(quiet)],
                            check=True, capture_output=True)
             quieter = waveform(quiet)
+            # Changing just one view must keep the same source samples at its cut.
+            for segment in rendered["segments"]:
+                del segment["audio"]
+            rendered["segments"][1]["audio"] = {"gain_db": -3}
+            edit.write_text(json.dumps(rendered))
+            selective = folder / "selective.mp4"
+            subprocess.run([*cli, "render", str(edit), "--output", str(selective)],
+                           check=True, capture_output=True)
+            selected = waveform(selective)
+            for time, gain in ((.1, 0), (.3, -3)):
+                begin = round(time * 48000)
+                observed = selected[begin:begin + 2400]
+                reference = waveform(output)[begin:begin + 2400]
+                dot = sum(a * b for a, b in zip(observed, reference))
+                ref_energy = sum(a * a for a in reference)
+                energy = sum(a * a for a in observed)
+                self.assertGreater(dot / math.sqrt(ref_energy * energy), .99)
+                self.assertAlmostEqual(10 * math.log10(energy / ref_energy), gain, delta=.15)
             original, result = waveform(source), waveform(output)
             for second in (1, 2, 3):
                 center = second * 48000
