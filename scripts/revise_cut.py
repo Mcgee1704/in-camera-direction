@@ -578,6 +578,20 @@ def protect_roll_audio(parent, preview, review, rows):
     return restrictions
 
 
+def remaining_forward_overviews(segments, parent_overviews):
+    remaining = set()
+    for segment in segments:
+        if "reframe" not in segment or segment.get("editorial", {}).get("camera_override"):
+            continue
+        diagnostics = segment.get("framing_diagnostics", {})
+        clip = segment["clip"]
+        if diagnostics.get("reason") == "inventory insertion, forward overview":
+            remaining.add(clip)
+        elif clip in parent_overviews and diagnostics.get("layout", "overview") == "overview":
+            remaining.add(clip)
+    return sorted(remaining)
+
+
 def inventory_segment(entry, rows):
     if entry.keys() != {"inventory_clip", "source_hash", "start", "end"}:
         raise ValueError("An inventory insertion requires a clip ID, source hash, start and end.")
@@ -950,10 +964,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
     save(output / "editorial.json", editorial)
     report["editorial_review"] = "editorial.json"
     report["editorial_summary"] = summary
-    report["default_forward_overviews"] = [clip for clip in review["default_forward_overviews"]
-                                            if clip in preview["clips"]]
-    report["default_forward_overviews"] = sorted(set(report["default_forward_overviews"]) |
-                                                {c for c in inserted if rows[c].get("projection_metadata")})
+    report["default_forward_overviews"] = remaining_forward_overviews(
+        preview["segments"], review["default_forward_overviews"])
     report["warnings"] = [item for item in review["warnings"] if item["clip"] in preview["clips"]]
     report["audio_withheld_in_preview"] = withheld_in_segments(
         restrictions, preview["segments"])

@@ -176,6 +176,22 @@ class AgentPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "from the footage inventory"):
             apply_agent_plan({"clips": {}, "segments": []}, {}, plan, 24)
 
+    def test_authored_stacked_first_cut_replaces_source_camera_across_windows(self):
+        clip = {"file": "pair.mp4"}
+        segments = [{"clip": "a", "start": i, "end": i+1, "reframe": {"yaw": 0}} for i in (0, 1)]
+        edit = {"clips": {"a": clip}, "segments": segments}
+        layout = {"kind": "stacked", "views": [{"yaw": 10}, {"yaw": -16}]}
+        choice = {"file": "pair.mp4", "start": .5, "end": 2, "reason": "Open on the question",
+                  "spherical_layout": layout}
+        plan = {"version": 1, "summary": "Question", "choices": [choice]}
+        result, _ = apply_agent_plan(edit, {"a": clip}, plan, 24)
+        for shot in result["segments"]:
+            self.assertNotIn("reframe", shot)
+            self.assertEqual([v["yaw"] for v in shot["spherical_layout"]["views"]], [10, -16])
+            self.assertTrue(shot["editorial"]["camera_override"])
+        with self.assertRaisesRegex(ValueError, "two camera layouts"):
+            apply_agent_plan(edit, {"a": clip}, {**plan, "choices": [{**choice, "reframe": {}}]}, 24)
+
     def test_does_not_trim_an_animated_view_without_explicit_replacement(self):
         clip = {"file": "panorama.mp4"}
         view = {"projection": "equirectangular", "keyframes": [{"time": 1, "yaw": 40}]}
