@@ -104,3 +104,16 @@ A separate visual observer received the projected source without the existing ed
 A separate observer inspected six windows of the silent 11.958-second table excerpt from the Lego Project recording referenced above. It marked the eye midpoint of the participant in the patterned shirt and estimated head direction. The observer marked a contact point inside the larger hand-and-pieces region only when the junction was visible. Pupil direction and metric depths were unresolved.
 
 With an assumed camera-to-eyes distance of 1.3 m, the first window's relative gaze fit was 0.9001, 0.0172 and 0.0004 at candidate depths 0.78, 1.69 and 2.60 m. These are evaluations of the same approximate head pose under different distance assumptions. The combined ranking stayed below the detail threshold in every window. The 24 fps overview retained the three participants and the reach across the table. This tests a conservative decision on real images. It does not establish gaze accuracy or the actual distance to the pieces.
+
+## Spoken selection of virtual shots from a native panorama
+
+Two independent editing assistants used the silent table excerpt described above. Editor A covered continuous source time with four distinct virtual setups at 960 × 540 and 24 fps. For reproduction the rows below give zero-based half-open frame intervals and camera angles in degrees.
+
+| Source frames | Yaw | Pitch | Horizontal FOV | Visible action |
+| --- | ---: | ---: | ---: | --- |
+| 0–60 | 0 | 12 | 109 | Three people around the table |
+| 60–138 | 2 | 17 | 65 | The middle participant gestures |
+| 138–216 | 2 | −7 | 54 | Hands reach into the colored pieces |
+| 216–287 | 25 | 14 | 84 | The participant on the right releases her grip |
+
+Editor B took the verified workspace and the existing hosted transcription of the synthetic German voice note asking for the fourth shot followed by the second. It bound the revision to both parent fingerprints. The 149-frame revision retained source frames 216–286 followed by 60–137. Every decoded frame matched its intended parent frame at 160 × 90 grayscale. Both previews passed the technical export check. An editor inspected one sample per retained shot. This run reused a transcription; the silent material did not exercise dialogue or private audio.
