@@ -480,6 +480,10 @@ async def check():
             assert mapping["parent"] == {"base": str(first), "omitted": [],
                                          "fingerprints_checked": ["parent_timeline_sha256", "parent_preview_sha256"]}
             assert mapping["segments"][0]["parent_segment"] == 0
+            portable = await client.call_tool("get_revision_context", {"base": str(revised), "include_parent_shots": True})
+            assert not portable.isError, portable.content
+            handoff = json.loads(portable.content[0].text)
+            assert "base" not in handoff["parent"] and handoff["segments"] == mapping["segments"]
             compared = await client.call_tool("compare_audio_protection", {"reference": str(first), "candidate": str(revised)})
             assert not compared.isError, compared.content
             assert json.loads(compared.content[0].text)["potential_exposures"] == []

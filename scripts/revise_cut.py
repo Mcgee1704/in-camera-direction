@@ -214,7 +214,8 @@ def parent_cut_context(base, review, timeline, shots):
 
 
 def revision_context(base, include_camera=False, include_sound=False, include_sync=False, include_joins=False,
-                     include_parent=False, include_film_hash=False, include_request=False, include_effects=False):
+                     include_parent=False, include_film_hash=False, include_request=False, include_effects=False,
+                     include_parent_shots=False):
     """Project a verified timeline onto the numeric fields a remote planner needs."""
     review, timeline, context = timeline_context(base)
     if include_request and isinstance(review.get("request"), str):
@@ -310,8 +311,13 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                                                       "source_seconds": incoming}
             if include_sound:
                 shot["sound"] = sound_context(segment, plan["clips"][segment["clip"]], shot["source_seconds"])
-    if include_parent:
-        context["parent"] = parent_cut_context(base, review, timeline, shots)
+    if include_parent or include_parent_shots:
+        parent = parent_cut_context(base, review, timeline, shots)
+        if include_parent_shots and parent is not None:
+            del parent["base"]
+            for shot in shots:
+                shot.pop("inventory_clip", None)
+        context["parent"] = parent
     return context
 
 
@@ -980,6 +986,7 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     context.add_argument("--include-request", action="store_true", help="Include the previous creator request and its recorded interpretation")
     context.add_argument("--include-film-hash", action="store_true", help="Hash the rendered movie for feedback on a screened copy")
     context.add_argument("--include-parent", action="store_true", help="Locate omitted shots and map retained shots to the preceding version")
+    context.add_argument("--include-parent-shots", action="store_true", help="Include the parent shot mapping without the workspace path or inventory IDs")
     context.add_argument("--include-effects", action="store_true", help="Include the ordered picture effects for each shot")
     context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
     context.add_argument("--include-sound", action="store_true", help="Include shot and room-tone levels")
@@ -987,7 +994,8 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     context.add_argument("--include-sync", action="store_true", help="Include source times of matched actions")
     context.set_defaults(handler=lambda args: print(json.dumps(
         revision_context(args.base, args.include_camera, args.include_sound, args.include_sync, args.include_joins,
-                         args.include_parent, args.include_film_hash, args.include_request, args.include_effects), indent=2)))
+                         args.include_parent, args.include_film_hash, args.include_request, args.include_effects,
+                         args.include_parent_shots), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")

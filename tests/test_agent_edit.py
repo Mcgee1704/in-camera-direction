@@ -58,6 +58,16 @@ class AgentPlanTests(unittest.TestCase):
                 {"from": 1, "source": 0, "source_seconds": [0, 1], "film_seconds": [1, 2]}])
             self.assertEqual(context["parent"]["fingerprints_checked"], ["parent_timeline_sha256"])
             self.assertNotIn("private clip ID", json.dumps(context))
+            portable = revision_context(child, include_parent_shots=True)
+            self.assertEqual(portable["parent"], {k: v for k, v in context["parent"].items() if k != "base"})
+            self.assertEqual(portable["segments"], context["segments"])
+            self.assertNotIn(directory, json.dumps(portable))
+            changes["segments"][0] = {"inventory_clip": "private clip ID", "start": 1, "end": 2}
+            (child / "changes.json").write_text(json.dumps(changes))
+            inserted = revision_context(child, include_parent=True, include_parent_shots=True)
+            self.assertIsNone(inserted["segments"][0]["parent_segment"])
+            self.assertNotIn("private clip ID", json.dumps(inserted))
+            self.assertNotIn(directory, json.dumps(inserted))
             workspace(parent, [[0, 1], [0, 1], [2, 3]])
             with self.assertRaisesRegex(ValueError, "recorded parent has changed"):
                 revision_context(child, include_parent=True)
