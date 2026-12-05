@@ -122,6 +122,42 @@ async def check():
             invalid = await client.call_tool("get_source_sample", {"inventory": inventory,
                                                                   "clip": source["clip"], "sample": -1})
             assert invalid.isError
+            silent_clip = await client.call_tool("get_source_audio", {
+                "source": str(footage), "inventory": inventory, "clip": source["clip"],
+                "start_seconds": 0, "end_seconds": .5})
+            assert silent_clip.isError
+            audio_folder = root / "camera-sound"
+            audio_folder.mkdir()
+            raw = bytes(range(256)) * 3000
+            wav = root / "stereo.wav"
+            with wave.open(str(wav), "wb") as writer:
+                writer.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
+                writer.writeframes(raw)
+            original = audio_folder / "delayed.mov"
+            subprocess.run(["ffmpeg", "-v", "error", "-stream_loop", "1", "-i", str(footage / "demo.mp4"),
+                            "-itsoffset", "0.25", "-i", str(wav), "-map", "0:v", "-map", "1:a",
+                            "-c:v", "copy", "-c:a", "pcm_s16le", str(original)], check=True)
+            inspected = await client.call_tool("inspect_footage", {"source": str(audio_folder),
+                                               "output": str(root / "sound-evidence")})
+            sound_inventory = inspected.content[0].text
+            clip_id = json.loads(Path(sound_inventory).read_bytes())["sources"][0]["clip"]
+            interval = {"source": str(audio_folder), "inventory": sound_inventory, "clip": clip_id,
+                        "start_seconds": .200001, "end_seconds": .449999}
+            result = await client.call_tool("get_source_audio", interval)
+            assert not result.isError, result.content
+            label, block = result.content
+            assert json.loads(label.text)["source_samples"] == [9601, 21599]
+            with wave.open(io.BytesIO(base64.b64decode(block.data)), "rb") as excerpt:
+                assert (excerpt.getframerate(), excerpt.getnchannels()) == (48000, 2)
+                assert excerpt.readframes(excerpt.getnframes()) == bytes((12000 - 9601) * 4) + raw[:(21599 - 12000) * 4]
+            late = await client.call_tool("get_source_audio", {**interval, "start_seconds": 2.7, "end_seconds": 3.1})
+            assert not late.isError, late.content
+            with wave.open(io.BytesIO(base64.b64decode(late.content[1].data)), "rb") as excerpt:
+                assert excerpt.readframes(excerpt.getnframes()) == raw[117600 * 4:136800 * 4]
+            with original.open("ab") as modified:
+                modified.write(b"x")
+            changed = await client.call_tool("get_source_audio", interval)
+            assert changed.isError and "source changed" in changed.content[0].text
             inline = root / "inline-first"
             choice = {"file": "demo.mp4", "start": .5, "end": 1.5, "reason": "Keep the middle second."}
             decision = {"version": 1, "summary": "Show one second of motion.", "choices": [choice]}
