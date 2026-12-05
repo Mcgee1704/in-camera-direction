@@ -308,6 +308,7 @@ async def check():
                 "parent_preview_sha256": fingerprint, "sound_reviews": {}})
             assert not finished.isError, finished.content
             assert json.loads(finished.content[0].text)["status"] == "passed"
+            assert json.loads((final / "export-check.json").read_bytes())["source"] == "film.mp4"
             assert json.loads((final / "film.timeline.json").read_bytes())["frame_count"] == 36
             next_cut = root / "after-master"
             clipped = await client.call_tool("revise_cut", {"base": str(final), "output": str(next_cut),

@@ -144,7 +144,7 @@ def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transc
     mapping = read(timeline)
     duration = mapping["duration_seconds"]
     size = "x".join(map(str, preview["delivery"]["output_size"]))
-    dispatch("verify-export", output, "--size", size, "--fps", preview["delivery"]["fps"],
+    dispatch("verify-export", output, "--relative-source", "--size", size, "--fps", preview["delivery"]["fps"],
              "--duration", f"{duration:.6f}", "--output", report)
     return {"preview": output.name, "timeline": timeline.name, "technical_review": report.name,
             "transcripts": os.path.relpath(transcripts, workspace),

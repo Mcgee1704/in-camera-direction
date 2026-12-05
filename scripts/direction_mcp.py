@@ -527,7 +527,7 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
     run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
     report = destination / "export-check.json"
     size = "x".join(map(str, plan["delivery"]["output_size"]))
-    run_edit("verify-export", str(movie), "--size", size, "--fps", str(timeline["fps"]),
+    run_edit("verify-export", str(movie), "--relative-source", "--size", size, "--fps", str(timeline["fps"]),
              "--duration", str(timeline["duration_seconds"]), "--output", str(report))
     verification = json.loads(report.read_bytes())
     # Keep a revision-ready workspace around the same media export.

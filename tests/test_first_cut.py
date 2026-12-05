@@ -308,6 +308,13 @@ class FirstCutTests(unittest.TestCase):
                              "--opening", "Regiepause", "--closing", "Weiterfilmen",
                              "--size", "160x90", "--fps", "24", "--editorial-plan", selection, "--output", first)
             self.assertEqual(result.returncode, 0, result.stderr)
+            received = root / "received cut"
+            received.mkdir()
+            first = first.rename(received / first.name)
+            footage = footage.rename(received / footage.name)
+            verified_movie = json.loads((first / "export-check.json").read_text())["source"]
+            self.assertEqual(verified_movie, "preview.mp4")
+            self.assertTrue((first / verified_movie).is_file())
             source_hash = hashlib.sha256((footage / alternate).read_bytes()).hexdigest()
             sidecar = json.loads((first / "evidence/omitted-source-plans.json").read_text())
             note = {"start": .75, "end": 1.25, "status": "closed", "text": "Werkzeug"}

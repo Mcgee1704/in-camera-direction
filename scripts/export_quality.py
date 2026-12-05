@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import subprocess
 from collections import deque
@@ -250,8 +251,12 @@ def _run_verify(args):
             size = tuple(int(axis) for axis in args.size.lower().split("x"))
         except ValueError as error:
             raise ValueError("size must be WIDTHxHEIGHT") from error
+    if args.relative_source and args.output is None:
+        raise ValueError("--relative-source requires an output report path.")
     report = verify_export(args.source, size=size, fps=args.fps, duration=args.duration,
                            duration_tolerance=args.duration_tolerance)
+    if args.relative_source:
+        report["source"] = os.path.relpath(report["source"], args.output.parent.resolve())
     result = json.dumps(report, indent=2, allow_nan=False)
     if args.output is None:
         print(result)
@@ -272,4 +277,6 @@ def add_verify_command(commands):
     verify.add_argument("--duration", type=float, help="Expected container duration in seconds")
     verify.add_argument("--duration-tolerance", type=float, default=0.1, help="Tolerance in seconds")
     verify.add_argument("--output", type=Path, help="Write a new JSON report to this path")
+    verify.add_argument("--relative-source", action="store_true",
+                        help="Record the film path relative to the saved report for workspace transfer")
     verify.set_defaults(handler=_run_verify)
