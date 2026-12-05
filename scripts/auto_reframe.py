@@ -751,12 +751,14 @@ class Framing:
             evidence_id = best[0]
         else:
             evidence_id = max(selectable, key=self.smoothed.get, default=None)
-        if evidence_id in selectable and window.get("gaze"):
+        if evidence_id in selectable:
             leading = targets[evidence_id]
             self.worksite_evidence = {"target": evidence_id, "contact": leading["contact"],
-                                      "visibility": leading["visibility"],
-                                      "gaze_fit": [round(value, 4) for value in leading["gaze_samples"]],
-                                      "gaze_fit_bounds": [round(value, 4) for value in leading["gaze_bounds"]]}
+                                      "visibility": leading["visibility"], "tool_motion": leading["tool_motion"]}
+            if window.get("gaze"):
+                self.worksite_evidence.update(
+                    gaze_fit=[round(value, 4) for value in leading["gaze_samples"]],
+                    gaze_fit_bounds=[round(value, 4) for value in leading["gaze_bounds"]])
             if self.lock:
                 gesture = self.lock[1]
                 self.worksite_evidence[gesture] = leading[gesture]

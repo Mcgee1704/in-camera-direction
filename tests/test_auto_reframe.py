@@ -290,6 +290,11 @@ class ChoiceTests(unittest.TestCase):
                 chosen = decisions(plan([window(i, [TABLE, *candidates]) for i in range(4)]))
                 self.assertEqual(chosen[0]["layout"], "overview")
                 self.assertEqual(chosen[-1]["layout"], expected)
+                evidence = chosen[-1]["worksite_evidence"]
+                self.assertIn(evidence["target"], [t["id"] for t in candidates])
+                self.assertEqual(evidence["contact"], candidates[0]["contact"])
+                self.assertNotIn("gaze_fit_bounds", evidence)
+                self.assertNotIn("gaze_fit", evidence)
         away = {"head": [1, 0, 0]}
         chosen = decisions(plan([window(i, [TABLE, site], gaze=away) for i in range(4)]))
         self.assertEqual(chosen[-1]["layout"], "overview")

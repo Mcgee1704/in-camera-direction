@@ -101,7 +101,7 @@ def camera_decision(segment):
         if (diagnostics.get("layout") != "overview"
                 and (not isinstance(regions, list) or evidence.get("target") not in regions)):
             return decision
-        for key in ("contact", "visibility", "point", "present"):
+        for key in ("contact", "visibility", "tool_motion", "point", "present"):
             value = evidence.get(key)
             if type(value) in (int, float) and 0 <= value <= 1:
                 decision[key] = value
