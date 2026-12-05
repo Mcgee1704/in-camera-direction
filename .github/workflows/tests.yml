@@ -34,6 +34,9 @@ jobs:
       - name: Replay the two-editor park vlog
         run: python3 examples/parkvlog/replay.py "$RUNNER_TEMP/parkvlog"
 
+      - name: Replay the workbench gaze control
+        run: python3 examples/workbench/replay.py "$RUNNER_TEMP/workbench"
+
       - name: Exercise packaged MCP server over stdio
         run: |
           python3 -m pip install 'mcp>=1.12,<2'

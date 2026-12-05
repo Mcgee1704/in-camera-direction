@@ -237,6 +237,19 @@ class ChoiceTests(unittest.TestCase):
         chosen = decisions(plan([window(i, [TABLE, site], gaze=away) for i in range(4)]))
         self.assertEqual(chosen[-1]["layout"], "overview")
 
+    def test_brief_contrary_gaze_holds_detail_without_renewing_contact_support(self):
+        site = target("screw", contact=1, tool_motion=1, depth=[1, 1.5])
+        def observed(start, end, head):
+            return {**window(start, [TABLE, site], gaze={"head": head}), "end": end}
+        working, away = [0, 0, 1], [1, 0, 0]
+        initial = [observed(i, i + 1, working) for i in range(3)]
+        sustained = plan(initial + [observed(3, 5, away)])
+        self.assertEqual(sustained[-2]["framing_diagnostics"]["layout"], "detail")
+        self.assertAlmostEqual(sustained[-2]["end"], 3.9)
+        self.assertEqual(sustained[-1]["framing_diagnostics"]["layout"], "overview")
+        recovered = plan(initial + [observed(3, 3.5, away), observed(3.5, 4, working)])
+        self.assertTrue(all(s["framing_diagnostics"]["layout"] == "detail" for s in recovered if s["start"] >= 3))
+
     def test_same_worksite_resumes_during_hold_before_prolonged_occlusion(self):
         rows = [window(0, [TABLE, SCREW]), window(1, [TABLE, SCREW]),
                 window(2, [TABLE, SCREW]), {**window(3, [TABLE]), "end": 3.5},
