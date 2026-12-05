@@ -36,7 +36,7 @@ Timecoded JPEGs in a fresh source inventory record the requested position in `re
 
 For a spoken handoff across assistants, give an audio-capable assistant the approved voice note through `get_revision_audio`. If it needs a separate speech service, provide the note to a service authorized for that recording. The film and the edit plan can stay in their existing workspace. Give the revising assistant the recognized wording and the current `get_revision_context` result. It interprets the change, copies both parent fingerprints into its decisions and submits them to `revise_cut`. Check the rendered result against the request, particularly ordinal words such as “fourth” and “second”. Keep the recording out of the film soundtrack.
 
-The assistant can translate the request into source-time edits using the timeline and the source evidence. For simple clip order, trimming, basic looks or stated virtual-camera settings, the command can also interpret a request directly with an installed local Ollama model.
+The assistant can translate the request into source-time edits using the timeline and the source evidence. When the creator permits local inference on the editing device, an installed Ollama model can also interpret requests for clip order, trimming, basic looks or stated virtual-camera settings.
 
 ```bash
 python3 scripts/video_script_injection.py revise-cut work/first \
@@ -44,7 +44,7 @@ python3 scripts/video_script_injection.py revise-cut work/first \
   --local-model MODEL --output work/revision-02
 ```
 
-For recorded feedback, give the voice note directly to the local revision workflow. Use a transcription provider compatible with the first-cut command and an installed revision model:
+With the same device permission, the local revision workflow also accepts a voice note. Use a transcription provider compatible with the first-cut command and an installed revision model:
 
 ```bash
 python3 scripts/video_script_injection.py revise-cut work/first \

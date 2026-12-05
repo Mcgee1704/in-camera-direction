@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 
@@ -54,7 +55,7 @@ def selected_frames(frames, root, start, end, cap):
     return selected
 
 
-def selected_words(document, start, end, limit):
+def selected_words(document, start, end, limit, *, whole_words_only):
     choices = []
     used = 0
     truncated = False
@@ -64,6 +65,9 @@ def selected_words(document, start, end, limit):
             raise ValueError("Expected finite timecodes and text for each transcript word.")
         if last <= start or first >= end:
             continue
+        if whole_words_only and (first < start or last > end):
+            truncated = True
+            continue
         if used + len(content) + 1 > limit:
             truncated = True
             break
@@ -72,7 +76,7 @@ def selected_words(document, start, end, limit):
     return choices, truncated
 
 
-def build_packet(inventory, clip_id, start, end, task, transcript=None):
+def build_packet(inventory, clip_id, start, end, task, transcript=None, *, hosted_only=False):
     if not (finite_time(start) and finite_time(end) and 0 <= start < end):
         raise ValueError("Choose a finite, non-empty source time range.")
     inventory = inventory.resolve()
@@ -85,12 +89,20 @@ def build_packet(inventory, clip_id, start, end, task, transcript=None):
     if end > clip["duration_seconds"]:
         raise ValueError("The review range exceeds the clip duration.")
     tier, cap, character_limit = ROUTES[task]
-    if tier != "deterministic" and local_ai_disabled():
+    if tier != "deterministic" and (hosted_only or local_ai_disabled()):
         tier = "hosted-routine" if tier == "small-local" else "hosted-focused"
     frames = selected_frames(clip["frames"], inventory.parent, start, end, cap)
     words, truncated = ([], False)
     if transcript is not None and character_limit:
-        words, truncated = selected_words(read_document(transcript), start, end, character_limit)
+        document = read_document(transcript)
+        if "source_hash" in document:
+            checksum = clip.get("sha256")
+            if not isinstance(checksum, str) or not re.fullmatch(r"[a-f0-9]{64}", checksum):
+                raise ValueError("This transcript needs a source identity. Rebuild the inventory with inspect --hash.")
+            if document["source_hash"] != checksum:
+                raise ValueError("Transcript source_hash does not match the selected inventory clip.")
+        words, truncated = selected_words(document, start, end, character_limit,
+                                          whole_words_only=tier.startswith("hosted-"))
     # File names, private creation metadata and unrelated speech stay in the local inventory.
     fields = ("duration_seconds", "picture_start_seconds", "encoded_size", "average_frame_rate", "video_codec",
               "display_rotation_degrees", "projection_metadata", "color")
@@ -112,7 +124,8 @@ def build_packet(inventory, clip_id, start, end, task, transcript=None):
 
 
 def review_packet(args):
-    packet = build_packet(args.inventory, args.clip, args.start, args.end, args.task, args.transcript)
+    packet = build_packet(args.inventory, args.clip, args.start, args.end, args.task, args.transcript,
+                          hosted_only=args.hosted_only)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as file:
         json.dump(packet, file, ensure_ascii=True, indent=2)
@@ -127,6 +140,8 @@ def add_review_command(commands):
     packet.add_argument("--start", type=float, required=True)
     packet.add_argument("--end", type=float, required=True)
     packet.add_argument("--task", choices=ROUTES, required=True)
+    packet.add_argument("--hosted-only", action="store_true",
+                        help="Reserve model interpretation for a hosted assistant, including after transfer")
     packet.add_argument("--transcript", type=Path)
     packet.add_argument("--output", type=Path, required=True)
     packet.set_defaults(handler=review_packet)

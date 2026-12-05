@@ -13,6 +13,26 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.
 
 
 class ReviewContextTests(unittest.TestCase):
+    def test_review_packet_verifies_bound_transcript_before_export(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inventory, transcript, output = (root / name for name in ("inventory.json", "words.json", "packet.json"))
+            source = {"clip": "demo", "status": "ready", "duration_seconds": 2, "frames": []}
+            word = {"start": 0.1, "end": 0.5, "word": "sample"}
+            transcript.write_text(json.dumps({"source_hash": "a" * 64, "words": [word]}))
+            command = [sys.executable, CLI, "review-packet", inventory, "--clip", "demo",
+                       "--start", "0", "--end", "1", "--task", "speech-boundary", "--hosted-only",
+                       "--transcript", transcript, "--output", output]
+            for expected, checksum in ((False, None), (False, "b" * 64), (True, "a" * 64)):
+                if checksum:
+                    source["sha256"] = checksum
+                inventory.write_text(json.dumps({"version": 1, "sources": [source]}))
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                self.assertEqual(output.exists(), expected)
+                if expected:
+                    self.assertEqual(json.loads(output.read_text())["words"], [word])
+
     def test_selects_only_relevant_time_and_caps_input_for_model_tiers(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
