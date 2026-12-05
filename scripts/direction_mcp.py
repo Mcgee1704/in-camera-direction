@@ -158,9 +158,10 @@ def get_source_audio(source: str, inventory: str, clip: str, start_seconds: floa
 
 @server.tool(structured_output=False)
 def get_panorama_sample(source: str, source_seconds: float, tile: int | None = None,
-                        bbox: list[float] | None = None) -> list[TextContent | ImageContent]:
+                        bbox: list[float] | None = None, end_seconds: float | None = None) -> list[TextContent | ImageContent]:
     """Inspect an approved stitched panorama. Omit tile for a four-view sheet, or select a tile
-    (0–3) and optional normalized [left, top, right, bottom] for a closer look at source details."""
+    (0–3) and optional normalized [left, top, right, bottom] for a closer look at source details.
+    Set end_seconds to return only a picture inside [source_seconds, end_seconds)."""
     path = Path(source).resolve(strict=True)
     if path.suffix.lower() in NATIVE_360_EXTENSIONS:
         raise ValueError("Stitch native 360 footage before sampling it.")
@@ -169,7 +170,9 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
         raise ValueError("Choose a confirmed stitched 2:1 panorama.")
     if not 0 <= source_seconds < duration:
         raise ValueError("Choose a source time within the clip.")
-    if source_seconds < stream.get("start_offset_seconds", 0):
+    if end_seconds is not None and not source_seconds < end_seconds <= duration:
+        raise ValueError("Choose an exclusive end after the start and within the clip.")
+    if end_seconds is None and source_seconds < stream.get("start_offset_seconds", 0):
         raise ValueError("No panorama picture is available at this source time.")
     if tile is None:
         if bbox is not None:
@@ -192,7 +195,12 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
         graph = ",".join(filters)
         label = {"seek_seconds": source_seconds, "tile": tile, "tile_yaw": TILE_YAWS[tile],
                  "tile_hfov": TILE_FOV, "tile_size_pixels": side, "crop_pixels": [left, top, right, bottom]}
-    frame = sample_jpeg(path, stream["index"], source_seconds, graph, 2)
+    frame = sample_jpeg(path, stream["index"], source_seconds, graph, 2, end_seconds=end_seconds,
+                        time_base=stream["time_base"])
+    if end_seconds is not None:
+        label["end_seconds"] = end_seconds
+        if frame is None:
+            raise ValueError("No panorama picture in the selected interval.")
     if frame is None:
         raise ValueError("No usable panorama frame at the selected time.")
     data, actual = frame

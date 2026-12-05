@@ -278,6 +278,30 @@ async def check():
                 assert not early.isError and not exact.isError
                 assert json.loads(early.content[0].text)["source_frame_seconds"] == 1.25
                 assert early.content[1].data == exact.content[1].data
+                boundary = {**sample, **options, "source_seconds": 1.21, "end_seconds": 1.25}
+                excluded = await client.call_tool("get_panorama_sample", boundary)
+                assert excluded.isError and all(item.type == "text" for item in excluded.content)
+                included = await client.call_tool("get_panorama_sample", {**boundary, "end_seconds": 1.250001})
+                assert not included.isError and included.content[1].data == exact.content[1].data
+            # Native 1/24 s is inside this interval even though rounding to microseconds puts it outside.
+            submicro = await client.call_tool("get_panorama_sample", {**sample, "source_seconds": .0416666,
+                                              "end_seconds": .0416668})
+            assert not submicro.isError and json.loads(submicro.content[0].text)["source_frame_seconds"] == 1 / 24
+            too_early = await client.call_tool("get_panorama_sample", {**sample, "source_seconds": .08,
+                                               "end_seconds": .0833332})
+            assert too_early.isError and all(item.type == "text" for item in too_early.content)
+            round_trip = await client.call_tool("get_panorama_sample", {**sample, "source_seconds": .28})
+            reported = json.loads(round_trip.content[0].text)["source_frame_seconds"]
+            assert reported == 7 / 24
+            exclusive = await client.call_tool("get_panorama_sample", {**sample, "source_seconds": .28,
+                                                "end_seconds": reported})
+            assert exclusive.isError and all(item.type == "text" for item in exclusive.content)
+            inclusive = await client.call_tool("get_panorama_sample", {**sample, "source_seconds": reported,
+                                                "end_seconds": reported + .001})
+            assert not inclusive.isError and inclusive.content[1].data == round_trip.content[1].data
+            across_start = await client.call_tool("get_panorama_sample", {"source": str(delayed_panorama),
+                                                  "source_seconds": .5, "end_seconds": 1.1})
+            assert not across_start.isError and json.loads(across_start.content[0].text)["source_frame_seconds"] == 1
             def gray_image(image):
                 return subprocess.check_output(["ffmpeg", "-v", "error", "-i", "pipe:0", "-pix_fmt", "gray",
                                                 "-f", "rawvideo", "pipe:1"], input=base64.b64decode(image.data))

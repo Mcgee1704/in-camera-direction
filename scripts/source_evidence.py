@@ -131,13 +131,20 @@ def inventory_row(source, root, include_hash):
     return row
 
 
-def sample_jpeg(source, stream, seek, filters, quality):
+def sample_jpeg(source, stream, seek, filters, quality, *, end_seconds=None, time_base=None):
     """Return a projected JPEG and its input frame's container-relative time."""
     # Keep a short preroll to reconstruct transport-stream pictures after a seek.
     preroll = max(0, seek - 5)
     seek_options = ["-ss", f"{preroll:.6f}"] if preroll else []
-    graph = (f"[0:{stream}]trim=start={seek:.6f},trim=end_frame=1,"
-             f"settb=1/1000000,showinfo,{filters}[out]")
+    select = f"trim=start={seek:.6f}"
+    if end_seconds is not None:
+        tick = Fraction(time_base)
+        def first_tick_at_or_after(seconds):
+            nearest = round(Fraction(seconds) / tick)
+            return nearest + int(float(nearest * tick) < seconds)
+
+        select = f"trim=start_pts={first_tick_at_or_after(seek)}:end_pts={first_tick_at_or_after(end_seconds)}"
+    graph = f"[0:{stream}]{select},trim=end_frame=1,showinfo,{filters}[out]"
     result = subprocess.run(
         ["ffmpeg", "-v", "info", "-hide_banner", "-nostats", "-nostdin", "-copyts", "-start_at_zero",
          *seek_options, "-protocol_whitelist", "file", "-i", str(source),
@@ -147,9 +154,15 @@ def sample_jpeg(source, stream, seek, filters, quality):
         check=True, capture_output=True, timeout=45,
     )
     timestamp = re.search(rb"\[Parsed_showinfo_[^\]]+\] n:\s*0 pts:\s*(-?\d+) ", result.stderr)
-    if timestamp is None or not result.stdout:
+    time_base = re.search(rb"\[Parsed_showinfo_[^\]]+\] config in time_base: (\d+)/(\d+)", result.stderr)
+    if timestamp is None or time_base is None or not result.stdout:
         return None
-    return result.stdout, int(timestamp[1]) / 1_000_000
+    # Compare on the same seconds representation returned through MCP so a
+    # previously reported frame time can be reused as an exclusive boundary.
+    actual = float(Fraction(int(timestamp[1]) * int(time_base[1]), int(time_base[2])))
+    if end_seconds is not None and not seek <= actual < end_seconds:
+        return None
+    return result.stdout, actual
 
 
 def extract_sample(source, destination, stream, seek):
@@ -161,7 +174,7 @@ def extract_sample(source, destination, stream, seek):
         image = Path(stage) / "sample.jpg"
         image.write_bytes(data)
         image.replace(destination)
-    return actual
+    return round(actual, 6)
 
 
 def inspect_sources(args):
