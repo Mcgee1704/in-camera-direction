@@ -1,4 +1,5 @@
 from array import array
+import hashlib
 import json
 import math
 import os
@@ -108,6 +109,20 @@ class FolderDraftCommandTests(unittest.TestCase):
             render = root / "draft.mp4"
             run_cli("render", output, "--size", "128x72", "--fps", "24", "--output", render, check=True)
             self.assertGreater(render.stat().st_size, 0)
+            original = footage / "a.avi"
+            before = original.stat()
+            with original.open("r+b") as stream:
+                stream.seek(-1, os.SEEK_END)
+                last_byte = stream.read(1)[0]
+                stream.seek(-1, os.SEEK_END)
+                stream.write(bytes([255 ^ last_byte]))
+            os.utime(original, ns=(before.st_atime_ns, before.st_mtime_ns))
+            target = root / "wrong.mp4"
+            failed = run_cli("render", output, "--timeline", "--output", target)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("source_hash does not match", failed.stderr)
+            self.assertFalse(target.exists())
+            self.assertFalse(target.with_suffix(".timeline.json").exists())
 
 
     def test_imports_stitched_clip_into_mixed_folder_and_renders_with_stable_clip_ids(self):
@@ -170,6 +185,52 @@ class FolderDraftCommandTests(unittest.TestCase):
             spherical_plan.write_text(json.dumps(original))
             stale = run_cli(*command, "--output", root / "stale.json")
             self.assertIn("Source changed since automatic framing", stale.stderr)
+
+            # A hashed panorama survives changed timestamp metadata and keeps its
+            # content binding even when imported into an unhashed inventory.
+            original["clips"]["clip-1"]["source_hash"] = hashlib.sha256(panorama.read_bytes()).hexdigest()
+            spherical_plan.write_text(json.dumps(original))
+            imported = root / "hashed.json"
+            run_cli(*command, "--output", imported, check=True)
+            self.assertEqual(json.loads(imported.read_text())["clips"][second["clip"]]["source_hash"],
+                             original["clips"]["clip-1"]["source_hash"])
+            transcripts = root / "partial"
+            transcripts.mkdir()
+            (transcripts / (second["clip"] + ".json")).write_text('{"words":[]}')
+            private_note = {"start": 0.25, "end": 0.75, "status": "closed"}
+            original["clips"]["clip-1"].update(direction_notes=[private_note], mute=[[0.25, 0.8]])
+            spherical_plan.write_text(json.dumps(original))
+            partial = root / "partial.json"
+            run_cli(*command, "--transcripts", transcripts, "--output", partial, check=True)
+            protected = json.loads(partial.read_text())["clips"][second["clip"]]
+            self.assertEqual(protected["direction_notes"], [private_note])
+            self.assertEqual(protected["mute"], [[0.25, 0.8]])
+
+            words = [{"word": word, "start": start, "end": start + 0.1}
+                     for word, start in (("begin", 1.1), ("instruction", 1.3), ("stop", 1.5))]
+            (transcripts / (second["clip"] + ".json")).write_text(json.dumps({"words": words}))
+            combined = root / "combined.json"
+            run_cli(*command, "--transcripts", transcripts, "--opening", "begin", "--closing", "stop",
+                    "--output", combined, check=True)
+            combined_clip = json.loads(combined.read_text())["clips"][second["clip"]]
+            self.assertEqual([n["start"] for n in combined_clip["direction_notes"]], [0.25, 1.1])
+            self.assertEqual([bounds[0] for bounds in combined_clip["mute"]], [0.25, 1.1])
+
+            first_cut = root / "first-cut-import"
+            run_cli("first-cut", footage, "--framing-plan", panorama.name, spherical_plan,
+                    "--output", first_cut, check=True)
+            preview = json.loads((first_cut / "preview-plan.json").read_text())
+            self.assertEqual(preview["delivery"], {"version": 1, "output_size": [160, 90], "fps": 24})
+            self.assertEqual(preview["clips"][second["clip"]]["mute"], [[0, 2]])
+            self.assertEqual(set(mono_samples(first_cut / "preview.mp4")), {0})
+            mismatch_size = run_cli("first-cut", footage, "--framing-plan", panorama.name, spherical_plan,
+                                    "--fps", "30", "--output", root / "bad-fps")
+            self.assertIn("same dimensions and frame rate", mismatch_size.stderr)
+
+            original["clips"]["clip-1"]["source_hash"] = "0" * 64
+            spherical_plan.write_text(json.dumps(original))
+            mismatch = run_cli(*command, "--output", root / "mismatch.json")
+            self.assertIn("Source changed since automatic framing", mismatch.stderr)
 
 
 if __name__ == "__main__":

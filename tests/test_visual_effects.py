@@ -67,6 +67,13 @@ class ValidationTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
 class RenderTests(unittest.TestCase):
+    def test_static_crop_applies_the_same_lens_from_first_to_last_frame(self):
+        view = {"zoom": 1.15, "x": 0.25, "y": 0.75}
+        cropped = render([{"type": "crop", **view}])
+        reference = render([{"type": "push_in", **view}])[-FRAME_SIZE:]
+        self.assertNotEqual(reference, render([])[:FRAME_SIZE])
+        self.assertEqual(cropped, reference * FPS)
+
     def test_push_in_preserves_frame_times_and_eases_into_a_closer_frame(self):
         edited = [{"type": "push_in", "zoom": 1.25, "x": 0, "y": 0}]
         source_frames = render([], output_format="framehash").decode().splitlines()

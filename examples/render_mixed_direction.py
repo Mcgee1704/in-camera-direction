@@ -69,6 +69,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New directory for all generated files")
     parser.add_argument("--synthesizer", default="espeak-ng", help="Path to a local eSpeak NG CLI")
+    parser.add_argument("--compare-room-tone", action="store_true",
+                        help="Also render the finished picture with the two private intervals muted")
     args = parser.parse_args()
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -76,13 +78,18 @@ def main():
         parser.error("Choose a destination with at least 1100 MiB available.")
     output.mkdir()
     make_source(args.synthesizer, output)
-    for name in ("reference", "finished"):
+    versions = ["reference", "finished"]
+    if args.compare_room_tone:
+        versions.append("muted-preview")
+    for name in versions:
         path = output / f"{name}.json"
-        finished = name == "finished"
+        plan = edit_plan(name != "reference")
+        if name == "muted-preview":
+            del plan["clips"]["park"]["ambience"]
         with path.open("x", encoding="utf-8") as file:
-            json.dump(edit_plan(finished), file, indent=2)
+            json.dump(plan, file, indent=2)
             file.write("\n")
-        flags = ["--check-direction-audio", "--timeline"] if finished else []
+        flags = ["--check-direction-audio", "--timeline"] if name == "finished" else []
         subprocess.run([sys.executable, CLI, "render", path, "--size", "480x270",
                         "--fps", "24", "--output", output / f"{name}.mp4", *flags], check=True)
     subprocess.run([sys.executable, CLI, "verify-export", output / "finished.mp4",

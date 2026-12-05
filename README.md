@@ -31,7 +31,7 @@ Camera movement can also give the agent a clue. Lifting a 360° camera can sugge
 
 ![A broad riverbank view places a stone tower off to the right. A tighter view centers the tower.](assets/example-360-framing.webp)
 
-**360° reframing.** Say “Keep the tower in the center” while walking past it. The editing agent can use that direction to plan where the virtual camera should point in the final shot. *Illustrative example.*
+**360° reframing.** Say “Keep the tower in the center” while walking past it. The editing agent can use that direction to plan where the virtual camera should point in the final shot. *Illustrative example.* [German workshop storyboard](assets/vom-blick-zum-bildausschnitt.png)
 
 When a spoken instruction is removed, the agent can look towards another subject in the 360° take while keeping the scene sound. A conventional camera can cover the same edit with a cutaway or a deliberate cut. Check close-ups at the intended delivery size and widen the view if the source cannot hold the detail.
 
@@ -51,6 +51,8 @@ Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. Th
 | [Kinocut](https://github.com/kyanitelabs/kinocut/blob/master/docs/360_ASSEMBLY.md) | Virtual-camera planning and rendering from a stitched 360° MP4. |
 
 The prototype detects complete spoken cue pairs and uses a nearby quiet pause to cover the end of the last word. It can also infer the end of an open note when a supported German or English viewer-facing phrase follows a complete sentence and a clear pause. It records the result in a versioned JSON edit plan. An editing agent interprets the notes, chooses and orders shots, and checks the first cut. Ambiguous note boundaries stay open for review. Scene association and camera-gesture interpretation still need validation on real recordings. See the [field test](FIELD-TEST.md) and the [editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
+
+Replay the [German park vlog handoff](examples/parkvlog/README.md) to render a first cut from three takes, apply Gemini’s recorded response to a spoken revision request, and check both exports.
 
 See the [reproducible first cut](docs/synthetic-example.md) for a side-by-side edit with spherical reframing and measurable ambience repair. The [mixed direction example](docs/mixed-direction-example.md) keeps a spoken fact between two removed production lines using one mixed track. The [render plan](docs/render-plan.md) documents the local fields and checks.
 

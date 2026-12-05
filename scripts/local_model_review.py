@@ -11,9 +11,9 @@ import stat
 from tempfile import NamedTemporaryFile
 
 if __package__:
-    from .review_context import ROUTES, digest
+    from .review_context import ROUTES, digest, local_ai_disabled
 else:
-    from review_context import ROUTES, digest
+    from review_context import ROUTES, digest, local_ai_disabled
 
 
 MAX_PACKET_BYTES = 256 * 1024
@@ -94,7 +94,9 @@ def load_packet(path):
         raise ValueError("Unknown review packet task.")
     tier, cap, character_limit = ROUTES[task]
     budget = {"maximum_frames": cap, "maximum_characters": character_limit}
-    if packet.get("recommended_tier") != tier or packet.get("budget") != budget:
+    allowed_tiers = {"small-local": ("small-local", "hosted-routine"), "focused": ("focused", "hosted-focused"),
+                     "deterministic": ("deterministic",)}[tier]
+    if packet.get("recommended_tier") not in allowed_tiers or packet.get("budget") != budget:
         raise ValueError("The packet tier or budget does not match its review task.")
 
     source_range = packet.get("source_range")
@@ -302,6 +304,9 @@ def review_model(args):
         raise FileExistsError(f"Report already exists: {args.output}")
     packet, transcript, characters = load_packet(args.packet)
     task, tier = packet["task"], packet["recommended_tier"]
+    if tier != "deterministic" and (local_ai_disabled() or tier.startswith("hosted-")):
+        raise ValueError("This review requires an authorized hosted assistant. Share approved packet evidence "
+                         "with that assistant and apply its editorial decision through the skill.")
     frames = packet["frames"]
     timestamps = [frame["seek_seconds"] for frame in frames]
     report = {

@@ -16,6 +16,10 @@ ROUTES = {
 }
 
 
+def local_ai_disabled():
+    return (Path.home() / ".config" / "in-camera-direction" / "no-local-ai").exists()
+
+
 def digest(document):
     encoded = json.dumps(document, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode()).hexdigest()
@@ -81,12 +85,14 @@ def build_packet(inventory, clip_id, start, end, task, transcript=None):
     if end > clip["duration_seconds"]:
         raise ValueError("The review range exceeds the clip duration.")
     tier, cap, character_limit = ROUTES[task]
+    if tier != "deterministic" and local_ai_disabled():
+        tier = "hosted-routine" if tier == "small-local" else "hosted-focused"
     frames = selected_frames(clip["frames"], inventory.parent, start, end, cap)
     words, truncated = ([], False)
     if transcript is not None and character_limit:
         words, truncated = selected_words(read_document(transcript), start, end, character_limit)
     # File names, private creation metadata and unrelated speech stay in the local inventory.
-    fields = ("duration_seconds", "encoded_size", "average_frame_rate", "video_codec",
+    fields = ("duration_seconds", "picture_start_seconds", "encoded_size", "average_frame_rate", "video_codec",
               "display_rotation_degrees", "projection_metadata", "color")
     result = {
         "version": 1,

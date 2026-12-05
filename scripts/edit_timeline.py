@@ -6,11 +6,11 @@ import math
 if __package__:
     from .audio_finish import SAMPLE_RATE, tone_filters
     from .audio_transitions import validate_audio_joins
-    from .picture_transitions import validate_picture_joins
+    from .picture_transitions import mixed_audio_segments, validate_picture_joins
 else:
     from audio_finish import SAMPLE_RATE, tone_filters
     from audio_transitions import validate_audio_joins
-    from picture_transitions import validate_picture_joins
+    from picture_transitions import mixed_audio_segments, validate_picture_joins
 
 
 def seconds(value):
@@ -74,24 +74,41 @@ def segment_audio(clip, segment, start, end, has_audio):
     }
 
 
+def piece_source_range(bounds, first, last, fps):
+    start, end = bounds
+    return json_range(min(end, start + Decimal(first) / fps), min(end, start + Decimal(last) / fps))
+
+
 def range_owner(index, segment, first, last, source_ranges, fps):
     offset = segment["start_frame"]
     piece_first, piece_last = first - offset, last - offset
-    source_start, source_end = source_ranges[index]
     # Map the CFR piece clock to the requested or effective source selection.
     # This locates an interval in the source timeline, not decoded source PTS.
-    source_first = min(source_end, source_start + Decimal(piece_first) / fps)
-    source_last = min(source_end, source_start + Decimal(piece_last) / fps)
     return {
         "segment_index": index,
         "clip": segment["clip"],
         "piece_frames": [piece_first, piece_last],
-        "source_range": json_range(source_first, source_last),
+        "source_range": piece_source_range(source_ranges[index], piece_first, piece_last, fps),
     }
 
 
+def frame_sources(timeline, frame):
+    """Describe the picture on the measured film clock without disclosing clip names."""
+    region = next((r for r in timeline.get("ranges", []) if r["start_frame"] <= frame < r["end_frame"]), None)
+    if region is None:
+        return None
+    contributors = []
+    for owner in region["owners"]:
+        index = owner["segment_index"]
+        shot = timeline["segments"][index]
+        offset = frame - shot["start_frame"]
+        bounds = piece_source_range(source_span(shot["source_range"]), offset, offset + 1, timeline["fps"])
+        contributors.append({"from": index, "piece_frame": offset, "nominal_source_seconds": bounds})
+    return {"picture": region["picture"], "contributors": contributors}
+
+
 def build_edit_timeline(
-    plan, frame_counts, fps, *, final_frame_count=None, source_ranges=None, source_has_audio=None,
+    plan, frame_counts, fps, *, final_frame_count=None, source_ranges=None, source_has_audio=None, audio_lengths=None,
 ):
     """Build frame-authoritative, half-open breadcrumbs from measured piece sizes.
 
@@ -124,12 +141,16 @@ def build_edit_timeline(
     picture_joins, audio_joins = plan.get("picture_joins", []), plan.get("audio_joins", [])
     if not isinstance(picture_joins, list) or not isinstance(audio_joins, list):
         raise ValueError("Picture and audio joins must be lists.")
-    if picture_joins and audio_joins:
-        raise ValueError("Choose picture joins or audio joins for an edit timeline.")
     durations = [count / fps for count in frame_counts]
     picture = {join.after_segment: join
                for join in validate_picture_joins(durations, fps, picture_joins)} if picture_joins else {}
-    audio = validate_audio_joins(durations, audio_joins) if audio_joins else ()
+    if audio_lengths is not None and (len(audio_lengths) != len(segments) or picture_joins):
+        raise ValueError("Provide one audio duration per segment of a hard picture cut.")
+    audio = (validate_audio_joins(audio_lengths if audio_lengths is not None else durations, audio_joins)
+             if audio_lengths is not None or audio_joins else ())
+    if picture and audio_joins:
+        audio = mixed_audio_segments(frame_counts, fps, picture.values(), audio_joins)
+    audio_position = 0
 
     total = sum(frame_counts) - sum(join.frames for join in picture.values())
     if final_frame_count is not None and (type(final_frame_count) is not int or final_frame_count != total):
@@ -155,6 +176,10 @@ def build_edit_timeline(
             "source_range": json_range(start, end),
             "audio": segment_audio(clips[clip_id], segment, start, end, has_audio),
         })
+        if audio_lengths is not None:
+            next_position = audio_position + audio[index].frames
+            mapped_segments[-1]["audio"]["film_samples"] = [audio_position, next_position]
+            audio_position = next_position
         mapped_source.append((start, end))
 
     ranges = []
@@ -186,6 +211,8 @@ def build_edit_timeline(
         else:
             fade = audio[index].fade_out if audio else 0
             join_audio = {"type": "edge_fades", "samples_per_side": fade} if fade else {"type": "cut"}
+            if audio_lengths is not None:
+                join_audio["at_sample"] = segment["audio"]["film_samples"][1]
             joins.append({"after_segment": index, "at_frame": end, "at_seconds": end / fps,
                           "picture": "cut", "audio": join_audio})
 

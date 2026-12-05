@@ -8,8 +8,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 if __package__:
+    from .audio_transitions import SegmentAudio, validate_audio_joins
     from .audio_finish import SAMPLE_RATE
 else:
+    from audio_transitions import SegmentAudio, validate_audio_joins
     from audio_finish import SAMPLE_RATE
 
 
@@ -91,7 +93,28 @@ def _sample_position(frames: int, fps: int) -> int:
     return (2 * frames * SAMPLE_RATE + fps) // (2 * fps)
 
 
-def _filtergraph(counts: tuple[int, ...], fps: int, joins: tuple[PictureJoin, ...]) -> str:
+def mixed_audio_segments(counts, fps, transitions, audio_joins):
+    """Place hard-cut fades on the same absolute sample clock as the overlaps."""
+    fades = validate_audio_joins([count / fps for count in counts], audio_joins)
+    overlaps = {join.after_segment: join.frames for join in transitions}
+    if any(entry["after_segment"] in overlaps for entry in audio_joins):
+        raise ValueError("A picture overlap already crossfades audio at that boundary.")
+    result = []
+    end = 0
+    for index, (count, fade) in enumerate(zip(counts, fades, strict=True)):
+        start = end - overlaps.get(index - 1, 0)
+        end = start + count
+        first = _sample_position(start, fps)
+        last = _sample_position(end, fps)
+        clear_start = _sample_position(start + overlaps.get(index - 1, 0), fps)
+        clear_end = _sample_position(end - overlaps.get(index, 0), fps)
+        if fade.fade_in + fade.fade_out > clear_end - clear_start:
+            raise ValueError(f"Audio fades overlap a transition inside segment {index}.")
+        result.append(SegmentAudio(last - first, fade.fade_in, fade.fade_out))
+    return tuple(result)
+
+
+def _filtergraph(counts: tuple[int, ...], fps: int, joins: tuple[PictureJoin, ...], fades=()) -> str:
     by_index = {join.after_segment: join for join in joins}
     video_clock = f"settb=expr=1/{fps},setpts=N"
     audio_clock = f"asettb=expr=1/{SAMPLE_RATE},asetpts=N"
@@ -104,11 +127,12 @@ def _filtergraph(counts: tuple[int, ...], fps: int, joins: tuple[PictureJoin, ..
         start = end - (join.frames if join else 0)
         new_end = start + count
         samples = _sample_position(new_end, fps) - _sample_position(start, fps)
+        edge = "".join(f",{item}" for item in fades[index].edge_filters()) if fades else ""
         filters += [
             f"[{index}:v:0]trim=end_frame={count},format=yuv444p,{video_clock}[v{index}]",
             f"[{index}:a:0]aresample={SAMPLE_RATE}:async=1:first_pts=0,"
             f"aformat=sample_fmts=s16:channel_layouts=stereo,apad=whole_len={samples},"
-            f"atrim=end_sample={samples},{audio_clock}[a{index}]",
+            f"atrim=end_sample={samples}{edge},{audio_clock}[a{index}]",
         ]
         if index:
             if join:
@@ -131,7 +155,7 @@ def _filtergraph(counts: tuple[int, ...], fps: int, joins: tuple[PictureJoin, ..
 
 
 def render_picture_joins(
-    pieces: list[Path], durations: list[float], fps: int, joins: object, output: Path, *, storage=None,
+    pieces: list[Path], durations: list[float], fps: int, joins: object, output: Path, *, storage=None, audio_joins=None,
 ) -> None:
     """Render a sequence of normalized H.264/CFR and 48 kHz stereo PCM pieces.
 
@@ -148,11 +172,12 @@ def render_picture_joins(
     if output.exists():
         raise ValueError(f"picture join output already exists: {output}")
 
+    fades = mixed_audio_segments(counts, fps, transitions, audio_joins) if audio_joins else ()
     command = ["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-filter_complex_threads", "4"]
     for path in pieces:
         command += ["-protocol_whitelist", "file", "-i", str(path)]
     command += [
-        "-filter_complex", _filtergraph(counts, fps, transitions),
+        "-filter_complex", _filtergraph(counts, fps, transitions, fades),
         "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "-preset", "fast", "-fps_mode", "passthrough",
     ]

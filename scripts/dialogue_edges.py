@@ -4,6 +4,14 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 
 
+def word_timing_metadata(transcript):
+    """Expose only recognized timing methods from an authorized transcript."""
+    method = transcript.get("word_timing_method")
+    if method in ("sentence_interpolation", "word_alignment", "manual"):
+        return {"word_timing_method": method}
+    return {}
+
+
 def audible_edge(segment, side):
     audio = segment["audio"]
     if audio["source"] != "original":
@@ -31,7 +39,7 @@ def review_dialogue_edges(timeline, transcripts, read):
             if (i, side) not in continuous and audible_edge(segment, side):
                 edges[segment["clip"]].append((segment["source_range"][side], i, side, segment[field]))
 
-    findings, missing = [], []
+    findings, trailing, missing = [], [], []
     tolerance = .5 / timeline["fps"]
     for clip, candidates in edges.items():
         path = transcripts / f"{clip}.json"
@@ -40,13 +48,66 @@ def review_dialogue_edges(timeline, transcripts, read):
             continue
         candidates.sort()
         times = [entry[0] for entry in candidates]
-        for word in read(path)["words"]:
+        transcript = read(path)
+        timing = word_timing_metadata(transcript)
+        words = transcript["words"]
+        for index, word in enumerate(words):
             start, end = float(word["start"]), float(word["end"])
             first = bisect_right(times, start + tolerance)
             last = bisect_left(times, end - tolerance)
             for point, i, side, frame in candidates[first:last]:
                 findings.append({"clip": clip, "segment_index": i, "edge": "end" if side else "start",
                                  "output_frame": frame, "source_seconds": point,
-                                 "word_range": [start, end]})
+                                 "word_range": [start, end], **timing})
+            # A cut on an ellipsis can leave a reply hanging even when every word is intact.
+            if index + 1 == len(words) or not word["word"].rstrip().endswith(("…", "...")):
+                continue
+            next_start = float(words[index + 1]["start"])
+            first = bisect_left(times, end - tolerance)
+            last = bisect_left(times, next_start)
+            for point, i, side, frame in candidates[first:last]:
+                segment = segments[i]
+                if not side or start < segment["source_range"][0] or end > point + tolerance:
+                    continue
+                audio = segment["audio"]
+                if any(a < end and start < b for a, b in
+                       (*audio["mute_source_ranges"], *audio["ambience_source_ranges"])):
+                    continue
+                trailing.append({"clip": clip, "segment_index": i, "output_frame": frame,
+                                 "source_seconds": point, "word_range": [start, end], **timing})
     return {"possible_word_cuts": sorted(findings, key=lambda x: x["output_frame"]),
+            "trailing_ellipsis": sorted(trailing, key=lambda x: x["output_frame"]),
             "missing_transcripts": sorted(missing)}
+
+def locate_dialogue(timeline, matches):
+    """Map whole source phrases through consecutive audible segments of the rendered cut."""
+    groups = []
+    for shot in timeline["segments"]:
+        audio = shot["audio"]
+        if audio["source"] != "original":
+            continue
+        first, last = shot["source_range"]
+        if "film_samples" in audio:
+            begin, end = (sample / timeline["audio_sample_rate"] for sample in audio["film_samples"])
+        else:
+            begin, end = shot["start_seconds"], shot["end_seconds"]
+        last = min(last, first + end - begin)
+        offset = begin - first
+        spans = [*audio["mute_source_ranges"], *audio["ambience_source_ranges"]]
+        for left, right in sorted(spans) + [(last, last)]:
+            stop = min(left, last)
+            if first < stop:
+                if (groups and groups[-1][0] == shot["clip"]
+                        and abs(groups[-1][2] - first) < 1e-8
+                        and abs(groups[-1][3] - offset) < 1e-8):
+                    groups[-1][2] = stop
+                else:
+                    groups.append([shot["clip"], first, stop, offset])
+            first = max(first, right)
+    found = []
+    for clip, start, end, offset in groups:
+        for first, last in matches.get(clip, []):
+            if start <= first < last <= end + 1e-9:
+                found.append({"clip": clip, "source_seconds": [first, last],
+                              "film_seconds": [first + offset, last + offset]})
+    return sorted(found, key=lambda item: item["film_seconds"])

@@ -58,6 +58,13 @@ class DirectionAudioReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Ambience.*approved"):
             check(plan_for(invalid))
 
+    def test_missing_open_needs_review_only_up_to_detected_close(self):
+        clip = {"direction_notes": [{"status": "missing_open", "start": 0, "end": 4}],
+                "mute": [[0, 4]], "direction_review": {"approved": [[4, 10]]}}
+        check(plan_for(clip, ((4, 10),)))
+        with self.assertRaisesRegex(ValueError, "Unresolved"):
+            check(plan_for(clip, ((3.5, 6),)))
+
     def test_unclosed_or_inferred_note_can_only_be_cut_out_before_review(self):
         for note in (
             {"status": "unclosed", "start": 2, "end": None},

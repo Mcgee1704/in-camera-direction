@@ -19,6 +19,7 @@ _GRADE_BOUNDS = {
 _FIELDS = {
     "grade": frozenset(_GRADE_BOUNDS),
     "look": frozenset({"preset"}),
+    "crop": frozenset({"zoom", "x", "y"}),
     "push_in": frozenset({"zoom", "x", "y"}),
     "blur": frozenset({"radius"}),
     "directional_blur": frozenset({"radius", "direction"}),
@@ -63,23 +64,26 @@ def _grade(effect: dict) -> list[str]:
     return filters
 
 
-def _push_in(effect: dict, fps: int, duration: float) -> str:
+def _crop_view(effect: dict, fps: int, duration: float) -> str:
     zoom = _number(effect.get("zoom"), "zoom", 1.02, 1.25)
     x = _number(effect.get("x", 0.5), "x", 0, 1)
     y = _number(effect.get("y", 0.5), "y", 0, 1)
-    # perspective counts from one. Use the complete nominal segment interval
-    # for smoothstep and keep every input frame at its original timestamp.
-    last_frame = max(1, math.ceil(duration * fps) - 1)
-    progress = f"min((on-1)/{last_frame},1)"
-    smoothstep = f"{progress}*{progress}*(3-2*{progress})"
-    scale = f"1/(1+{_decimal(zoom - 1)}*{smoothstep})"
+    scale = f"1/{_decimal(zoom)}"
+    evaluation = "init"
+    if effect["type"] == "push_in":
+        # perspective counts from one. Ease across the original segment timestamps.
+        last_frame = max(1, math.ceil(duration * fps) - 1)
+        progress = f"min((on-1)/{last_frame},1)"
+        smoothstep = f"{progress}*{progress}*(3-2*{progress})"
+        scale = f"1/(1+{_decimal(zoom - 1)}*{smoothstep})"
+        evaluation = "frame"
     left = f"W*{_decimal(x)}*(1-({scale}))"
     top = f"H*{_decimal(y)}*(1-({scale}))"
     right = f"{left}+W*({scale})"
     bottom = f"{top}+H*({scale})"
     return (
         f"perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':"
-        f"x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}':eval=frame"
+        f"x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}':eval={evaluation}"
     )
 
 
@@ -137,11 +141,11 @@ def compile_effects(
                     ]
                 else:
                     filters += ["eq=contrast=1.06", "hue=s=0"]
-            elif kind == "push_in":
-                if pushed:
+            elif kind in ("crop", "push_in"):
+                if kind == "push_in" and pushed:
                     raise ValueError("only one push_in is allowed per segment")
-                filters.append(_push_in(effect, fps, duration))
-                pushed = True
+                filters.append(_crop_view(effect, fps, duration))
+                pushed = pushed or kind == "push_in"
             elif kind in ("blur", "directional_blur"):
                 radius = effect.get("radius")
                 if type(radius) is not int or not 1 <= radius <= 8:

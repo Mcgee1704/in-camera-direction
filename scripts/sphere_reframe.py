@@ -36,6 +36,23 @@ def _with_angles(view: _View, values: dict[str, object]) -> _View:
     })
 
 
+def shift_field_of_view(view, delta):
+    """Shift the opening lens and any explicit lens keyframes, preserving inherited values."""
+    minimum, maximum = _ANGLE_BOUNDS["hfov"]
+    delta = _number(delta, "hfov_delta", minimum - maximum, maximum - minimum)
+    if delta == 0:
+        raise ValueError("A field-of-view adjustment must change the lens angle.")
+
+    def shifted(value):
+        return _number(value + delta, "revised hfov", *_ANGLE_BOUNDS["hfov"])
+
+    result = {**view, "hfov": shifted(view.get("hfov", _View().hfov))}
+    if "keyframes" in view:
+        result["keyframes"] = [{**frame, "hfov": shifted(frame["hfov"])} if "hfov" in frame
+                               else dict(frame) for frame in view["keyframes"]]
+    return result
+
+
 def _interpolate(start: _View, end: _View, progress: float) -> _View:
     """Ease between poses and take the short path around yaw and roll seams."""
     weight = progress * progress * (3 - 2 * progress)
@@ -151,7 +168,7 @@ def compile_reframe(
     return filters
 
 
-def compile_layout(layout, *, width, height, fps, duration):
+def compile_layout(layout, *, width, height, fps, duration, normalized=False):
     """Compile concurrent views from one timestamp-normalized panorama stream."""
     kind = layout["kind"]
     if kind == "split":
@@ -176,4 +193,5 @@ def compile_layout(layout, *, width, height, fps, duration):
         filters = compile_reframe(view, width=w, height=h, fps=fps, duration=duration,
                                   target=f"v360@vsi_sphere_{index}")
         branches.append(f"[p{index}]" + ",".join(filters) + f"[view{index}]")
-    return ";".join([f"fps={fps},split=2[p0][p1]", *branches, "[view0][view1]" + combine])
+    clock = "" if normalized else f"fps={fps},"
+    return ";".join([clock + "split=2[p0][p1]", *branches, "[view0][view1]" + combine])

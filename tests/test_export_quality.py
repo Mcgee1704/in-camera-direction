@@ -67,6 +67,20 @@ class ExportQualityTests(unittest.TestCase):
         self.assertEqual(report["decode"]["status"], "passed")
         self.assertEqual({issue["field"] for issue in report["errors"]}, {"size", "fps", "duration"})
 
+    def test_border_samples_distinguish_diagonal_edges_from_letterbox(self):
+        for slope in (True, False):
+            with self.subTest(slope=slope):
+                edge = "8+X/12" if slope else "12"
+                self.make_export(f"nullsrc=s=128x72:r=20,geq=lum='if(lt(Y,{edge}),16,180)':cb=128:cr=128",
+                                 "sine=r=48000:f=500")
+                report = verify_export(self.source, check_borders=True)
+                self.assertEqual(report["status"], "passed")
+                checks = report["thresholds"]["slanted_black_border"]
+                self.assertEqual(len(checks["sampled_seconds"]), 8)
+                warnings = [w for w in report["warnings"] if w["code"] == "slanted_black_border"]
+                self.assertEqual([w["count"] for w in warnings], [8] if slope else [])
+                self.source.unlink()
+
     def test_planned_nonblack_still_only_triggers_still_observation(self):
         self.make_export("color=red:s=80x48:r=20", "sine=r=48000:f=500")
         report = verify_export(self.source)

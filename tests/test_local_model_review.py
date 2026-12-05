@@ -82,6 +82,7 @@ class LocalModelReviewTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
         self.evidence = self.root / "evidence"
         self.evidence.mkdir()
         self.frame = self.evidence / "sample.jpg"
@@ -136,6 +137,22 @@ class LocalModelReviewTests(unittest.TestCase):
                 self.review(port)
         self.assertEqual(calls, [])
         self.assertEqual(self.output.read_text(), "existing output")
+
+    def test_hosted_recommendations_and_existing_local_packet_respect_opt_out(self):
+        self.write_packet()
+        marker = self.root / ".config/in-camera-direction/no-local-ai"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        with local_server() as (port, calls):
+            with self.assertRaisesRegex(ValueError, "authorized hosted assistant"):
+                self.review(port)
+            for task, expected in (("describe-shot", "hosted-routine"), ("subject-choice", "hosted-focused")):
+                self.assertEqual(self.write_packet(task)["recommended_tier"], expected)
+                with self.assertRaisesRegex(ValueError, "authorized hosted assistant"):
+                    self.review(port)
+            self.write_packet("media-check")
+            self.assertIsNone(self.review(port)["model"])
+            self.assertEqual(calls, [])
 
     def test_routes_exactly_and_only_sends_selected_evidence(self):
         for task, tier, model in (("describe-shot", "small-local", SMALL),
