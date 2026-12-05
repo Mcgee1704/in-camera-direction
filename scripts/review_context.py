@@ -55,7 +55,7 @@ def selected_frames(frames, root, start, end, cap):
     return selected
 
 
-def selected_words(document, start, end, limit):
+def selected_words(document, start, end, limit, *, whole_words_only):
     choices = []
     used = 0
     truncated = False
@@ -64,6 +64,9 @@ def selected_words(document, start, end, limit):
         if not (finite_time(first) and finite_time(last) and 0 <= first <= last and isinstance(content, str)):
             raise ValueError("Expected finite timecodes and text for each transcript word.")
         if last <= start or first >= end:
+            continue
+        if whole_words_only and (first < start or last > end):
+            truncated = True
             continue
         if used + len(content) + 1 > limit:
             truncated = True
@@ -98,7 +101,8 @@ def build_packet(inventory, clip_id, start, end, task, transcript=None, *, hoste
                 raise ValueError("This transcript needs a source identity. Rebuild the inventory with inspect --hash.")
             if document["source_hash"] != checksum:
                 raise ValueError("Transcript source_hash does not match the selected inventory clip.")
-        words, truncated = selected_words(document, start, end, character_limit)
+        words, truncated = selected_words(document, start, end, character_limit,
+                                          whole_words_only=tier.startswith("hosted-"))
     # File names, private creation metadata and unrelated speech stay in the local inventory.
     fields = ("duration_seconds", "picture_start_seconds", "encoded_size", "average_frame_rate", "video_codec",
               "display_rotation_degrees", "projection_metadata", "color")

@@ -175,6 +175,20 @@ class LocalModelReviewTests(unittest.TestCase):
                 self.packet.unlink()
             self.assertEqual(calls, [])
 
+    def test_hosted_transcript_shares_only_complete_words_in_the_window(self):
+        def word(start, end, text):
+            return {"start": start, "end": end, "word": text}
+
+        left = word(1.5, 2.5, "earlier")
+        inside = word(2, 5, "approved")
+        right = word(4.5, 5.5, "later")
+        self.transcript.write_text(json.dumps({"words": [left, inside, right]}))
+        packet = build_packet(self.inventory, "clip-demo", 2, 5, "speech-boundary",
+                              self.transcript, hosted_only=True)
+        self.assertEqual(packet["words"], [inside])
+        self.assertTrue(packet["candidate_transcript_truncated"])
+        self.assertEqual(self.write_packet("speech-boundary")["words"], [left, inside, right])
+
     def test_routes_exactly_and_only_sends_selected_evidence(self):
         for task, tier, model in (("describe-shot", "small-local", SMALL),
                                   ("ambiguous-direction", "focused", FOCUSED)):

@@ -15,7 +15,7 @@ Switch at a work-package boundary. Reuse the current editorial plan, verified ti
 
 When including timed words, prefer a transcript with the original clip’s SHA-256 in `source_hash` and build the inventory with `inspect --hash`. The packet builder checks the two identities before including those words. Older transcripts without a source hash require a separate check against the clip.
 
-For an individual handoff, pass `--hosted-only` to `review-packet` when model interpretation belongs with the hosted assistant. The saved packet carries this choice even on a receiving device with local models enabled. FFmpeg measurements stay available.
+For an individual handoff, pass `--hosted-only` to `review-packet` when model interpretation belongs with the hosted assistant. Hosted packets include only words whose full recorded time span fits the selected interval. If a boundary cuts through a word, the packet omits its text and marks the transcript as truncated. Regenerate older packets before sharing a restricted interval. The saved packet carries this choice even on a receiving device with local models enabled. FFmpeg measurements stay available.
 
 With the editing computer’s `no-local-ai` setting active, `review-packet` recommends `hosted-routine` for descriptions and `hosted-focused` for questions about meaning, subjects and story. Open the packet in the authorized assistant and provide only the evidence approved for that session. Creating the packet does not transmit it. The `media-check` route still returns measured properties through `review-model` without starting a model.
 
