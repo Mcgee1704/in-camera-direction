@@ -22,14 +22,14 @@ import wave
 from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from audio_comparison import compare_audio_protection as compare_protection
-from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
+from auto_reframe import TILE_FOV, TILE_YAWS, tile_sheet_filters
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
 from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
-from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript
+from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript, sample_jpeg
 from video_script_injection import timed_words, tokens, word_entries
 from sphere_reframe import compile_reframe
 
@@ -174,7 +174,7 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
     if tile is None:
         if bbox is not None:
             raise ValueError("Choose a tile when requesting a region.")
-        sheet = visual_sample(path, stream["index"], source_seconds)
+        graph = tile_sheet_filters()
         label = {"seek_seconds": source_seconds, "tile_order": "row-major",
                  "tile_yaws": TILE_YAWS, "tile_hfov": TILE_FOV}
     else:
@@ -189,16 +189,15 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
         filters = compile_reframe({"projection": "equirectangular", "yaw": TILE_YAWS[tile], "hfov": TILE_FOV},
                                   width=side, height=side, fps=1, duration=1)
         filters.extend(["format=yuv444p", f"crop={right-left}:{bottom-top}:{left}:{top}:exact=1"])
-        data = subprocess.check_output([
-            "ffmpeg", "-v", "error", "-nostdin", "-ss", f"{source_seconds:.6f}", "-protocol_whitelist", "file",
-            "-i", str(path), "-map", f"0:{stream['index']}", "-vf", ",".join(filters), "-frames:v", "1",
-            "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "2", "pipe:1",
-        ])
-        if not data:
-            raise ValueError("No usable panorama frame at the selected time.")
-        sheet = base64.b64encode(data).decode("ascii")
+        graph = ",".join(filters)
         label = {"seek_seconds": source_seconds, "tile": tile, "tile_yaw": TILE_YAWS[tile],
                  "tile_hfov": TILE_FOV, "tile_size_pixels": side, "crop_pixels": [left, top, right, bottom]}
+    frame = sample_jpeg(path, stream["index"], source_seconds, graph, 2)
+    if frame is None:
+        raise ValueError("No usable panorama frame at the selected time.")
+    data, actual = frame
+    label["source_frame_seconds"] = actual
+    sheet = base64.b64encode(data).decode("ascii")
     label["source_panorama_size_pixels"] = [stream["width"], stream["height"]]
     return [TextContent(type="text", text=json.dumps(label)),
             ImageContent(type="image", mimeType="image/jpeg", data=sheet)]

@@ -40,9 +40,9 @@ class ChoiceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             args = SimpleNamespace(cache=Path(work), port=11434)
             model = {"name": "local:small", "digest": "1" * 64}
-            context = {"sample_times": (.2, .7), "words": []}
+            context = {"end": 1, "sample_times": (.2, .7), "words": []}
             source = Path("unused.mp4")
-            with (patch("scripts.auto_reframe.visual_sample", return_value="jpeg") as frame,
+            with (patch("scripts.auto_reframe.visual_sample", side_effect=lambda source, stream, time: ("jpeg", time)) as frame,
                   patch("scripts.auto_reframe.model_window", return_value={"targets": []}) as infer):
                 result, hit = window_observation(args, source, 0, "source-one", model, context)
                 self.assertFalse(hit)
@@ -59,6 +59,16 @@ class ChoiceTests(unittest.TestCase):
                     self.assertFalse(window_observation(args, source, 0, changed_source,
                                                         changed_model, changed_context)[1])
                 self.assertEqual(infer.call_count, 4)
+
+    def test_contact_needs_two_distinct_pictures_inside_window(self):
+        args = SimpleNamespace(cache=None, port=11434)
+        context = {"sample_times": (.2, .7), "end": 1}
+        for frames in [(("jpeg", .75), ("jpeg", .75)), (("jpeg", .25), ("jpeg", 1)), (None, None)]:
+            with patch("scripts.auto_reframe.visual_sample", side_effect=frames), patch("scripts.auto_reframe.model_window") as model:
+                observation, hit = window_observation(args, Path("unused"), 0, None, {}, context)
+                self.assertEqual(observation["targets"], [])
+                self.assertEqual(observation["sample_frames_sent"], 0)
+                model.assert_not_called()
 
     def test_interview_pair_requires_one_unambiguous_direction(self):
         left = [(.15, .2, .4, .8)]

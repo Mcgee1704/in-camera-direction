@@ -264,7 +264,7 @@ async def check():
                                                                  "source_seconds": 1.25})
             assert not view.isError, view.content
             label, picture = view.content
-            assert json.loads(label.text) == {"seek_seconds": 1.25, "tile_order": "row-major",
+            assert json.loads(label.text) == {"seek_seconds": 1.25, "source_frame_seconds": 1.25, "tile_order": "row-major",
                                               "tile_yaws": [0, 90, 180, -90], "tile_hfov": 110,
                                               "source_panorama_size_pixels": [192, 96]}
             encoded = base64.b64decode(picture.data)
@@ -272,6 +272,12 @@ async def check():
                 "stream=width,height", "-of", "csv=p=0", "pipe:0"], input=encoded)
             assert picture.mimeType == "image/jpeg" and dimensions.strip() == b"640,640"
             sample = {"source": str(panorama / "demo.mp4"), "source_seconds": 1.25}
+            for options in ({}, {"tile": 3}, {"tile": 3, "bbox": [.2, .4, .45, .6]}):
+                early = await client.call_tool("get_panorama_sample", {**sample, **options, "source_seconds": 1.21})
+                exact = await client.call_tool("get_panorama_sample", {**sample, **options})
+                assert not early.isError and not exact.isError
+                assert json.loads(early.content[0].text)["source_frame_seconds"] == 1.25
+                assert early.content[1].data == exact.content[1].data
             def gray_image(image):
                 return subprocess.check_output(["ffmpeg", "-v", "error", "-i", "pipe:0", "-pix_fmt", "gray",
                                                 "-f", "rawvideo", "pipe:1"], input=base64.b64decode(image.data))

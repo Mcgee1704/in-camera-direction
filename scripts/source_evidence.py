@@ -131,28 +131,37 @@ def inventory_row(source, root, include_hash):
     return row
 
 
+def sample_jpeg(source, stream, seek, filters, quality):
+    """Return a projected JPEG and its input frame's container-relative time."""
+    # Keep a short preroll to reconstruct transport-stream pictures after a seek.
+    preroll = max(0, seek - 5)
+    seek_options = ["-ss", f"{preroll:.6f}"] if preroll else []
+    graph = (f"[0:{stream}]trim=start={seek:.6f},trim=end_frame=1,"
+             f"settb=1/1000000,showinfo,{filters}[out]")
+    result = subprocess.run(
+        ["ffmpeg", "-v", "info", "-hide_banner", "-nostats", "-nostdin", "-copyts", "-start_at_zero",
+         *seek_options, "-protocol_whitelist", "file", "-i", str(source),
+         "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[out]", "-frames:v", "1",
+         "-fps_mode", "passthrough", "-an", "-sn", "-dn", "-map_metadata", "-1",
+         "-q:v", str(quality), "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"],
+        check=True, capture_output=True, timeout=45,
+    )
+    timestamp = re.search(rb"\[Parsed_showinfo_[^\]]+\] n:\s*0 pts:\s*(-?\d+) ", result.stderr)
+    if timestamp is None or not result.stdout:
+        return None
+    return result.stdout, int(timestamp[1]) / 1_000_000
+
+
 def extract_sample(source, destination, stream, seek):
-    """Save one JPEG and return the decoded frame time on the container clock."""
+    frame = sample_jpeg(source, stream, seek, "scale=384:384:force_original_aspect_ratio=decrease", 4)
+    if frame is None:
+        return None
+    data, actual = frame
     with tempfile.TemporaryDirectory(dir=destination.parent) as stage:
         image = Path(stage) / "sample.jpg"
-        # Decode a short preroll for transport streams whose input seek lands
-        # after the keyframe needed to reconstruct the requested picture.
-        preroll = max(0, seek - 5)
-        seek_options = ["-ss", f"{preroll:.6f}"] if preroll else []
-        result = subprocess.run(
-            ["ffmpeg", "-v", "info", "-hide_banner", "-nostats", "-nostdin", "-copyts", "-start_at_zero",
-             *seek_options, "-protocol_whitelist", "file", "-i", str(source), "-map", f"0:{stream}",
-             "-frames:v", "1", "-vf", f"trim=start={seek:.6f},trim=end_frame=1,"
-             "scale=384:384:force_original_aspect_ratio=decrease,"
-             "settb=1/1000000,showinfo", "-fps_mode", "passthrough", "-an", "-sn", "-dn",
-             "-map_metadata", "-1", "-q:v", "4", "-update", "1", str(image)],
-            check=True, capture_output=True, timeout=45,
-        )
-        timestamp = re.search(rb"\[Parsed_showinfo_[^\]]+\] n:\s*0 pts:\s*(-?\d+) ", result.stderr)
-        if timestamp is None or not image.is_file() or not image.stat().st_size:
-            return None
+        image.write_bytes(data)
         image.replace(destination)
-        return int(timestamp[1]) / 1_000_000
+    return actual
 
 
 def inspect_sources(args):

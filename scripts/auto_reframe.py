@@ -13,12 +13,12 @@ from pathlib import Path
 if __package__:
     from .local_model_review import bounded_read, json_object, local_model, ollama, write_json
     from .review_context import digest
-    from .source_evidence import file_sha256, read_source_transcript
+    from .source_evidence import file_sha256, read_source_transcript, sample_jpeg
     from .sphere_reframe import compile_reframe
 else:
     from local_model_review import bounded_read, json_object, local_model, ollama, write_json
     from review_context import digest
-    from source_evidence import file_sha256, read_source_transcript
+    from source_evidence import file_sha256, read_source_transcript, sample_jpeg
     from sphere_reframe import compile_reframe
 
 
@@ -187,24 +187,24 @@ def gaze_fit(ray, target, gaze, sigma):
     return gaze_evidence(ray, target, gaze, sigma)[0]
 
 
-def visual_sample(source, stream, time):
+def tile_sheet_filters():
     branches = []
     for index, yaw in enumerate(TILE_YAWS):
         filters = compile_reframe({"projection": "equirectangular", "yaw": yaw, "hfov": TILE_FOV},
                                   width=TILE_SIZE[0], height=TILE_SIZE[1], fps=1, duration=1)
         branches.append(f"[p{index}]" + ",".join(filters) + f"[v{index}]")
-    graph = ";".join([
-        f"[0:{stream}]split=4[p0][p1][p2][p3]", *branches,
-        "[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0[out]",
+    return ";".join([
+        "split=4[p0][p1][p2][p3]", *branches,
+        "[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0",
     ])
-    encoded = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-nostdin", "-ss", f"{time:.6f}", "-protocol_whitelist",
-        "file", "-i", str(source), "-filter_complex_threads", "1", "-filter_complex", graph,
-        "-map", "[out]", "-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
-    ])
-    if not encoded:
-        raise ValueError(f"No usable panorama frame at {time:.3f}s")
-    return base64.b64encode(encoded).decode("ascii")
+
+
+def visual_sample(source, stream, time):
+    frame = sample_jpeg(source, stream, time, tile_sheet_filters(), 2)
+    if frame is None:
+        return None
+    data, actual = frame
+    return base64.b64encode(data).decode("ascii"), actual
 
 
 MODEL_PROMPT = (
@@ -242,7 +242,7 @@ MODEL_PROMPT = (
     )
 MODEL_SETTINGS = {"stream": False, "think": False, "format": WINDOW,
                   "options": {"temperature": 0, "num_predict": 1500}}
-WINDOW_CACHE_VERSION = 1
+WINDOW_CACHE_VERSION = 2
 MAX_WINDOW_BYTES = 64 * 1024
 
 
@@ -372,8 +372,16 @@ def window_observation(args, source, stream, source_digest, model, context):
     if pair:
         result = interview_pair_window(args.port, model, source, stream, context["sample_times"][-1])
     else:
-        images = [visual_sample(source, stream, time) for time in context["sample_times"]]
-        result = normalize_model_window(model_window(args.port, model, images, context))
+        samples = [visual_sample(source, stream, time) for time in context["sample_times"]]
+        actual = [sample[1] for sample in samples if sample is not None]
+        if len(set(actual)) != len(samples) or any(t >= context["end"] for t in actual):
+            result = {"targets": [], "observation_warnings": ["insufficient distinct pictures within window"],
+                      "source_frame_seconds": actual, "sample_frames_sent": 0}
+        else:
+            images = [sample[0] for sample in samples]
+            result = normalize_model_window(model_window(args.port, model, images, {**context, "sample_times": actual}))
+            result["source_frame_seconds"] = actual
+            result["sample_frames_sent"] = len(images)
     if location is not None:
         write_json(location, {"key": key, "observation": result}, replace=True)
     return result, False
@@ -800,7 +808,7 @@ def analysis_windows(args, source, stream, duration, words, notes):
         sample_times = (start + (end - start) * .2, start + (end - start) * .7)
         local_words = [w for w in words if start - .4 <= w["start"] <= end + .4][:70]
         local_turns = [turn for turn in turns if turn["start"] < end and start < turn["end"]]
-        context = {"sample_times": sample_times, "previous_targets": previous.get("targets", []),
+        context = {"end": end, "sample_times": sample_times, "previous_targets": previous.get("targets", []),
                    "words": local_words,
                    "audio_turns": [{**turn, "text": turn["text"][:150]} for turn in local_turns[:12]],
                    "direction_notes": [n for n in notes if float(n["start"]) < end
@@ -814,7 +822,7 @@ def analysis_windows(args, source, stream, duration, words, notes):
             phrase = re.sub(r"[^\w ]", "", local_turns[0]["text"].casefold()).strip()
             if phrase in {"mhm", "hm", "mm", "uh huh", "mm hmm", "ja", "yeah"}:
                 previous["backchannel"] = True
-        frame_count = 2 * len(previous["scan_yaws"]) if args.interview_pair else len(sample_times)
+        frame_count = 2 * len(previous["scan_yaws"]) if args.interview_pair else previous["sample_frames_sent"]
         yield {**previous, "start": start, "end": end, "cache_hit": cache_hit,
                "model": model, "sample_frames_sent": 0 if cache_hit else frame_count}
 
