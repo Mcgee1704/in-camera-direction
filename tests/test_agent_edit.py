@@ -16,6 +16,25 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.
 
 
 class AgentPlanTests(unittest.TestCase):
+    def test_static_view_continuity_ignores_tracker_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "review.json").write_text(json.dumps({"status": "preview_ready", "timeline": "t.json"}))
+            segments = [{"clip": "a", "reframe": {"yaw": 10}} for _ in range(8)]
+            segments[2]["reframe"] = {"yaw": 20}
+            segments[5]["effects"] = [{"type": "push_in"}]
+            segments[6]["reframe"] = segments[7]["reframe"] = {"keyframes": [{"time": .5, "yaw": 30}]}
+            (root / "preview-plan.json").write_text(json.dumps({"segments": segments, "picture_joins": [
+                {"after_segment": 3, "type": "dissolve", "duration": .2}]}))
+            timing = [{"clip": "a", "source_range": [i, i + 1], "start_seconds": i, "end_seconds": i + 1}
+                      for i in range(len(segments))]
+            (root / "t.json").write_text(json.dumps({"segments": timing}))
+            shots = revision_context(root, include_camera=True)["segments"]
+            self.assertEqual([s["from"] for s in shots if s.get("continues_static_view")], [1])
+            timing[1]["source_range"] = [1.1, 2]
+            (root / "t.json").write_text(json.dumps({"segments": timing}))
+            self.assertNotIn("continues_static_view", revision_context(root, include_camera=True)["segments"][1])
+
     def test_handoff_keeps_matched_camera_times_at_an_aligned_cut(self):
         rows = {key: {"file": key + ".mp4"} for key in ("A", "B")}
         edit = {"clips": rows, "segments": [{"clip": key, "start": 0, "end": 9} for key in rows]}

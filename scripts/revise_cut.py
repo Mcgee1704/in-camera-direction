@@ -142,6 +142,7 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
         plan_bytes = (base / "preview-plan.json").read_bytes()
         plan = json.loads(plan_bytes)
         context["parent_preview_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
+        transitions = {join["after_segment"] for join in plan.get("picture_joins", [])}
         for shot, timing, segment in zip(shots, timeline["segments"], plan["segments"], strict=True):
             if segment["clip"] != timing["clip"]:
                 raise ValueError("The preview plan and timeline refer to different source segments.")
@@ -149,6 +150,14 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                 camera = camera_context(segment)
                 if camera is not None:
                     shot["camera"] = camera
+                    index = shot["from"]
+                    if index and index - 1 not in transitions:
+                        prior = shots[index - 1]
+                        if (prior["source"] == shot["source"] and prior.get("camera") == camera
+                                and prior["source_seconds"][1] == shot["source_seconds"][0]
+                                and not any(view.get("keyframes") for view in camera["views"])
+                                and not (segment.get("effects") or plan["segments"][index - 1].get("effects"))):
+                            shot["continues_static_view"] = True
             if include_sync and shot["from"] > 0:
                 previous = plan["segments"][shot["from"] - 1]
                 sync = segment.get("editorial", {}).get("sync", {})
