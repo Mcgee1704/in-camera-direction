@@ -128,7 +128,7 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
             neutral.append(clip_id)
         dispatch("auto-reframe", paths[clip_id], "--stitched", *evidence,
                  "--opening", args.opening, "--closing", args.closing,
-                 "--size", args.size, "--fps", args.fps, "--output", plan)
+                 "--size", args.size, "--fps", args.fps, "--eye-distance", args.eye_distance, "--output", plan)
         reframes.extend(("--reframe", clip_id, plan))
     return reframes, neutral
 
@@ -168,6 +168,8 @@ def first_cut(args, dispatch, read, save, check_source):
     args.size = "x".join(size)
     if not 6 <= args.fps <= 240:
         raise ValueError("Choose an output rate from 6 to 240 fps.")
+    if not .1 <= args.eye_distance <= 20:
+        raise ValueError("Choose a camera-to-eyes distance from 0.1 to 20 metres.")
     has_plan = args.editorial_plan is not None or args.editorial_plan_stdin
     if has_plan:
         plan = json.load(sys.stdin) if args.editorial_plan_stdin else read(args.editorial_plan)
@@ -273,6 +275,7 @@ def add_first_cut_command(commands, dispatch, read, save, check_source):
                         help="Declare a stitched panorama that lacks equirectangular metadata")
     parser.add_argument("--observations", action="append", nargs=2, default=[],
                         metavar=("RELATIVE_FILE", "JSON"), help="Agent observations for a stitched panorama")
+    parser.add_argument("--eye-distance", type=float, default=1, help="Assumed camera-to-eyes distance in metres")
     parser.add_argument("--vision-model", help="Optional Ollama model for virtual camera selection")
     parser.add_argument("--interview-pair", action="append", default=[], metavar="RELATIVE_FILE",
                         help="Use the vision model to frame two interviewees together in this panorama")

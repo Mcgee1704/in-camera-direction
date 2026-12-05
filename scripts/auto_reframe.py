@@ -28,6 +28,10 @@ CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 SIGNALS = ("contact", "tool_motion", "speech", "visibility", "point",
            "present", "label", "sharp", "reaction", "mouth")
 VECTOR = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+TILE_POINT = {"type": "object", "required": ["tile", "x", "y"], "properties": {
+    "tile": {"type": "integer", "minimum": 0, "maximum": 3},
+    **{key: {"type": "number", "minimum": 0, "maximum": 1} for key in ("x", "y")},
+}}
 TARGET = {
     "type": "object",
     "required": ["id", "kind", "tile", "x", "y", "span", "visibility"],
@@ -40,6 +44,7 @@ TARGET = {
         "span": {"type": "number", "minimum": 0, "maximum": 150},
         "depth": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0},
                   "minItems": 2, "maxItems": 2},
+        "contact_point": TILE_POINT,
         "rays": {"type": "array", "items": VECTOR, "maxItems": 6},
     },
 }
@@ -58,7 +63,7 @@ WINDOW = {
             "direction": VECTOR, "origin": VECTOR,
         }},
         "gaze": {"type": "object", "required": ["head"], "properties": {
-            "head": VECTOR, "eyes": VECTOR, "origin": VECTOR,
+            "head": VECTOR, "eyes": VECTOR, "origin": VECTOR, "eye_position": TILE_POINT,
             "eye_confidence": {"type": "number", "minimum": 0, "maximum": 1},
         }},
         "inset_corner": {"enum": list(CORNERS)},
@@ -194,7 +199,9 @@ MODEL_PROMPT = (
         "the film only; output only the requested observation object. "
         "Include a person target for the visible person whose head supplies the gaze. "
         "Omit gaze when no head is visible. If clearly estimable, provide gaze.head as direction from the head and gaze.origin as "
-        "the eyes' approximate position in metres. Use x right, y up, z forward (tile 0 centred); "
+        "the eyes' approximate position in metres if known. With unknown distance, identify gaze.eye_position "
+        "on the tile. If a hand or tool visibly contacts the workpiece, locate contact_point independently "
+        "of the frame bounds. Use x right, y up, z forward (tile 0 centred); "
         "the other tile centres are +90, +180 and -90 degrees around y. Only report eye direction "
         "when pupils are resolved; use depth ranges for close objects if estimable. "
         "Optional additional rays describe visible points on each workpiece, especially the contact "
@@ -388,8 +395,12 @@ def observed_targets(window, sigma=20, eye_distance=1):
     gaze = window.get("gaze")
     host = next((item for item in window["targets"] if item["id"] == window.get("host")
                  and item["kind"] == "person"), None)
-    if gaze and "origin" not in gaze and host and host["visibility"] >= .55:
-        gaze = {**gaze, "origin": [component * eye_distance for component in tile_ray(host)]}
+    if gaze and "origin" not in gaze:
+        eye_position = gaze.get("eye_position")
+        if eye_position is None and host and host["visibility"] >= .55:
+            eye_position = host
+        if eye_position is not None:
+            gaze = {**gaze, "origin": [value * eye_distance for value in tile_ray(eye_position)]}
     for item in window["targets"]:
         ident = item["id"]
         if not isinstance(ident, str) or not ident.strip() or len(ident) > 80 or ident in targets:
@@ -400,7 +411,12 @@ def observed_targets(window, sigma=20, eye_distance=1):
         geometry = item
         if gaze and any(gaze.get("origin", ())) and "depth" not in item:
             geometry = {**item, "depth": [.6 * eye_distance, 2 * eye_distance]}
-        fits = gaze_fit(ray, geometry, gaze, sigma)
+        if "contact_point" in item:
+            contact_ray = tile_ray(item["contact_point"])
+            # The hand/tool bounds control framing. The observed junction controls gaze agreement.
+            fits = gaze_fit(contact_ray, {**geometry, "rays": []}, gaze, sigma)
+        else:
+            fits = gaze_fit(ray, geometry, gaze, sigma)
         fit = sum(fits) / len(fits)
         if "pointing" in window and item["kind"] in ("object", "label"):
             pointing = window["pointing"]
@@ -414,7 +430,7 @@ def observed_targets(window, sigma=20, eye_distance=1):
         if type(span) not in (int, float) or not 0 <= span <= 150:
             raise ValueError("Target span must be an angle within 0–150 degrees")
         measured = {key: score(item.get(key, 0)) for key in SIGNALS}
-        targets[ident] = {**measured, "kind": item["kind"], "ray": ray,
+        targets[ident] = {**measured, "kind": item["kind"], "ray": ray, "depth": geometry.get("depth"),
                           "span": span, "gaze": fit, "gaze_samples": fits}
     return targets
 
@@ -471,6 +487,7 @@ class Framing:
     def choose(self, window):
         start, end = window["start"], window["end"]
         dt = end - start
+        self.worksite_evidence = None
         targets = observed_targets(window, self.sigma, self.eye_distance)
         self.last.update({ident: target for ident, target in targets.items() if target["visibility"] >= .45})
         for ident in self.smoothed.keys() | targets.keys():
@@ -546,6 +563,14 @@ class Framing:
             return interview
 
         best = sorted(selectable, key=lambda ident: self.smoothed[ident], reverse=True)
+        if best and window.get("gaze"):
+            leading = targets[best[0]]
+            self.worksite_evidence = {"target": best[0], "contact": leading["contact"],
+                                      "visibility": leading["visibility"],
+                                      "gaze_fit": [round(value, 4) for value in leading["gaze_samples"]]}
+            if leading["depth"]:
+                low, high = leading["depth"]
+                self.worksite_evidence["depth_metres"] = [low, (low + high) / 2, high]
         supported = bool(best) and self.smoothed[best[0]] >= .38
         potential = best[0] if supported and (len(best) == 1 or
                      self.smoothed[best[0]] - self.smoothed[best[1]] >= self.margin) else None
@@ -682,6 +707,8 @@ def plan_segments(windows, *, hold, margin, size, sigma=20, eye_distance=1, fps=
                    "framing_diagnostics": {"layout": layout, "target_regions": ids,
                                            "relative_confidence": round(confidence, 3),
                                            "reason": reason, "views": diagnostics}}
+        if framing.worksite_evidence is not None:
+            segment["framing_diagnostics"]["worksite_evidence"] = framing.worksite_evidence
         if layout in ("split", "inset"):
             segment["spherical_layout"] = {"kind": layout, "views": cameras}
             if layout == "inset":
@@ -853,6 +880,7 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
         save(args.output, {"version": 1, "clips": {"clip-1": clip}, "segments": segments,
                            "framing_analysis": {"version": 1, "model": args.model,
                                                 "output_size": list(size), "fps": args.fps,
+                                                "eye_distance_metres": args.eye_distance, "gaze_sigma_degrees": args.gaze_sigma,
                                                 "source_identity": identity, "windows": windows}})
         print(args.output)
 

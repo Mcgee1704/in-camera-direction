@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_fit, interview_pair_window, normalize_model_window, plan_segments, tile_box_target, tile_ray, window_observation
+from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -141,6 +141,23 @@ class ChoiceTests(unittest.TestCase):
         self.assertLess(fits[0], .3)
         self.assertLess(fits[2], .6)
 
+    def test_eye_midpoint_and_contact_point_are_independent_of_framing_bounds(self):
+        eye = {"tile": 1, "x": .5, "y": .5}
+        junction = {"tile": 0, "x": .6, "y": .35}
+        origin = [2 * n for n in tile_ray(eye)]
+        head = [3 * n - a for n, a in zip(tile_ray(junction), origin)]
+        item = {**SCREW, "depth": [3, 3], "contact_point": junction}
+        scene = window(0, [HOST, item], host="host", gaze={"head": head, "eye_position": eye})
+        selected = observed_targets(scene, sigma=5, eye_distance=2)["screw"]
+        self.assertAlmostEqual(selected["gaze"], 1)
+        self.assertEqual(selected["ray"], tile_ray(SCREW))
+        self.assertEqual(selected["span"], SCREW["span"])
+        fixed = {**scene, "gaze": {**scene["gaze"], "origin": [0, 0, 0]}}
+        self.assertLess(observed_targets(fixed, sigma=5)["screw"]["gaze"], .01)
+        shifted = {**item, "contact_point": eye, "rays": [tile_ray(junction)]}
+        self.assertLess(observed_targets({**scene, "targets": [HOST, shifted]}, sigma=5,
+                                         eye_distance=2)["screw"]["gaze"], .01)
+
     def test_workbench_holds_through_short_occlusion_then_opens(self):
         rows = [window(0, [TABLE, HOST]), window(1, [TABLE, SCREW, HOST]),
                 window(2, [TABLE, SCREW, HOST]), window(3, [TABLE, SCREW, HOST]),
@@ -202,6 +219,10 @@ class ChoiceTests(unittest.TestCase):
                                           size=(1920, 1080)))
         self.assertEqual(entries[-1]["layout"], "overview")
         self.assertEqual(entries[-1]["reason"], "depth changes gaze agreement")
+        trace = entries[-1]["worksite_evidence"]
+        self.assertEqual(trace["target"], "screw")
+        self.assertEqual(trace["depth_metres"], [.5, 1, 1.5])
+        self.assertGreater(trace["gaze_fit"][0], trace["gaze_fit"][-1])
         screw["depth"] = [.5, .55]
         entries = decisions(plan_segments(rows, hold=1.5, margin=.12, sigma=12,
                                           size=(1920, 1080)))

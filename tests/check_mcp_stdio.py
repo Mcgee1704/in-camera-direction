@@ -233,10 +233,13 @@ async def check():
             observations = {"version": 1, "windows": [{"start": 0, "end": 2, "targets": [bench]}]}
             framed = root / "framed"
             result = await client.call_tool("first_cut", {"source": str(panorama), "output": str(framed),
-                "stitched": ["demo.mp4"], "observations": {"demo.mp4": observations}, "editorial_plan": decision})
+                "stitched": ["demo.mp4"], "observations": {"demo.mp4": observations},
+                "eye_distance": 1.3, "editorial_plan": decision})
             assert not result.isError, result.content
             plan, = (framed / "framing").glob("*.json")
-            window, = json.loads(plan.read_bytes())["framing_analysis"]["windows"]
+            analysis = json.loads(plan.read_bytes())["framing_analysis"]
+            assert analysis["eye_distance_metres"] == 1.3
+            window, = analysis["windows"]
             assert window["targets"][0]["id"] == "bench"
             shot, = json.loads((framed / "preview-plan.json").read_bytes())["segments"]
             assert shot["reframe"]["yaw"] == 90 and shot["start"] == .5 and shot["end"] == 1.5
