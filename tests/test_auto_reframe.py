@@ -108,7 +108,7 @@ class ChoiceTests(unittest.TestCase):
                                         ("right", [.524, .382, .69, .562])]]
         row = window(0, people, interview=True)
         for samples, accepted in [([True, True, False, False], True), ([False], False),
-                                  ([True, False], False), ([True, True, None], False),
+                                  ([True, False], False), ([True, True, None, False], False),
                                   ([True, True, False, True], False)]:
             with self.subTest(samples=samples), patch("scripts.auto_reframe.sampled_border", side_effect=samples):
                 camera = fit_recorded_interview("clip.mp4", 0, row, 16 / 9, 24)
@@ -116,6 +116,25 @@ class ChoiceTests(unittest.TestCase):
                     self.assertAlmostEqual(camera["hfov"], 61.63, places=1)
                 else:
                     self.assertIsNone(camera)
+
+    def test_portrait_stacks_only_when_both_individual_crops_clear_both_samples(self):
+        people = [{"id": name, "kind": "person", "tile": 0, "bbox": box, "visibility": 1}
+                  for name, box in [("A", [.312, .374, .474, .57]), ("B", [.524, .382, .69, .562])]]
+        row = window(0, people, interview=True)
+        for last in (False, True, None):
+            with self.subTest(last=last), patch("scripts.auto_reframe.sampled_border",
+                                               side_effect=[True] * 4 + [False] * 3 + [last]):
+                result = fit_recorded_interview("clip.mp4", 0, row, 9/16, 24, (360, 640))
+                if last is False:
+                    normalized = {**row, "targets": [tile_box_target(p) for p in people],
+                                  "_recorded_interview": result}
+                    shot, = plan([normalized], (360, 640))
+                    self.assertEqual(shot["spherical_layout"]["kind"], "stacked")
+                    self.assertLess(shot["framing_diagnostics"]["views"][0]["vfov"], 40)
+                    self.assertEqual(shot["spherical_layout"]["views"],
+                                     [result["panes"]["A"], result["panes"]["B"]])
+                else:
+                    self.assertIsNone(result)
 
     def test_interview_probe_checks_each_picture_edge(self):
         camera = {"yaw": 0, "pitch": 0, "hfov": 85}

@@ -531,7 +531,24 @@ def sampled_border(source, stream, at, camera, aspect):
                    for i in range(0, len(edge), length)) for edge, length in edges)
 
 
-def fit_recorded_interview(source, stream, window, aspect, fps):
+def fit_boxes(camera, people, aspect):
+    yaw, pitch = camera["yaw"], camera["pitch"]
+    forward, right, up = direction(yaw, pitch), direction(yaw + 90, 0), direction(yaw, pitch + 90)
+    extent = 0
+    for p in people:
+        left, top, right_edge, bottom = p["bbox"]
+        for x in (left, right_edge):
+            for y in (top, bottom):
+                ray = tile_ray({"tile": p["tile"], "x": x, "y": y})
+                depth = sum(a * b for a, b in zip(ray, forward))
+                if depth <= 0:
+                    return None
+                for axis, scale in ((right, 1), (up, aspect)):
+                    extent = max(extent, scale * abs(sum(a * b for a, b in zip(ray, axis))) / depth)
+    return {**camera, "hfov": max(30, math.degrees(2 * math.atan(1.08 * extent)))}
+
+
+def fit_recorded_interview(source, stream, window, aspect, fps, size=None):
     people = [p for p in window["targets"] if p["kind"] == "person"]
     if not window.get("interview") or len(people) != 2 or not all("bbox" in p for p in people):
         return None
@@ -546,21 +563,8 @@ def fit_recorded_interview(source, stream, window, aspect, fps):
         camera = view({"ray": center, "span": 0}, wide=True)
     else:
         camera = shared
-    yaw, pitch = camera["yaw"], camera["pitch"]
-    forward, right, up = direction(yaw, pitch), direction(yaw + 90, 0), direction(yaw, pitch + 90)
-    extent = 0
-    for p in people:
-        left, top, right_edge, bottom = p["bbox"]
-        for x in (left, right_edge):
-            for y in (top, bottom):
-                ray = tile_ray({"tile": p["tile"], "x": x, "y": y})
-                depth = sum(a * b for a, b in zip(ray, forward))
-                if depth <= 0:
-                    return None
-                for axis, scale in ((right, 1), (up, aspect)):
-                    extent = max(extent, scale * abs(sum(a * b for a, b in zip(ray, axis))) / depth)
-    fitted = {**camera, "hfov": max(30, math.degrees(2 * math.atan(1.08 * extent)))}
-    if fitted["hfov"] >= camera["hfov"]:
+    fitted = fit_boxes(camera, people, aspect)
+    if fitted is None or fitted["hfov"] >= camera["hfov"]:
         return None
     start, end = window["start"], window["end"]
     times = [min(start + (end - start) * fraction, max(start, end - 1 / fps)) for fraction in (.25, .75)]
@@ -568,9 +572,25 @@ def fit_recorded_interview(source, stream, window, aspect, fps):
         return None
     if shared and not all(sampled_border(source, stream, t, shared, aspect) is True for t in times):
         return None
-    if all(sampled_border(source, stream, t, fitted, aspect) is False for t in times):
+    borders = [sampled_border(source, stream, t, fitted, aspect) for t in times]
+    if all(value is False for value in borders):
         return fitted
-    return None
+    if not size or aspect >= 1 or not all(value is True for value in borders):
+        return None
+    width, height = size
+    top = height // 4 * 2
+    if not top:
+        return None
+    panes = {}
+    for person, target, pane_height in zip(people, targets, (top, height - top)):
+        pane_aspect = width / pane_height
+        camera = fit_boxes(view(target), [person], pane_aspect)
+        if camera is None or camera["hfov"] > 120 or not all(
+                sampled_border(source, stream, t, camera, pane_aspect) is False for t in times):
+            return None
+        panes[person["id"]] = camera
+    return {"panes": panes}
+
 
 
 class Framing:
@@ -858,7 +878,11 @@ class Framing:
                     and self.previous[1] and self.previous[1][0] in people):
                 interim = (*self.previous[:3], "waiting for sustained visible speech", self.previous[4])
             elif (fitted := window.get("_recorded_interview")) is not None:
-                interim = "overview", self.people[:], [fitted], "shared interview inside sampled picture edges", .8
+                if "panes" in fitted:
+                    views = [fitted["panes"][ident] for ident in self.people]
+                    interim = "stacked", self.people[:], views, "portrait pair inside sampled picture edges", .8
+                else:
+                    interim = "overview", self.people[:], [fitted], "shared interview inside sampled picture edges", .8
             elif (shared := shared_interview_view(one, two, self.aspect)) is not None:
                 interim = "overview", self.people[:], [shared], "shared interview view", .8
             elif self.split:
@@ -904,6 +928,9 @@ def plan_segments(windows, *, hold, margin, size, sigma=20, eye_distance=1, fps=
             half = width // 4 * 2
             pane_width = (half if index == 0 else width - half) if layout == "split" else width
             pane_height = height
+            if layout == "stacked":
+                top = height // 4 * 2
+                pane_height = top if index == 0 else height - top
             if layout == "inset" and index == 1:
                 pane_width, pane_height = width // 6 * 2, height // 6 * 2
             entry = {**initial, "vfov": vfov(initial["hfov"], pane_width / pane_height)}
@@ -920,7 +947,7 @@ def plan_segments(windows, *, hold, margin, size, sigma=20, eye_distance=1, fps=
         if framing.worksite_evidence is not None and (
                 layout == "overview" or framing.worksite_evidence["target"] in ids):
             segment["framing_diagnostics"]["worksite_evidence"] = framing.worksite_evidence
-        if layout in ("split", "inset"):
+        if layout in ("split", "stacked", "inset"):
             segment["spherical_layout"] = {"kind": layout, "views": cameras}
             if layout == "inset":
                 segment["spherical_layout"]["corner"] = framing.inset_corner
@@ -1085,7 +1112,7 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
         aligned = align_windows(windows, duration, args.fps)
         for window in aligned:
             window["_recorded_interview"] = fit_recorded_interview(source, stream["index"], window,
-                                                                  size[0] / size[1], args.fps)
+                                                                  size[0] / size[1], args.fps, size)
             window["targets"] = [tile_box_target(target) for target in window["targets"]]
         segments = plan_segments(aligned, hold=args.hold, margin=args.margin, size=size,
                                  sigma=args.gaze_sigma, eye_distance=args.eye_distance, fps=args.fps)
