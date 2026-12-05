@@ -121,3 +121,11 @@ Editor B took the verified workspace and the existing hosted transcription of th
 ### Mixed hard-cut audio fades and a later picture dissolve
 
 A reproducible three-shot fixture at 24 fps received a text revision requesting 100 ms of audio fade on each side of the first cut. The planner copied the later dissolve from the opt-in transition context. All 132 decoded YUV frames matched the parent byte for byte. In the 200 stereo samples immediately before and after the first cut, RMS fell from 2108 to 53 and from 2034 to 50 (16-bit PCM). The later dissolve retained frames [84, 96). MCP audio excerpts across both joins matched continuous decoding of the revised AAC track sample for sample. This run used generated footage and a written revision.
+
+### A human voice requests a quieter dialogue cut
+
+The test reused the three-shot, 24 fps bridge-dialogue first cut from *Tears of Steel* (Blender Foundation, CC BY 3.0). A published German pronunciation of “leiser” served as a one-word editing request. Jeuwre recorded the word independently of the film. The test resampled the recording to 16 kHz mono. [Film credits](https://mango.blender.org/sharing/) · [Voice recording](https://commons.wikimedia.org/wiki/File:De-leiser.ogg) · [Voice license, CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
+Hosted faster-whisper-large-v3 transcribed the voice note as “Leiser”. The film stayed in the editing workspace. A second assistant received the transcript and the parent sound context. With no shot or level specified, it chose a reversible 3 dB reduction for each shot and rendered the revision against both parent fingerprints. It used the transcript because its client could not hear the audio block directly.
+
+For reproduction, compare decoded YUV420p pictures at the original output resolution. Decode the first audio track of each preview to 48 kHz stereo PCM and compare matching shot intervals, excluding 100 ms at each end. All 361 frames matched byte for byte. The three RMS changes measured −3.000, −3.002 and −3.002 dB, with waveform correlations above 0.9999. Both versions passed export checks. A spontaneous sentence from a creator in a workshop session remains a separate field test.
