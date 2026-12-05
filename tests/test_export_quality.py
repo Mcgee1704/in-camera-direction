@@ -81,6 +81,17 @@ class ExportQualityTests(unittest.TestCase):
                 self.assertEqual([w["count"] for w in warnings], [8] if slope else [])
                 self.source.unlink()
 
+    def test_horizontal_bars_require_two_edges_around_visible_picture(self):
+        for condition, expected in (("lt(Y,8)+gte(Y,64)", True), ("lt(Y,8)", False), ("1", False)):
+            with self.subTest(condition=condition):
+                self.make_export(f"nullsrc=s=128x72:r=20,geq=lum='if({condition},16,180)':cb=128:cr=128",
+                                 "sine=r=48000:f=500")
+                report = verify_export(self.source, check_borders=True)
+                hits = [w["count"] for w in report["warnings"] if w["code"] == "horizontal_black_bars"]
+                self.assertEqual(hits, [8] if expected else [])
+                self.assertEqual(report["status"], "passed")
+                self.source.unlink()
+
     def test_planned_nonblack_still_only_triggers_still_observation(self):
         self.make_export("color=red:s=80x48:r=20", "sine=r=48000:f=500")
         report = verify_export(self.source)

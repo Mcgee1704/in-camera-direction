@@ -179,8 +179,22 @@ def slanted_border(frame):
     return False
 
 
+def horizontal_black_bars(frame):
+    """Recognize a pair of near-level black bands with visible picture between them."""
+    edges = []
+    for rows in (range(36), range(71, 35, -1)):
+        depths = sorted(next((i for i, y in enumerate(rows) if frame[y * 128 + x] > 12), 36)
+                        for x in range(4, 128, 8))
+        # Allow one dark foreground object or bright corner among sixteen columns.
+        if depths[1] < 2 or depths[-2] >= 36 or depths[-2] - depths[1] > 2:
+            return False
+        edges.append(depths[len(depths) // 2])
+    return abs(edges[0] - edges[1]) <= 2
+
+
 def check_picture_borders(source, video, duration, fps, report):
-    hits, sampled = [], []
+    hits = {"slanted_black_border": [], "horizontal_black_bars": []}
+    sampled = []
     count = min(8, max(1, round(duration * fps)))
     for i in range(count):
         at = min(duration * (i + .5) / count, max(0, duration - 1 / fps))
@@ -192,13 +206,16 @@ def check_picture_borders(source, video, duration, fps, report):
         if result.returncode == 0 and len(result.stdout) == 128 * 72:
             sampled.append(at)
             if slanted_border(result.stdout):
-                hits.append(at)
-    report["thresholds"]["slanted_black_border"] = {
-        "status": "active" if sampled else "unavailable", "requested_samples": count,
-        "sampled_seconds": sampled, "sample_size": [128, 72], "maximum_black_level": 12,
-    }
-    if hits:
-        report["warnings"].append({"code": "slanted_black_border", "count": len(hits), "sample_seconds": hits})
+                hits["slanted_black_border"].append(at)
+            if horizontal_black_bars(result.stdout):
+                hits["horizontal_black_bars"].append(at)
+    for code, times in hits.items():
+        report["thresholds"][code] = {
+            "status": "active" if sampled else "unavailable", "requested_samples": count,
+            "sampled_seconds": sampled, "sample_size": [128, 72], "maximum_black_level": 12,
+        }
+        if times:
+            report["warnings"].append({"code": code, "count": len(times), "sample_seconds": times})
 
 
 def verify_export(source, *, size=None, fps=None, duration=None, duration_tolerance=0.1, check_borders=False):
@@ -269,7 +286,8 @@ def verify_export(source, *, size=None, fps=None, duration=None, duration_tolera
         if video and actual["duration"] and actual["fps"]:
             check_picture_borders(source, video, actual["duration"], actual["fps"], report)
         else:
-            report["thresholds"]["slanted_black_border"] = {"status": "unavailable" if video else "no_stream"}
+            for code in ("slanted_black_border", "horizontal_black_bars"):
+                report["thresholds"][code] = {"status": "unavailable" if video else "no_stream"}
 
     peak, rms = levels.get("peak"), levels.get("rms")
     report["measurements"]["audio"] = {
@@ -321,7 +339,7 @@ def add_verify_command(commands):
     verify.add_argument("--fps", help="Expected average frame rate as a number or fraction")
     verify.add_argument("--duration", type=float, help="Expected container duration in seconds")
     verify.add_argument("--duration-tolerance", type=float, default=0.1, help="Tolerance in seconds")
-    verify.add_argument("--check-borders", action="store_true", help="Sample the picture for slanted black borders")
+    verify.add_argument("--check-borders", action="store_true", help="Sample the picture for slanted borders and paired horizontal black bars")
     verify.add_argument("--output", type=Path, help="Write a new JSON report to this path")
     verify.add_argument("--relative-source", action="store_true",
                         help="Record the film path relative to the saved report for workspace transfer")
