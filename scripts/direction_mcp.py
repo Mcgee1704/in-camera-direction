@@ -24,12 +24,12 @@ from audio_comparison import compare_audio_protection as compare_protection
 from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
-from first_cut import withheld_in_segments
+from first_cut import merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
 from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript
-from video_script_injection import timed_words, tokens
+from video_script_injection import timed_words, tokens, word_entries
 from sphere_reframe import compile_reframe
 
 
@@ -336,6 +336,22 @@ def compare_audio_protection(reference: str, candidate: str) -> dict:
     return compare_protection(Path(reference), Path(candidate))
 
 
+def preview_transcripts(workspace, timeline, review):
+    inventory = (workspace / review["inventory"]).resolve()
+    rows = {row["clip"]: row for row in load_json(inventory)["sources"]}
+    directory = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
+                 else inventory.parent.parent / "transcripts")
+    source_root = (workspace / review["source_root"]).resolve()
+    for clip in dict.fromkeys(s["clip"] for s in timeline["segments"] if s["audio"]["source"] == "original"):
+        path = directory / f"{clip}.json"
+        if path.parent != directory or path.is_symlink() or not path.is_file():
+            yield clip, None
+            continue
+        source, _ = check_source(rows[clip], source_root)
+        transcript = read_source_transcript(path, source, rows[clip].get("sha256"))
+        yield clip, transcript
+
+
 @server.tool()
 def find_preview_phrase(base: str, phrase: str) -> dict:
     """Locate an approved exact phrase in the cut's original dialogue. Return times without transcript text."""
@@ -345,19 +361,11 @@ def find_preview_phrase(base: str, phrase: str) -> dict:
     if not query:
         raise ValueError("Supply a phrase containing words.")
     review = load_json(workspace / "review.json")
-    inventory = (workspace / review["inventory"]).resolve()
-    rows = {row["clip"]: row for row in load_json(inventory)["sources"]}
-    directory = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
-                 else inventory.parent.parent / "transcripts")
-    source_root = (workspace / review["source_root"]).resolve()
     matches, missing, timing = {}, [], {}
-    for clip in dict.fromkeys(s["clip"] for s in timeline["segments"] if s["audio"]["source"] == "original"):
-        path = directory / f"{clip}.json"
-        if path.parent != directory or path.is_symlink() or not path.is_file():
+    for clip, transcript in preview_transcripts(workspace, timeline, review):
+        if transcript is None:
             missing.append(clip)
             continue
-        source, _ = check_source(rows[clip], source_root)
-        transcript = read_source_transcript(path, source, rows[clip].get("sha256"))
         timing[clip] = word_timing_metadata(transcript)
         words = list(timed_words(transcript))
         labels = [word[0] for word in words]
@@ -367,6 +375,35 @@ def find_preview_phrase(base: str, phrase: str) -> dict:
     for location in locations:
         location.update(timing[location["clip"]])
     return {"matches": locations, "missing_transcripts": missing}
+
+
+@server.tool()
+def get_reviewed_dialogue(base: str) -> dict:
+    """Return transcript words wholly inside approved original sound in a sound-reviewed film, in film order."""
+    preview, timeline = reviewed_preview(base)
+    workspace = preview.parent
+    review = load_json(workspace / "review.json")
+    if not review.get("direction_audio_checked"):
+        raise ValueError("Choose a workspace with reviewed original audio from export_reviewed_cut.")
+    clips = load_json(workspace / "preview-plan.json")["clips"]
+    labels, timing, missing = {}, {}, []
+    for clip, transcript in preview_transcripts(workspace, timeline, review):
+        if transcript is None:
+            missing.append(clip)
+            continue
+        approved = merge_ranges(clips[clip].get("direction_review", {}).get("approved", []))
+        timing[clip] = word_timing_metadata(transcript)
+        words = {}
+        for start, end, label in word_entries(transcript):
+            if any(a <= start < end <= b for a, b in approved):
+                words.setdefault((start, end), []).append(label)
+        labels[clip] = words
+    words = []
+    for location in locate_dialogue(timeline, labels):
+        clip = location["clip"]
+        for label in labels[clip][tuple(location["source_seconds"])]:
+            words.append({**location, "word": label, **timing[clip]})
+    return {"words": words, "missing_transcripts": missing}
 
 
 @server.tool()

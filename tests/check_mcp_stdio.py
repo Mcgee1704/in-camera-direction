@@ -172,6 +172,7 @@ async def check():
             sound_cut = root / "sound-first"
             first_sound = await client.call_tool("first_cut", {"source": str(audio_folder), "output": str(sound_cut),
                 "opening": "cue", "closing": "end", "transcripts": {clip_id: {"words": [
+                    {"word": "Shown!", "start": .31, "end": .42},
                     {"word": "cue", "start": .5, "end": .55},
                     {"word": "editor-only", "start": .55, "end": .70},
                     {"word": "end", "start": .70, "end": .75}]}},
@@ -196,6 +197,13 @@ async def check():
             selection["ambience"] = [{"start": .5, "end": .75, "donor_start": .8}]
             retried = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
             assert not retried.isError and (sound_output / "film.mp4").is_file(), retried.content
+            unchecked = await client.call_tool("get_reviewed_dialogue", {"base": str(sound_cut)})
+            assert unchecked.isError
+            dialogue = await client.call_tool("get_reviewed_dialogue", {"base": str(sound_output)})
+            assert not dialogue.isError and "editor-only" not in dialogue.content[0].text
+            exposed, = json.loads(dialogue.content[0].text)["words"]
+            assert exposed["word"] == "Shown!" and exposed["source_seconds"] == [.31, .42]
+            assert all(abs(a - b) < 1e-8 for a, b in zip(exposed["film_seconds"], [.06, .17]))
             with original.open("ab") as modified:
                 modified.write(b"x")
             changed = await client.call_tool("get_source_audio", interval)

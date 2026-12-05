@@ -144,3 +144,5 @@ To restore a take in a new revision, read its clip ID and SHA-256 from the inven
 ```
 
 For example, if a false start ends at 2.19 seconds and a production remark begins at 2.39, an outtake ending at 2.25 preserves the pause before the remark. Inspect the child review’s withheld intervals and listen to the selected source before approving its sound through `export_reviewed_cut`. The parent reference preserves the previous version for comparison.
+
+For a planning assistant authorized to receive the audience dialogue, call `get_reviewed_dialogue(base)` on a sound-reviewed cut. It maps complete transcript entries into film order using approved original audio and excludes intervals covered by mutes or ambience replacements. Supply these film-time words in the handoff. Check `missing_transcripts` and the reported timing method when interpreting gaps or estimated word boundaries.

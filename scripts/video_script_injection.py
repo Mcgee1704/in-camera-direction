@@ -71,7 +71,7 @@ def tokens(text):
     return re.findall(r"[^\W_]+", text.casefold())
 
 
-def timed_words(document):
+def word_entries(document):
     words = document["words"]
     if not isinstance(words, list):
         raise ValueError("Transcript needs a list of timed words")
@@ -81,8 +81,13 @@ def timed_words(document):
         if not (math.isfinite(start) and math.isfinite(end) and last_start <= start <= end):
             raise ValueError("Transcript word times must be finite and ordered")
         last_start = start
-        for token in tokens(word["word"]):
-            yield token, start, end, word["word"].strip()
+        yield start, end, word["word"].strip()
+
+
+def timed_words(document):
+    for start, end, label in word_entries(document):
+        for token in tokens(label):
+            yield token, start, end, label
 
 
 def marker_at(words, index, marker):
