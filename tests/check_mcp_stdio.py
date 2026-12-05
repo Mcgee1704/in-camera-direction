@@ -7,6 +7,7 @@ import wave
 import hashlib
 import json
 from pathlib import Path
+import random
 import subprocess
 import sys
 import tempfile
@@ -143,7 +144,7 @@ async def check():
             assert silent_clip.isError
             audio_folder = root / "camera-sound"
             audio_folder.mkdir()
-            raw = bytes(range(256)) * 3000
+            raw = random.Random(24).randbytes(4 * 48000 * 4)
             wav = root / "stereo.wav"
             with wave.open(str(wav), "wb") as writer:
                 writer.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
@@ -169,6 +170,23 @@ async def check():
             assert not late.isError, late.content
             with wave.open(io.BytesIO(base64.b64decode(late.content[1].data)), "rb") as excerpt:
                 assert excerpt.readframes(excerpt.getnframes()) == raw[117600 * 4:136800 * 4]
+            # Matroska seeks to the first video keyframe even for an input seek of zero.
+            early_folder = root / "mic-before-picture"
+            early_folder.mkdir()
+            subprocess.run(["ffmpeg", "-v", "error", "-itsoffset", "2.5", "-i", str(footage / "demo.mp4"),
+                            "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c", "copy",
+                            str(early_folder / "interview.mkv")], check=True)
+            inspected = await client.call_tool("inspect_footage", {"source": str(early_folder),
+                                               "output": str(root / "early-evidence")})
+            early_inventory = inspected.content[0].text
+            early_id = json.loads(Path(early_inventory).read_bytes())["sources"][0]["clip"]
+            for start in (.125, 2.125):
+                end = start + .125
+                result = await client.call_tool("get_source_audio", {"source": str(early_folder),
+                    "inventory": early_inventory, "clip": early_id, "start_seconds": start, "end_seconds": end})
+                assert not result.isError, result.content
+                with wave.open(io.BytesIO(base64.b64decode(result.content[1].data)), "rb") as excerpt:
+                    assert excerpt.readframes(excerpt.getnframes()) == raw[int(start * 48000) * 4:int(end * 48000) * 4]
             sound_cut = root / "sound-first"
             first_sound = await client.call_tool("first_cut", {"source": str(audio_folder), "output": str(sound_cut),
                 "opening": "cue", "closing": "end", "transcripts": {clip_id: {"words": [

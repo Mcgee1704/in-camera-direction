@@ -110,6 +110,32 @@ class DirectionTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class RenderTests(unittest.TestCase):
+    def test_long_microphone_preroll_uses_first_matroska_video_packet(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "interview.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1",
+                            "-f", "lavfi", "-i", "sine=r=48000:d=7", "-vf", "setpts=PTS+6/TB",
+                            "-fps_mode", "passthrough", "-c:v", "libx264", "-c:a", "pcm_s16le", source], check=True)
+            duration, video, _ = vsi.probe_media(source)
+            self.assertAlmostEqual(duration, 7, places=2)
+            self.assertAlmostEqual(video["start_offset_seconds"], 6, places=2)
+            plan, movie = folder / "plan.json", folder / "cut.mp4"
+            plan.write_text(json.dumps({"version": 1, "delivery": {"output_size": [160, 90], "fps": 24},
+                "clips": {"a": {"file": source.name, "mute": [[5.25, 6]]}},
+                "segments": [{"clip": "a", "start": 5.5, "end": 6.5}]}))
+            subprocess.run([sys.executable, CLI, "render", plan, "--output", movie], check=True)
+            frames = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-an", "-pix_fmt", "gray",
+                                              "-f", "rawvideo", "-"])
+            pixels = 160 * 90
+            self.assertEqual(len(frames), 24 * pixels)
+            self.assertLessEqual(max(frames[:12 * pixels]), 3)
+            self.assertGreater(max(frames[12 * pixels:13 * pixels]), 128)
+            samples = array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-vn",
+                            "-ac", "1", "-ar", "48000", "-f", "s16le", "-"]))
+            self.assertEqual(max(map(abs, samples[2400:21600])), 0)
+            self.assertGreater(max(map(abs, samples[26400:45600])), 1000)
+
     def test_audio_before_first_picture_survives_trim_and_fractional_split(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)

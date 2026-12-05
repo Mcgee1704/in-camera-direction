@@ -28,11 +28,14 @@ def read_source_transcript(path, source, verified_sha256=None):
     return document
 
 
-def probe_media(source):
+def probe_media(source, *, format_whitelist=None):
     if not source.is_file():
         raise ValueError(f"Media file does not exist: {source}")
+    input_options = ["-protocol_whitelist", "file"]
+    if format_whitelist:
+        input_options.extend(["-format_whitelist", format_whitelist])
     result = subprocess.run(
-        ["ffprobe", "-v", "error", "-protocol_whitelist", "file",
+        ["ffprobe", "-v", "error", *input_options,
          "-show_format", "-show_streams", "-of", "json", str(source)],
         check=True, capture_output=True, text=True, timeout=30,
     )
@@ -56,6 +59,19 @@ def probe_media(source):
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("The video duration is missing or invalid.")
     audio = [stream for stream in document["streams"] if stream["codec_type"] == "audio"]
+    # Matroska may report the container origin for video when the first picture
+    # falls outside ffprobe's initial analysis window. Use the first packet PTS
+    # before deciding whether an input seek would discard early microphone audio.
+    formats = document["format"].get("format_name", "").split(",")
+    if audio and "matroska" in formats and video.get("start_offset_seconds", 0) == 0:
+        packet = subprocess.run(
+            ["ffprobe", "-v", "error", *input_options, "-select_streams", str(video["index"]),
+             "-read_intervals", "%+#1", "-show_entries", "packet=pts_time", "-of", "json", str(source)],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        packets = json.loads(packet.stdout).get("packets", [])
+        if packets and packets[0].get("pts_time") not in (None, "N/A") and container_start not in (None, "N/A"):
+            video["start_offset_seconds"] = float(packets[0]["pts_time"]) - float(container_start)
     return duration, video, audio
 
 

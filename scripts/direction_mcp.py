@@ -134,10 +134,18 @@ def get_source_audio(source: str, inventory: str, clip: str, start_seconds: floa
     # Decode on the source clock, including delayed tracks. Round inward at both
     # ends so the payload contains only samples inside the selected interval.
     seek = max(0, first // rate - 1)
+    # A video-keyframe seek can discard earlier microphone packets in Matroska.
+    # Decode from the container origin while the preroll precedes the first picture.
+    formats = "mov,matroska,webm,avi,mpeg,mpegts"
+    if seek:
+        _, video, _ = probe_media(path, format_whitelist=formats)
+        if seek < video.get("start_offset_seconds", 0):
+            seek = 0
+    seek_args = ["-ss", str(seek)] if seek else []
     offset = seek * rate
     result = subprocess.run([
-        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-ss", str(seek), "-protocol_whitelist", "file",
-        "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegts", "-i", str(path),
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", *seek_args, "-protocol_whitelist", "file",
+        "-format_whitelist", formats, "-i", str(path),
         "-map", "0:a:0", "-vn", "-af",
         f"aresample={rate}:async=1:first_pts=0,atrim=start_sample={first-offset}:end_sample={last-offset}",
         "-ac", "2", "-f", "s16le", "pipe:1",
