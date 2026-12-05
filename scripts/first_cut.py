@@ -133,6 +133,10 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
     return reframes, neutral
 
 
+def framing_check_flags(plan):
+    return ["--check-borders"] if any("reframe" in s or "spherical_layout" in s for s in plan["segments"]) else []
+
+
 def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transcripts, check_audio=False):
     preview_plan = workspace / "preview-plan.json"
     save(preview_plan, preview)
@@ -144,7 +148,7 @@ def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transc
     mapping = read(timeline)
     duration = mapping["duration_seconds"]
     size = "x".join(map(str, preview["delivery"]["output_size"]))
-    dispatch("verify-export", output, "--relative-source", "--size", size, "--fps", preview["delivery"]["fps"],
+    dispatch("verify-export", output, *framing_check_flags(preview), "--relative-source", "--size", size, "--fps", preview["delivery"]["fps"],
              "--duration", f"{duration:.6f}", "--output", report)
     return {"preview": output.name, "timeline": timeline.name, "technical_review": report.name,
             "transcripts": os.path.relpath(transcripts, workspace),

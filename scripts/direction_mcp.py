@@ -24,7 +24,7 @@ from audio_comparison import compare_audio_protection as compare_protection
 from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
-from first_cut import merge_ranges, withheld_in_segments
+from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
@@ -569,7 +569,7 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
     run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
     report = destination / "export-check.json"
     size = "x".join(map(str, plan["delivery"]["output_size"]))
-    run_edit("verify-export", str(movie), "--relative-source", "--size", size, "--fps", str(timeline["fps"]),
+    run_edit("verify-export", str(movie), *framing_check_flags(plan), "--relative-source", "--size", size, "--fps", str(timeline["fps"]),
              "--duration", str(timeline["duration_seconds"]), "--output", str(report))
     verification = json.loads(report.read_bytes())
     # Keep a revision-ready workspace around the same media export.
