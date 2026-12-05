@@ -23,6 +23,10 @@ def ambience(frame):
 class ReplacementValidationTests(unittest.TestCase):
     def test_conflicting_donor_or_repair_intervals_are_rejected(self):
         examples = [
+            # The first donor encloses the shorter second donor and reaches the third repair.
+            [{"start": .1, "end": .6, "donor_start": 1.0},
+             {"start": .7, "end": .8, "donor_start": 1.1},
+             {"start": 1.4, "end": 1.5, "donor_start": 1.8}],
             [{"start": .2, "end": .4, "donor_start": .3}],
             [{"start": .2, "end": .4, "donor_start": .5, "fade": .06}],
             [
@@ -105,6 +109,19 @@ class RepairTrackTests(unittest.TestCase):
         self.assertNotEqual(repaired[end:end + fade], frames[end:end + fade])
         self.assertEqual(repaired[start:end], frames[donor:donor + end - start])
         self.assertGreater(sum(abs(left) for left, _ in repaired[start:end]) / (end - start), 500)
+
+    def test_two_repairs_read_the_same_original_room_tone(self):
+        frames = [ambience(i) for i in range(RATE * 2)]
+        self.write_source(frames)
+        repairs = [{"start": start, "end": start + .25, "donor_start": 1, "fade": .025}
+                   for start in (.25, .625)]
+        repair_track(self.source, 2, repairs, self.output)
+        repaired = self.read_output()
+        donor = frames[RATE:RATE + RATE // 4]
+        for repair in repairs:
+            pos = round(repair["start"] * RATE)
+            self.assertEqual(repaired[pos:pos + len(donor)], donor)
+        self.assertEqual(repaired[RATE:RATE + len(donor)], donor)
 
     def test_donor_gain_also_scales_fades_and_leaves_original_level_intact(self):
         frames = [(1600, -800)] * RATE

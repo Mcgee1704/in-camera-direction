@@ -85,13 +85,19 @@ def validate_replacements(duration, replacements):
         ):
             if first < 0 or last > frames:
                 raise ValueError(f"{name} {label} and fade must fit within the clip")
-            occupied.append((first, last, f"{name} {label}"))
+            occupied.append((first, last, label == "destination", f"{name} {label}"))
         repairs.append(repair)
 
-    occupied.sort()
-    for previous, current in zip(occupied, occupied[1:]):
-        if current[0] < previous[1]:
-            raise ValueError(f"{previous[2]} and {current[2]} overlap")
+    # Donors are read from the unmodified source. Overlapping reads are safe,
+    # while every destination (including both fades) must remain exclusive.
+    last_read_end = last_write_end = 0
+    for first, last, destination, label in sorted(occupied):
+        if first < last_write_end or (destination and first < last_read_end):
+            raise ValueError(f"{label} would overlap another destination or its donor")
+        if destination:
+            last_write_end = last
+        else:
+            last_read_end = max(last_read_end, last)
     return tuple(sorted(repairs, key=lambda repair: repair.start))
 
 
