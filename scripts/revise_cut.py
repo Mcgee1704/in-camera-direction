@@ -71,7 +71,7 @@ REVISION_SCHEMA = {
 
 # Imported camera plans can contain arbitrary editorial text and identifying region names.
 PUBLIC_CAMERA_REASONS = frozenset((
-    "waiting for sustained contact", "sustained support for the selected target",
+    "waiting for sustained gesture", "waiting for sustained contact", "sustained support for the selected target",
     "holding through brief uncertainty", "gaze points away from visible contact sites",
     "no sufficiently visible object or label", "insufficient support for the leading target",
     "competing targets too close in score", "leading target has not held long enough",

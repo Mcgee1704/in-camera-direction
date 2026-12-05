@@ -356,6 +356,18 @@ class ChoiceTests(unittest.TestCase):
                                            (78, ["host"]), (96, ["host", "guest"]),
                                            (108, ["host", "guest"]), (130, ["guest"])])
 
+    def test_gesture_confirmation_uses_the_first_eligible_output_frame(self):
+        for gesture in ("point", "present"):
+            for parts in ((0, 3), (0, 1, 2, 3), (0, .5, 1.5, 3)):
+                with self.subTest(gesture=gesture, parts=parts):
+                    item = target("sample", tile=1, **{gesture: 1})
+                    rows = [{**window(start, [TABLE, item]), "end": end}
+                            for start, end in zip(parts, parts[1:])]
+                    segments = plan_segments(rows, hold=1.51, margin=.12, size=(480, 270), fps=24)
+                    first = next(s for s in segments if s["framing_diagnostics"]["layout"] == "detail")
+                    self.assertEqual(first["start"], 37 / 24)
+                    self.assertEqual(first["framing_diagnostics"]["target_regions"], ["sample"])
+
     def test_gesture_evidence_follows_framed_object_and_expires_when_hidden(self):
         screw = target("screw", contact=1, tool_motion=1)
         for gesture in ("point", "present"):
@@ -378,15 +390,16 @@ class ChoiceTests(unittest.TestCase):
                 window(2, [target("one", point=.84), target("two", tile=1, point=.80)]),
                 window(3, [neither[0], two]), window(4, [neither[0], two]),
                 *[window(i, neither, compare=True) for i in range(5, 9)]]
-        entries = decisions(plan(rows))
+        entries = {s["start"]: s["framing_diagnostics"] for s in plan(rows)}
         self.assertEqual(entries[2]["target_regions"], ["one"])
-        self.assertEqual(entries[4]["target_regions"], ["two"])
+        self.assertEqual(entries[4]["target_regions"], ["one"])
+        self.assertEqual(entries[4.5]["target_regions"], ["two"])
         self.assertEqual(entries[5]["target_regions"], ["one", "two"])
-        portrait = decisions(plan(rows, (1080, 1920)))
+        portrait = {s["start"]: s["framing_diagnostics"] for s in plan(rows, (1080, 1920))}
         self.assertEqual(portrait[5]["target_regions"], ["one"])
         self.assertEqual(portrait[7]["target_regions"], ["two"])
         rows[5]["compare"] = False
-        self.assertEqual(decisions(plan(rows))[5]["target_regions"], ["two"])
+        self.assertEqual(next(s for s in plan(rows) if s["start"] == 5)["framing_diagnostics"]["target_regions"], ["two"])
 
     def test_presentation_requires_hold_and_label_requires_a_sharp_source(self):
         ordinary = target("ordinary", present=.95)
@@ -399,9 +412,9 @@ class ChoiceTests(unittest.TestCase):
                 window(8, [TABLE, {**label, "sharp": .2}], inset_corner="top-left")]
         entries = {segment["start"]: segment["framing_diagnostics"] for segment in plan(rows)}
         self.assertEqual(entries[0]["layout"], "overview")
-        self.assertEqual(entries[2]["target_regions"], ["part"])
+        self.assertEqual(entries[2.5]["target_regions"], ["part"])
         self.assertEqual(entries[5]["layout"], "overview")
-        self.assertEqual(entries[7]["layout"], "inset")
+        self.assertEqual(entries[7.5]["layout"], "inset")
         self.assertEqual(entries[8]["layout"], "overview")
 
 
@@ -472,7 +485,8 @@ class CommandTests(unittest.TestCase):
                             "--output", str(edit)], check=True, capture_output=True)
             rendered = json.loads(edit.read_text())
             self.assertEqual(rendered["segments"][0]["spherical_layout"]["kind"], "split")
-            self.assertEqual(rendered["segments"][2]["spherical_layout"]["kind"], "inset")
+            inset = next(s for s in rendered["segments"] if s.get("spherical_layout", {}).get("kind") == "inset")
+            self.assertEqual(inset["start"], 2.5)
             subprocess.run([*cli, "render", str(edit), "--output", str(output)],
                            check=True, capture_output=True)
 
@@ -485,7 +499,8 @@ class CommandTests(unittest.TestCase):
 
             self.assertGreater(pixel(.3, 80, 90)[0], 200)
             self.assertGreater(pixel(.3, 240, 90)[2], 200)
-            self.assertGreater(pixel(2.4, 55, 40)[2], 200)
+            self.assertLess(pixel(2.4, 55, 40)[2], 200)
+            self.assertGreater(pixel(2.6, 55, 40)[2], 200)
             self.assertGreater(pixel(2.4, 160, 90)[0], 200)
             info = json.loads(subprocess.check_output(
                 ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(output)]))

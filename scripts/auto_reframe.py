@@ -510,8 +510,10 @@ class Framing:
             start, end = window["start"], window["end"]
             self.hold_previous = False
             self.selection_onset = None
+            previous_corner = self.inset_corner
             choice = self.choose(window)
-            waiting = self.selection_onset if choice[0] in ("detail", "split", "inset") else None
+            chosen_corner = self.inset_corner
+            waiting = self.selection_onset
             if self.hold_previous:
                 old = self.previous
                 waiting = self.supported_until, (*old[:3], "holding through brief uncertainty", old[4] * .8)
@@ -521,9 +523,12 @@ class Framing:
                 if end - boundary < 1 / fps - 1e-8:
                     boundary = end
                 if boundary > start:
+                    if interim[0] == "inset":
+                        self.inset_corner = previous_corner
                     yield start, boundary, interim
                     start = boundary
             if start < end:
+                self.inset_corner = chosen_corner
                 yield start, end, choice
 
     def choose(self, window):
@@ -544,6 +549,7 @@ class Framing:
             self.smoothed[ident] += weight * (instant - self.smoothed[ident])
         selectable = [ident for ident, t in targets.items()
                       if t["kind"] in ("object", "label") and t["visibility"] >= .45]
+        previous_lock = self.lock
         for gesture in ("point", "present"):
             candidates = sorted(selectable, key=lambda ident: targets[ident][gesture], reverse=True)
             best = candidates[0] if candidates else None
@@ -559,7 +565,7 @@ class Framing:
                 self.lock, self.lock_seen = (best, gesture), end
                 if gesture == "point" and (not self.points or self.points[-1][0] != best):
                     self.points = [entry for entry in self.points if start - entry[1] < 15][-1:]
-                    self.points.append((best, start))
+                    self.points.append((best, since + self.hold))
         if self.lock:
             ident, gesture = self.lock
             current = targets.get(ident)
@@ -587,15 +593,22 @@ class Framing:
         elif offset == "low":
             wide["pitch"] = max(-85, wide["pitch"] - 8)
 
+        def wait_for_gesture(deadline):
+            if deadline <= start:
+                return None
+            prior_view = self.previous or ("overview", area_ids, [wide], "", .25)
+            return deadline, (*prior_view[:3], "waiting for sustained gesture", prior_view[4])
+
         if window.get("compare") and len(self.points) == 2 and start - self.points[-1][1] < 8:
             entries = [ident for ident, _ in self.points]
             if all(ident in targets and targets[ident]["visibility"] >= .55 for ident in entries):
+                self.selection_onset = wait_for_gesture(self.points[-1][1])
                 if self.split and all(targets[ident]["span"] <= 45 for ident in entries):
                     views = [view(targets[ident], aspect=self.aspect / 2) for ident in entries]
                     return "split", entries, views, "two pointed targets in explanation order", .8
                 views = [view(targets[ident], aspect=self.aspect) for ident in entries]
                 if self.comparison_started is None:
-                    self.comparison_started = start
+                    self.comparison_started = max(start, self.points[-1][1])
                 index = int(start - self.comparison_started >= 1.5)
                 return "detail", [entries[index]], [views[index]], "sequential comparison", .8
         self.comparison_started = None
@@ -639,6 +652,9 @@ class Framing:
                            or self.previous[1] == [window.get("host"), potential]))
         if self.lock:
             ident, gesture = self.lock
+            if self.lock != previous_lock:
+                _, since = self.pending[gesture]
+                self.selection_onset = wait_for_gesture(since + self.hold)
             target = self.last[ident]
             confidence = max(.65, target[gesture])
             reason = "held pointing selection" if gesture == "point" else "presented object"
@@ -673,6 +689,7 @@ class Framing:
             can_change_target = any(depth_score(candidate, 1) > lowest
                                     for candidate in best if candidate != ident)
             if can_change_target or target["gaze_bounds"][1] - target["gaze_bounds"][0] > .45:
+                self.selection_onset = None
                 return "overview", area_ids or [ident], [wide if area else view(target, wide=True, aspect=self.aspect)], "depth changes gaze agreement", .35
         self.supported_until = end + .9
         if target["kind"] == "label":
@@ -681,6 +698,8 @@ class Framing:
                 self.inset_corner = corner
                 reading_view = {**view(target), "hfov": max(8, min(30, target["span"] * 1.5))}
                 return "inset", [ident], [wide, reading_view], "visible sharp label with clear inset corner", confidence
+            if not self.lock:
+                self.selection_onset = None
             return "overview", [ident], [wide], "label unreadable or no clear inset area", .35
         host = window.get("host")
         if (window.get("explanation") and self.split and host in targets
