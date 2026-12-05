@@ -624,6 +624,13 @@ class CommandTests(unittest.TestCase):
                     "-ar", "48000", "-f", "s16le", "-",
                 ]))
 
+            for segment in rendered["segments"]:
+                segment["audio"] = {"gain_db": -3}
+            edit.write_text(json.dumps(rendered))
+            quiet = folder / "quiet.mp4"
+            subprocess.run([*cli, "render", str(edit), "--output", str(quiet)],
+                           check=True, capture_output=True)
+            quieter = waveform(quiet)
             original, result = waveform(source), waveform(output)
             for second in (1, 2, 3):
                 center = second * 48000
@@ -632,3 +639,9 @@ class CommandTests(unittest.TestCase):
                 dot = sum(a * b for a, b in zip(expected, actual))
                 norm = math.sqrt(sum(x * x for x in expected) * sum(y * y for y in actual))
                 self.assertGreater(dot / norm, .99, f"Original audio shifted at {second}s")
+                reduced = quieter[start:stop]
+                energy = sum(x * x for x in actual)
+                reduced_energy = sum(x * x for x in reduced)
+                self.assertAlmostEqual(10 * math.log10(reduced_energy / energy), -3, delta=.15)
+                similarity = sum(a * b for a, b in zip(actual, reduced)) / math.sqrt(energy * reduced_energy)
+                self.assertGreater(similarity, .99, f"Gain adjustment shifted audio at {second}s")
