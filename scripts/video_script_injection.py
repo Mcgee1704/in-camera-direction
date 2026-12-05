@@ -357,12 +357,16 @@ def interval(bounds, duration):
 
 
 def segment_audio_filters(start, end, mutes, audio_effects):
-    length = end - start
     audio = [source_clock_filter(SAMPLE_RATE), "aformat=channel_layouts=stereo", "apad"]
-    overlaps = [
-        f"(gte(t,{max(first - start, 0):.6f})*lt(t,{min(last - start, length):.6f}))"
-        for first, last in mutes if first < end and start < last
-    ]
+    # Container timestamps may round a packet position to a millisecond.
+    # Mask individual samples on the aligned clock, including partial boundary samples.
+    origin = round(Decimal(str(start)) * SAMPLE_RATE)
+    overlaps = []
+    for first, last in mutes:
+        if first < end and start < last:
+            left = math.floor(Decimal(str(first)) * SAMPLE_RATE) - origin
+            right = math.ceil(Decimal(str(last)) * SAMPLE_RATE) - origin
+            overlaps.append(f"between(n,{left},{right - 1})")
     if overlaps:
         muted = "+".join(overlaps)
         channels = "|".join(f"if({muted},0,val({index}))" for index in range(2))
