@@ -1,6 +1,5 @@
 """Build a local first edit in inventory order or an explicitly supplied order."""
 
-import hashlib
 import json
 import math
 import os
@@ -12,10 +11,10 @@ import sys
 
 if __package__:
     from .sphere_reframe import compile_layout, compile_reframe
-    from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, read_source_transcript
+    from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, file_sha256, read_source_transcript
 else:
     from sphere_reframe import compile_layout, compile_reframe
-    from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, read_source_transcript
+    from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, file_sha256, read_source_transcript
 
 
 CLIP_ID = re.compile(r"clip-[0-9a-f]{16}\Z")
@@ -41,9 +40,7 @@ def check_source(row, root):
             "sha256" not in row and row.get("modified_ns") != current.st_mtime_ns):
         raise ValueError(f"Inventory source changed: {relative}. Run inspect again.")
     if "sha256" in row:
-        with source.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != row["sha256"]:
+        if file_sha256(source) != row["sha256"]:
             raise ValueError(f"Inventory source hash changed: {relative}. Run inspect again.")
     return source, current
 
@@ -217,6 +214,8 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
         if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
             raise ValueError(f"Inventory source changed while drafting: {row['file']}. Run inspect again.")
         clips[clip_id] = {"file": os.path.relpath(source, plan_directory), "direction_notes": notes, "mute": mutes}
+        if "sha256" in row:
+            clips[clip_id]["source_hash"] = row["sha256"]
         segments.extend(clip_segments)
         warnings.extend(review)
         if row.get("wide_frame_review") and framing_path is None:

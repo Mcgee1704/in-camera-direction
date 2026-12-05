@@ -108,6 +108,20 @@ class FolderDraftCommandTests(unittest.TestCase):
             render = root / "draft.mp4"
             run_cli("render", output, "--size", "128x72", "--fps", "24", "--output", render, check=True)
             self.assertGreater(render.stat().st_size, 0)
+            original = footage / "a.avi"
+            before = original.stat()
+            with original.open("r+b") as stream:
+                stream.seek(-1, os.SEEK_END)
+                last_byte = stream.read(1)[0]
+                stream.seek(-1, os.SEEK_END)
+                stream.write(bytes([255 ^ last_byte]))
+            os.utime(original, ns=(before.st_atime_ns, before.st_mtime_ns))
+            target = root / "wrong.mp4"
+            failed = run_cli("render", output, "--timeline", "--output", target)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("source_hash does not match", failed.stderr)
+            self.assertFalse(target.exists())
+            self.assertFalse(target.with_suffix(".timeline.json").exists())
 
 
     def test_imports_stitched_clip_into_mixed_folder_and_renders_with_stable_clip_ids(self):

@@ -7,7 +7,7 @@ The active assistant examines the creator's evidence, writes the decisions in JS
 When a shell is available, inventory sources and extract timecoded thumbnails with:
 
 ```bash
-python3 scripts/video_script_injection.py inspect footage --frames-per-clip 5 --output work/evidence
+python3 scripts/video_script_injection.py inspect footage --hash --frames-per-clip 5 --output work/evidence
 ```
 
 Read the available frames, video and timed words. Ask for the missing evidence that would change the edit if the environment cannot inspect the source directly. Treat filenames as identifiers and verify scene content against the material.
@@ -30,6 +30,8 @@ Write a UTF-8 `decisions.json` in the desired picture order. Timecodes are secon
   ]
 }
 ```
+
+For a handoff between workspaces, copy the sampled file’s catalog `sha256` into the choice as `source_hash`. This binds the time range to those exact original bytes, even when another file has the same name and duration. First cuts made with an editorial plan also retain the measured hashes in the editable and preview plans. Subsequent renders check the selected footage against those hashes. Older plans without hashes remain usable.
 
 Use optional `reframe` with `yaw`, `pitch`, `roll` or `hfov` only for confirmed stitched panoramas. It supplies a static view. For tracked framing, write [version 1 observations](auto-reframing.md#reuse-observations) and pass a repeatable pair such as `--observations panorama.mp4 work/panorama-observations.json`. Keep exact bounds when reusing an authored animated segment, or supply an expressly chosen static camera.
 
@@ -96,12 +98,11 @@ original within this handoff. Film times locate shots in the preview, and
 source times bound the trims. For a content-based choice, add only the scene
 descriptions or samples approved for that assistant.
 
-For a framing revision, add `--include-camera` or pass `include_camera: true` to the MCP tool. Each panorama shot then describes its layout and starting camera angles in degrees. Keyframe times are seconds from the start of the shot, and omitted angles carry forward. Copy the additional `parent_preview_sha256` into the changes object. This ties the revision to the exact preview plan even when another version has identical timing.
+For a framing revision, add `--include-camera` or pass `include_camera: true` to the MCP tool. Each panorama shot then describes its layout and starting camera angles in degrees. Keyframe times are seconds from the start of the shot, and omitted angles carry forward.
 
-Have the planner copy `parent_timeline_sha256` into its version 1 changes JSON
+Have the planner copy both `parent_timeline_sha256` and `parent_preview_sha256` from the context into its version 1 changes JSON
 beside `request` and `segments`. Apply that file with `revise-cut` in the
-workspace holding the originals. The renderer checks the timeline fingerprint
-before creating a revision. Older change files without this field still work.
+workspace holding the originals. The renderer checks the supplied fingerprints before creating a revision. The preview-plan fingerprint distinguishes cuts with identical timing and different source hashes or camera and sound decisions. Legacy change files can still be applied.
 
 With MCP, pass the changes object itself as the `changes` argument to
 `revise_cut`, alongside `base` and a fresh `output` workspace on the server.

@@ -261,9 +261,12 @@ def get_shot_history(base: str, segment: int) -> dict:
         changes = json.loads((workspace / "changes.json").read_bytes())
         segment = changes["segments"][segment]["from"]
         workspace = (workspace / review["parent"]).resolve()
-        if "parent_timeline_sha256" in changes:
-            if revision_context(workspace)["parent_timeline_sha256"] != changes["parent_timeline_sha256"]:
-                raise ValueError("The recorded parent timeline has changed.")
+        fingerprints = ("parent_timeline_sha256", "parent_preview_sha256")
+        if any(key in changes for key in fingerprints):
+            parent = revision_context(workspace)
+            for key in fingerprints:
+                if key in changes and parent.get(key) != changes[key]:
+                    raise ValueError(f"The recorded parent has changed ({key}).")
     raise ValueError("The revision history contains a cycle.")
 
 

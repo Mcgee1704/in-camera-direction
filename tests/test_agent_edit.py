@@ -1,5 +1,6 @@
 """Provider-neutral handoff must render without a model service."""
 
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -127,9 +128,10 @@ class AgentPlanTests(unittest.TestCase):
                     "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=24:d=2",
                     "-an", "-c:v", "libx264", footage / filename,
                 ], check=True)
+            digest = hashlib.sha256((footage / "panorama.mp4").read_bytes()).hexdigest()
             external = root / "agent.json"
             external.write_text(json.dumps({"version": 1, "summary": "Panorama, then a short detail.",
-                "choices": [{"file": "panorama.mp4", "start": 0, "end": 2, "reason": "Establish the setting"},
+                "choices": [{"file": "panorama.mp4", "source_hash": digest, "start": 0, "end": 2, "reason": "Establish the setting"},
                             {"file": "normal.mp4", "start": .5, "end": 1.5, "reason": "Keep one second"}]}))
             observations = root / "observations.json"
             observations.write_text(json.dumps({"version": 1, "windows": [{
@@ -153,4 +155,15 @@ class AgentPlanTests(unittest.TestCase):
             self.assertEqual(edit["segments"][1]["start"], .5)
             audit = json.loads((workspace / "editorial.json").read_text())
             self.assertEqual(audit["source"], "agent_plan")
+            self.assertEqual(audit["selected"][0]["source_hash"], digest)
+            self.assertEqual(edit["clips"][edit["segments"][0]["clip"]]["source_hash"], digest)
+            stale = json.loads(external.read_text())
+            stale["choices"][0]["source_hash"] = "0" * 64
+            failed = subprocess.run([sys.executable, CLI, "first-cut", footage, "--size", "160x90",
+                                     "--editorial-plan-stdin", "--output", root / "wrong"],
+                                    input=json.dumps(stale), capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("source_hash does not match", failed.stderr)
+            self.assertFalse((root / "wrong/edit.json").exists())
+            self.assertFalse((root / "wrong/preview.mp4").exists())
             self.assertEqual([item["file"] for item in audit["selected"]], ["panorama.mp4", "normal.mp4"])

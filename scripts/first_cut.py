@@ -10,12 +10,12 @@ import sys
 if __package__:
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .dialogue_edges import review_dialogue_edges
-    from .agent_edit import apply_agent_plan
+    from .agent_edit import apply_agent_plan, check_pinned_sources
     from .editorial_cut import assemble_first_cut
 else:
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from dialogue_edges import review_dialogue_edges
-    from agent_edit import apply_agent_plan
+    from agent_edit import apply_agent_plan, check_pinned_sources
     from editorial_cut import assemble_first_cut
 
 
@@ -192,11 +192,13 @@ def first_cut(args, dispatch, read, save, check_source):
         expected_files[path] = max(expected_files.get(path, 0), int(raw))
     workspace.mkdir(parents=True, exist_ok=False)
     evidence = workspace / "evidence"
-    inspect_options = ["--hash"] if args.hash else []
+    inspect_options = ["--hash"] if args.hash or has_plan else []
     dispatch("inspect", source, "--output", evidence, *inspect_options)
     inventory = evidence / "inventory.json"
     ready = [row for row in read(inventory)["sources"] if row["status"] == "ready"]
     by_file = {row["file"]: row for row in ready}
+    if has_plan:
+        check_pinned_sources(plan, by_file)
     if set(args.stitched) - by_file.keys():
         raise ValueError("Each --stitched path must name a ready file relative to the footage folder.")
     if any(path not in by_file or not by_file[path].get("audio") for path in expected_files):

@@ -330,7 +330,10 @@ class FirstCutTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
             context = run_cli("revision-context", workspace)
             self.assertEqual(context.returncode, 0, context.stderr)
-            binding = json.loads(context.stdout)["parent_timeline_sha256"]
+            handoff = json.loads(context.stdout)
+            self.assertEqual(handoff["parent_preview_sha256"],
+                             hashlib.sha256((workspace / "preview-plan.json").read_bytes()).hexdigest())
+            binding = handoff["parent_timeline_sha256"]
             self.assertEqual(binding, hashlib.sha256((workspace / review["timeline"]).read_bytes()).hexdigest())
             stale_changes = root / "stale.json"
             stale_changes.write_text(json.dumps({**json.loads(change.read_text()), "parent_timeline_sha256": binding}))

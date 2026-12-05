@@ -3,6 +3,19 @@
 import math
 
 
+def check_pinned_sources(plan, rows_by_file):
+    choices = plan.get("choices")
+    if not isinstance(choices, list):
+        raise ValueError("Expected a list of editorial choices.")
+    for index, choice in enumerate(choices, 1):
+        if not isinstance(choice, dict) or "source_hash" not in choice:
+            continue
+        filename = choice.get("file")
+        row = rows_by_file.get(filename) if isinstance(filename, str) else None
+        if not row or not isinstance(row.get("sha256"), str) or choice["source_hash"] != row["sha256"]:
+            raise ValueError(f"Editorial choice {index} source_hash does not match the footage: {filename}")
+
+
 def apply_agent_plan(edit, rows, plan, fps):
     if (not isinstance(plan, dict) or type(plan.get("version")) is not int or plan["version"] != 1
             or plan.keys() - {"version", "summary", "choices"}):
@@ -11,11 +24,12 @@ def apply_agent_plan(edit, rows, plan, fps):
     if not isinstance(summary, str) or not summary.strip() or not isinstance(choices, list) or not choices:
         raise ValueError("An agent editorial plan needs a summary and at least one choice.")
 
+    check_pinned_sources(plan, {row["file"]: row for row in rows.values()})
     by_file = {row["file"]: ident for ident, row in rows.items() if ident in edit["clips"]}
     output, audit = [], []
     for index, choice in enumerate(choices, 1):
         if (not isinstance(choice, dict) or not {"file", "start", "end", "reason"} <= choice.keys()
-                or choice.keys() - {"file", "start", "end", "reason", "reframe", "match_action"}):
+                or choice.keys() - {"file", "start", "end", "reason", "source_hash", "reframe", "match_action"}):
             raise ValueError(f"Editorial choice {index} needs a file, source times and reason.")
         filename, first, last, reason = (choice[key] for key in ("file", "start", "end", "reason"))
         if not isinstance(filename, str) or filename not in by_file:

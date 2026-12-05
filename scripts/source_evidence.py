@@ -13,12 +13,16 @@ NATIVE_360_EXTENSIONS = {".insv", ".360"}
 COLOR_FIELDS = ("color_range", "color_space", "color_transfer", "color_primaries")
 
 
+def file_sha256(source):
+    with source.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def read_source_transcript(path, source, verified_sha256=None):
     document = json.loads(path.read_text(encoding="utf-8"))
     if "source_hash" in document:
         if verified_sha256 is None:
-            with source.open("rb") as stream:
-                verified_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+            verified_sha256 = file_sha256(source)
         if document["source_hash"] != verified_sha256:
             raise ValueError(f"Transcript source_hash does not match the footage: {source.name}")
     return document
@@ -69,8 +73,7 @@ def inventory_row(source, root, include_hash):
         "size_bytes": stat.st_size, "modified_ns": stat.st_mtime_ns,
     }
     if include_hash:
-        with source.open("rb") as stream:
-            row["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+        row["sha256"] = file_sha256(source)
     if source.suffix.lower() in NATIVE_360_EXTENSIONS:
         row.update(status="needs_stitching", frames=[])
         return row

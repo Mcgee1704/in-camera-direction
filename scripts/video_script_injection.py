@@ -29,7 +29,7 @@ if __package__:
     from .render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from .review_context import add_review_command, local_ai_disabled
     from .revise_cut import add_revise_cut_command
-    from .source_evidence import add_inspect_command, probe_media, read_source_transcript
+    from .source_evidence import add_inspect_command, file_sha256, probe_media, read_source_transcript
     from .sphere_reframe import compile_layout, compile_reframe
     from .visual_effects import compile_effects
 else:
@@ -47,7 +47,7 @@ else:
     from render_storage import DEFAULT_RESERVE_MIB, RenderStorage
     from review_context import add_review_command, local_ai_disabled
     from revise_cut import add_revise_cut_command
-    from source_evidence import add_inspect_command, probe_media, read_source_transcript
+    from source_evidence import add_inspect_command, file_sha256, probe_media, read_source_transcript
     from sphere_reframe import compile_layout, compile_reframe
     from visual_effects import compile_effects
 
@@ -528,6 +528,7 @@ def render(args):
     if plan["version"] != 1 or not plan["segments"]:
         raise ValueError("Expected a version 1 plan with at least one segment")
     clips = {}
+    checked_sources = {}
     jobs = []
     joins = plan.get("audio_joins", [])
     picture_joins = plan.get("picture_joins", [])
@@ -536,6 +537,11 @@ def render(args):
         if clip_id not in clips:
             clip = plan["clips"][clip_id]
             source = (args.plan.resolve().parent / clip["file"]).resolve()
+            if "source_hash" in clip:
+                before = source.stat()
+                if file_sha256(source) != clip["source_hash"]:
+                    raise ValueError(f"Edit plan source_hash does not match the footage: {source.name}")
+                checked_sources[source] = before
             duration, stream, audio = media_info(source)
             mutes = [interval(bounds, duration) for bounds in clip["mute"]]
             ambience = clip.get("ambience", [])
@@ -633,6 +639,10 @@ def render(args):
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
             storage.run([*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final])
         media_info(final)
+        for source, before in checked_sources.items():
+            after = source.stat()
+            if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
+                raise ValueError(f"Source changed while rendering: {source.name}")
         if timeline:
             timeline_data = build_edit_timeline(
                 plan, frame_counts, args.fps, final_frame_count=count_video_frames(final),

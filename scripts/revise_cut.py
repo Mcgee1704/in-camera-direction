@@ -142,10 +142,13 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                 earlier = min(int((b - a) * rate) - 1, int(c * rate))
                 later = min(int((d - c) * rate) - 1, int((source_end - b) * rate))
                 shot["source_roll_range_frames"] = [-max(0, earlier), max(0, later)]
-    if include_camera or include_sound or include_sync or include_joins:
-        plan_bytes = (base / "preview-plan.json").read_bytes()
-        plan = json.loads(plan_bytes)
+    needs_plan = include_camera or include_sound or include_sync or include_joins
+    plan_file = base / "preview-plan.json"
+    if needs_plan or plan_file.is_file():
+        plan_bytes = plan_file.read_bytes()
         context["parent_preview_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
+    if needs_plan:
+        plan = json.loads(plan_bytes)
         if include_joins:
             lengths = [(shot["end_frame"] - shot["start_frame"]) / fps for shot in timeline["segments"]]
             picture = plan.get("picture_joins", [])
