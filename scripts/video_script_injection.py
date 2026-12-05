@@ -358,7 +358,7 @@ def interval(bounds, duration):
 
 def segment_audio_filters(start, end, mutes, audio_effects):
     length = end - start
-    audio = ["aresample=48000", "aformat=channel_layouts=stereo", "apad"]
+    audio = ["aresample=48000:first_pts=0", "aformat=channel_layouts=stereo", "apad"]
     overlaps = [
         f"(gte(t,{max(first - start, 0):.6f})*lt(t,{min(last - start, length):.6f}))"
         for first, last in mutes if first < end and start < last

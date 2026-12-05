@@ -68,6 +68,29 @@ class FinishingWorkflowTests(unittest.TestCase):
             self.assertIn("outside every mute range", invalid.stderr)
             self.assertFalse(Path(command[-1]).exists())
 
+    def test_late_microphone_keeps_its_offset_when_exporting_original_audio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "late.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x32:r=24:d=1",
+                            "-f", "lavfi", "-i", "sine=frequency=370:sample_rate=96000:duration=0.625",
+                            "-af", "asetpts=PTS+0.375/TB", "-c:v", "libx264", "-c:a", "pcm_s16le", source],
+                           check=True)
+            plan = {"version": 1, "clips": {"a": {"file": source.name, "mute": []}},
+                    "segments": [{"clip": "a", "start": .125, "end": 1}]}
+            path = root / "plan.json"
+            path.write_text(json.dumps(plan))
+            movie = root / "late.mp4"
+            subprocess.run([sys.executable, CLI, "render", path, "--size", "64x32", "--fps", "24",
+                            "--output", movie], check=True, capture_output=True)
+            samples = array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie,
+                                                          "-vn", "-ac", "1", "-f", "s16le", "-"]))
+            if sys.byteorder == "big":
+                samples.byteswap()
+            onset = next(i for i, sample in enumerate(samples) if abs(sample) > 500)
+            self.assertAlmostEqual(onset / RATE, .25, delta=.002)
+            self.assertGreater(tone_level(samples, .4, .6, 370), 1000)
+
     def test_muted_native_samples_cannot_affect_resampled_export(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
