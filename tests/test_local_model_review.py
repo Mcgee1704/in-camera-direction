@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts import local_model_review
-from scripts.review_context import build_packet, digest
+from scripts.review_context import add_review_command, build_packet, digest
 
 
 JPEG = base64.b64decode(
@@ -152,6 +152,27 @@ class LocalModelReviewTests(unittest.TestCase):
                     self.review(port)
             self.write_packet("media-check")
             self.assertIsNone(self.review(port)["model"])
+            self.assertEqual(calls, [])
+
+    def test_portable_hosted_only_packet_without_device_marker(self):
+        parser = argparse.ArgumentParser()
+        add_review_command(parser.add_subparsers(required=True))
+        with local_server() as (port, calls):
+            for task, expected in (("describe-shot", "hosted-routine"),
+                                   ("story-decision", "hosted-focused"),
+                                   ("media-check", "deterministic")):
+                args = parser.parse_args(["review-packet", str(self.inventory), "--clip", "clip-demo",
+                                          "--start", "2", "--end", "5", "--task", task,
+                                          "--hosted-only", "--output", str(self.packet)])
+                with redirect_stdout(io.StringIO()):
+                    args.handler(args)
+                self.assertEqual(json.loads(self.packet.read_text())["recommended_tier"], expected)
+                if task == "media-check":
+                    self.assertIsNone(self.review(port)["model"])
+                else:
+                    with self.assertRaisesRegex(ValueError, "authorized hosted assistant"):
+                        self.review(port)
+                self.packet.unlink()
             self.assertEqual(calls, [])
 
     def test_routes_exactly_and_only_sends_selected_evidence(self):
