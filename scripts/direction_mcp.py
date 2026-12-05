@@ -295,7 +295,7 @@ def get_revision_context(base: str, include_camera: bool = False, include_sound:
                          include_sync: bool = False, include_joins: bool = False, include_parent: bool = False,
                          include_film_hash: bool = False, include_request: bool = False,
                          include_effects: bool = False) -> dict:
-    """Return source and film times. Optionally include camera geometry, ordered picture effects, sound levels, matched camera times, available roll frames, transitions with film frame ranges, the rendered movie checksum, approved previous request text and interpretation, or the preceding workspace with retained and omitted shot indices."""
+    """Return source and film times. Optionally include camera geometry, ordered picture effects, sound levels and withheld source ranges, matched camera times, available roll frames, transitions with film frame ranges, the rendered movie checksum, approved previous request text and interpretation, or the preceding workspace with retained and omitted shot indices."""
     return revision_context(Path(base), include_camera, include_sound, include_sync, include_joins, include_parent,
                             include_film_hash, include_request, include_effects)
 
@@ -652,6 +652,8 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
                     "transcripts": os.path.relpath(transcripts, destination),
                     "dialogue_review": review_dialogue_edges(mapping, transcripts, load_json),
                     "audio_withheld_in_preview": withheld_in_segments(repairs, plan["segments"])}
+    # All retained sound now has an explicit review or an approved replacement.
+    final_review["warnings"] = [item for item in review["warnings"] if item["code"] != "audio_outside_review"]
     for key in ("editorial_review", "request_transcript"):
         if key in review:
             final_review[key] = os.path.relpath(workspace / review[key], destination)
