@@ -505,6 +505,12 @@ class FirstCutTests(unittest.TestCase):
             muted = json.loads((rolled / "review.json").read_text())["audio_withheld_in_preview"][ids[0]]
             self.assertIn({"reason": "new_source_audio_not_reviewed", "start": 0, "end": .4}, muted)
             self.assertIn({"reason": "parent_preview_mute", "start": .4, "end": .5}, muted)
+            editable_mutes = json.loads((rolled / "edit.json").read_bytes())["clips"][ids[0]]["mute"]
+            self.assertIn([0, .4], editable_mutes)
+            direct = root / "rolled-edit.mp4"
+            rendered = run_cli("render", rolled / "edit.json", "--output", direct)
+            self.assertEqual(rendered.returncode, 0, rendered.stderr)
+            self.assertLess(peak(mono_samples(direct), 1.74, 1.95), 20)
             samples = mono_samples(rolled / "preview.mp4")
             self.assertLess(peak(samples, 1.74, 2.4), 20)
             self.assertGreater(peak(samples, 2.95, 3.08), 1000)

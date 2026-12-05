@@ -848,20 +848,19 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
            for key in ("segments", "picture_joins", "audio_joins")):
         raise ValueError("The revision contains no changes to the current cut.")
     restrictions = review["audio_withheld_in_preview"]
+    checked_audio = review.get("direction_audio_checked", False)
     if "roll_cut" in changes or inserted:
         restrictions = protect_roll_audio(restricted, preview, review, rows)
-    checked_audio = review.get("direction_audio_checked", False)
-    if inserted:
-        # Newly heard audio needs an explicit review, including for a child of a checked master.
-        for clip_id in inserted:
-            if rows[clip_id].get("audio") and clip_id not in restricted["clips"]:
+    for clip_id, clip in revision["clips"].items():
+        if clip_id in inserted and rows[clip_id].get("audio") and clip_id not in restricted["clips"]:
+            checked_audio = False
+        # A direct render of the editable plan must withhold the same newly exposed audio.
+        mutes = list(clip.get("mute", []))
+        for span in restrictions.get(clip_id, []):
+            if span["reason"] == "new_source_audio_not_reviewed":
+                mutes.extend([a, b] for a, b in uncovered(span["start"], span["end"], mutes))
                 checked_audio = False
-            held = [[s["start"], s["end"]] for s in restrictions.get(clip_id, [])
-                    if s["reason"] == "new_source_audio_not_reviewed"]
-            if held:
-                clip = revision["clips"][clip_id]
-                clip["mute"] = sorted([*clip.get("mute", []), *held])
-                checked_audio = False
+        clip["mute"] = sorted(mutes)
     output.mkdir(parents=True, exist_ok=False)
     save(output / "edit.json", revision)
     # Older review versions store their transcripts next to the original evidence folder.
