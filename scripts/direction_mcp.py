@@ -231,9 +231,9 @@ def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | Non
 
 @server.tool()
 def get_revision_context(base: str, include_camera: bool = False, include_sound: bool = False,
-                         include_sync: bool = False) -> dict:
-    """Return source and film times. Optionally include camera geometry, sound levels, matched camera times, available roll frames and the parent preview fingerprint."""
-    return revision_context(Path(base), include_camera, include_sound, include_sync)
+                         include_sync: bool = False, include_joins: bool = False) -> dict:
+    """Return source and film times. Optionally include camera geometry, sound levels, matched camera times, available roll frames, transitions with film frame ranges and the parent preview fingerprint."""
+    return revision_context(Path(base), include_camera, include_sound, include_sync, include_joins)
 
 
 @server.tool()

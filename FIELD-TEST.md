@@ -117,3 +117,7 @@ Two independent editing assistants used the silent table excerpt described above
 | 216–287 | 25 | 14 | 84 | The participant on the right releases her grip |
 
 Editor B took the verified workspace and the existing hosted transcription of the synthetic German voice note asking for the fourth shot followed by the second. It bound the revision to both parent fingerprints. The 149-frame revision retained source frames 216–286 followed by 60–137. Every decoded frame matched its intended parent frame at 160 × 90 grayscale. Both previews passed the technical export check. An editor inspected one sample per retained shot. This run reused a transcription; the silent material did not exercise dialogue or private audio.
+
+### Mixed hard-cut audio fades and a later picture dissolve
+
+A reproducible three-shot fixture at 24 fps received a text revision requesting 100 ms of audio fade on each side of the first cut. The planner copied the later dissolve from the opt-in transition context. All 132 decoded YUV frames matched the parent byte for byte. In the 200 stereo samples immediately before and after the first cut, RMS fell from 2108 to 53 and from 2034 to 50 (16-bit PCM). The later dissolve retained frames [84, 96). MCP audio excerpts across both joins matched continuous decoding of the revised AAC track sample for sample. This run used generated footage and a written revision.

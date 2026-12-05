@@ -531,8 +531,6 @@ def render(args):
     jobs = []
     joins = plan.get("audio_joins", [])
     picture_joins = plan.get("picture_joins", [])
-    if joins and picture_joins:
-        raise ValueError("Choose audio_joins for hard cuts or picture_joins for overlapping transitions.")
     for segment in plan["segments"]:
         clip_id = segment["clip"]
         if clip_id not in clips:
@@ -611,7 +609,7 @@ def render(args):
                 if timing and count != timing.end_frame - timing.first_frame:
                     raise ValueError("A contiguous source split did not produce its assigned picture frames.")
         if picture_joins:
-            render_picture_joins(pieces, durations, args.fps, picture_joins, final, storage=storage)
+            render_picture_joins(pieces, durations, args.fps, picture_joins, final, storage=storage, audio_joins=joins)
         else:
             mux = ["ffmpeg", "-v", "error", "-nostdin", "-f", "concat", "-safe", "1", "-i", manifest]
             if joins or planned_size or fractional_splits:

@@ -16,6 +16,30 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.
 
 
 class AgentPlanTests(unittest.TestCase):
+    def test_transition_handoff_returns_only_validated_join_fields_and_measured_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "review.json").write_text(json.dumps({"status": "preview_ready", "timeline": "t.json"}))
+            picture = [{"after_segment": 1, "type": "dissolve", "duration": 0.25}]
+            audio = [{"after_segment": 0, "fade": 0.1}]
+            plan = {"segments": [{"clip": "private"}] * 3, "picture_joins": picture, "audio_joins": audio}
+            ranges = [(0, 24), (24, 48), (42, 66)]
+            timing = [{"clip": "private", "source_range": [0, 1], "start_seconds": a / 24,
+                       "end_seconds": b / 24, "start_frame": a, "end_frame": b} for a, b in ranges]
+            (root / "t.json").write_text(json.dumps({"segments": timing, "fps": 24}))
+            path = root / "preview-plan.json"
+            path.write_text(json.dumps(plan))
+            self.assertNotIn("picture_joins", revision_context(root))
+            context = revision_context(root, include_joins=True)
+            self.assertEqual(context["picture_joins"], picture)
+            self.assertEqual(context["audio_joins"], audio)
+            self.assertEqual([s["film_frames"] for s in context["segments"]], list(map(list, ranges)))
+            self.assertNotIn("private", json.dumps(context))
+            audio[0]["note"] = "private"
+            path.write_text(json.dumps(plan))
+            with self.assertRaises(ValueError):
+                revision_context(root, include_joins=True)
+
     def test_static_view_continuity_ignores_tracker_windows(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

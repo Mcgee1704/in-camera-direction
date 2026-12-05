@@ -62,7 +62,7 @@ See [Automatic 360 framing](auto-reframing.md) for automatic plans, decision dia
 
 Set top-level `audio_joins` to entries such as `{"after_segment": 0, "fade": 0.02}` for short linear fades on both sides of hard picture cuts. Indexes are zero-based, and fade lengths are source-independent seconds per side up to 0.5. The fades dip to silence around that boundary and keep the output duration.
 
-Alternatively, set top-level `picture_joins` to entries such as `{"after_segment": 0, "type": "dissolve", "duration": 0.3}`. Supported types are `dissolve`, `wipe_left`, `wipe_right`, `wipe_up` and `wipe_down`. Adjacent segments overlap in whole output frames with a synchronized audio crossfade. Each overlap shortens the output. Unlisted joins are cuts. Each plan uses at most one join type of configuration.
+Set top-level `picture_joins` to entries such as `{"after_segment": 0, "type": "dissolve", "duration": 0.3}`. Supported types are `dissolve`, `wipe_left`, `wipe_right`, `wipe_up` and `wipe_down`. Adjacent segments overlap in whole output frames with a synchronized audio crossfade. Each overlap shortens the output. Unlisted joins are cuts. One plan can use audio edge fades at hard cuts and picture overlaps at other cuts. Leave enough room in each shot for the fades and overlaps on both ends.
 
 ## Inspection and review packet
 

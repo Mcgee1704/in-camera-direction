@@ -6,11 +6,11 @@ import math
 if __package__:
     from .audio_finish import SAMPLE_RATE, tone_filters
     from .audio_transitions import validate_audio_joins
-    from .picture_transitions import validate_picture_joins
+    from .picture_transitions import mixed_audio_segments, validate_picture_joins
 else:
     from audio_finish import SAMPLE_RATE, tone_filters
     from audio_transitions import validate_audio_joins
-    from picture_transitions import validate_picture_joins
+    from picture_transitions import mixed_audio_segments, validate_picture_joins
 
 
 def seconds(value):
@@ -124,8 +124,6 @@ def build_edit_timeline(
     picture_joins, audio_joins = plan.get("picture_joins", []), plan.get("audio_joins", [])
     if not isinstance(picture_joins, list) or not isinstance(audio_joins, list):
         raise ValueError("Picture and audio joins must be lists.")
-    if picture_joins and audio_joins:
-        raise ValueError("Choose picture joins or audio joins for an edit timeline.")
     durations = [count / fps for count in frame_counts]
     picture = {join.after_segment: join
                for join in validate_picture_joins(durations, fps, picture_joins)} if picture_joins else {}
@@ -133,6 +131,8 @@ def build_edit_timeline(
         raise ValueError("Provide one audio duration per segment of a hard picture cut.")
     audio = (validate_audio_joins(audio_lengths if audio_lengths is not None else durations, audio_joins)
              if audio_lengths is not None or audio_joins else ())
+    if picture and audio_joins:
+        audio = mixed_audio_segments(frame_counts, fps, picture.values(), audio_joins)
     audio_position = 0
 
     total = sum(frame_counts) - sum(join.frames for join in picture.values())

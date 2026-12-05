@@ -9,12 +9,16 @@ from decimal import Decimal
 from pathlib import Path
 
 if __package__:
+    from .audio_transitions import validate_audio_joins
+    from .picture_transitions import validate_picture_joins
     from .audio_finish import tone_filters
     from .sphere_reframe import compile_layout, shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .first_cut import merge_ranges, render_preview, withheld_in_segments
     from .local_model_review import MAX_CONTEXT_BYTES, json_object, local_model, ollama
 else:
+    from audio_transitions import validate_audio_joins
+    from picture_transitions import validate_picture_joins
     from audio_finish import tone_filters
     from sphere_reframe import compile_layout, shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
@@ -103,7 +107,7 @@ def sound_context(segment, clip, bounds):
     return {"gain_db": tone.get("gain_db", 0), "room_tone": replacements}
 
 
-def revision_context(base, include_camera=False, include_sound=False, include_sync=False):
+def revision_context(base, include_camera=False, include_sound=False, include_sync=False, include_joins=False):
     """Project a verified timeline onto the numeric fields a remote planner needs."""
     review = json.loads((base / "review.json").read_text(encoding="utf-8"))
     if review.get("status") != "preview_ready":
@@ -122,10 +126,10 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                       "film_seconds": timing[2:]})
     context = {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
                "segments": shots}
-    if include_sync:
+    if include_sync or include_joins:
         fps = timeline["fps"]
         context["fps"] = fps
-        if "inventory" in review:
+        if include_sync and "inventory" in review:
             inventory = json.loads((base / review["inventory"]).read_bytes())
             durations = {row["clip"]: row["duration_seconds"] for row in inventory["sources"]
                          if row["status"] == "ready"}
@@ -138,10 +142,32 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                 earlier = min(int((b - a) * rate) - 1, int(c * rate))
                 later = min(int((d - c) * rate) - 1, int((source_end - b) * rate))
                 shot["source_roll_range_frames"] = [-max(0, earlier), max(0, later)]
-    if include_camera or include_sound or include_sync:
+    if include_camera or include_sound or include_sync or include_joins:
         plan_bytes = (base / "preview-plan.json").read_bytes()
         plan = json.loads(plan_bytes)
         context["parent_preview_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
+        if include_joins:
+            lengths = [(shot["end_frame"] - shot["start_frame"]) / fps for shot in timeline["segments"]]
+            picture = plan.get("picture_joins", [])
+            audio = plan.get("audio_joins", [])
+            # Both validators require exact field sets and reject unbounded text.
+            if picture:
+                validate_picture_joins(lengths, fps, picture)
+            if audio:
+                audio_lengths = []
+                for segment, duration in zip(timeline["segments"], lengths, strict=True):
+                    samples = segment.get("audio", {}).get("film_samples")
+                    audio_lengths.append((samples[1] - samples[0]) / timeline["audio_sample_rate"]
+                                         if samples is not None else duration)
+                validate_audio_joins(audio_lengths, audio)
+            if not isinstance(picture, list) or not isinstance(audio, list):
+                raise ValueError("Expected transition lists.")
+            context.update(picture_joins=picture, audio_joins=audio)
+            for shot, segment in zip(shots, timeline["segments"], strict=True):
+                frames = [segment["start_frame"], segment["end_frame"]]
+                if any(type(value) is not int for value in frames):
+                    raise ValueError("Expected whole film frames.")
+                shot["film_frames"] = frames
         transitions = {join["after_segment"] for join in plan.get("picture_joins", [])}
         for shot, timing, segment in zip(shots, timeline["segments"], plan["segments"], strict=True):
             if segment["clip"] != timing["clip"]:
@@ -667,9 +693,10 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     context.add_argument("base", type=Path, help="Verified parent workspace")
     context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
     context.add_argument("--include-sound", action="store_true", help="Include shot and room-tone levels")
+    context.add_argument("--include-joins", action="store_true", help="Include transition lists and measured film frame ranges")
     context.add_argument("--include-sync", action="store_true", help="Include source times of matched actions")
     context.set_defaults(handler=lambda args: print(json.dumps(
-        revision_context(args.base, args.include_camera, args.include_sound, args.include_sync), indent=2)))
+        revision_context(args.base, args.include_camera, args.include_sound, args.include_sync, args.include_joins), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")
