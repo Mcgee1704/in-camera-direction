@@ -304,6 +304,10 @@ class ChoiceTests(unittest.TestCase):
             with self.subTest(step=step):
                 film = plan_segments(rows, hold=1.5, margin=.12, size=(480, 270), fps=24)
                 details = [s for s in film if s["framing_diagnostics"]["layout"] == "detail"]
+                tied = film[0]["framing_diagnostics"]["worksite_evidence"]["competition"]
+                self.assertEqual(tied, {"source_end_seconds": step / 24, "score_lead": 0, "required_lead": .12})
+                resolved = details[0]["framing_diagnostics"]["worksite_evidence"]["competition"]
+                self.assertGreaterEqual(resolved["score_lead"], resolved["required_lead"])
                 # The .12 lead is reached .187 seconds after the tie ends.
                 self.assertEqual(details[0]["start"], 89 / 24)
                 self.assertTrue(all(s["framing_diagnostics"]["target_regions"] == ["left"] for s in details))

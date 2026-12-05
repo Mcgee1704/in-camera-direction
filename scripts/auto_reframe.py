@@ -769,6 +769,12 @@ class Framing:
             leading = targets[evidence_id]
             self.worksite_evidence = {"target": evidence_id, "contact": leading["contact"],
                                       "visibility": leading["visibility"], "tool_motion": leading["tool_motion"]}
+            if len(best) >= 2 and not self.lock:
+                self.worksite_evidence["competition"] = {
+                    "source_end_seconds": end,
+                    "score_lead": self.smoothed[best[0]] - self.smoothed[best[1]],
+                    "required_lead": self.margin,
+                }
             if window.get("gaze"):
                 self.worksite_evidence.update(
                     gaze_fit=[round(value, 4) for value in leading["gaze_samples"]],

@@ -105,6 +105,14 @@ def camera_decision(segment):
             value = evidence.get(key)
             if type(value) in (int, float) and 0 <= value <= 1:
                 decision[key] = value
+        competition = evidence.get("competition")
+        if isinstance(competition, dict):
+            end = competition.get("source_end_seconds")
+            lead = competition.get("score_lead")
+            required = competition.get("required_lead")
+            if (type(end) in (int, float) and math.isfinite(end) and end >= 0
+                    and all(type(n) in (int, float) and 0 <= n <= 1 for n in (lead, required))):
+                decision["competition"] = {"source_end_seconds": end, "score_lead": lead, "required_lead": required}
         bounds = evidence.get("gaze_fit_bounds")
         if (isinstance(bounds, list) and len(bounds) == 2
                 and all(type(value) in (int, float) for value in bounds)
