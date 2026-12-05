@@ -376,7 +376,11 @@ async def check():
                                                                 "end_frame": 35})
             assert not audio.isError, audio.content
             label, block = audio.content
-            assert json.loads(label.text) == {"start_frame": 1, "end_frame": 35, "fps": 24}
+            assert json.loads(label.text) == {"start_frame": 1, "end_frame": 35, "fps": 24,
+                                              "digital_silence": True, "rms_dbfs": None}
+            levels = await client.call_tool("get_preview_audio", {"base": str(revised), "start_frame": 1,
+                                                                 "end_frame": 35, "include_audio": False})
+            assert not levels.isError and levels.content == [label]
             with wave.open(io.BytesIO(base64.b64decode(block.data)), "rb") as reader:
                 assert (reader.getnchannels(), reader.getframerate(), reader.getnframes()) == (2, 48000, 68000)
                 assert not any(reader.readframes(reader.getnframes()))

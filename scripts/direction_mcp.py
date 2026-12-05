@@ -4,6 +4,7 @@
 # ///
 """Start the editing tools on stdio in a trusted, shared editing workspace."""
 
+from array import array
 import base64
 import hashlib
 import io
@@ -470,8 +471,10 @@ def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]
 
 
 @server.tool(structured_output=False)
-def get_preview_audio(base: str, start_frame: int, end_frame: int) -> list[TextContent | AudioContent]:
-    """Return up to ten seconds of approved rendered stereo sound. The end frame is exclusive."""
+def get_preview_audio(base: str, start_frame: int, end_frame: int,
+                      include_audio: bool = True) -> list[TextContent | AudioContent]:
+    """Measure an approved preview interval of up to ten seconds (exclusive end frame).
+    Set include_audio=False to receive only level measurements without a sound recording."""
     preview, timeline = reviewed_preview(base)
     fps = timeline["fps"]
     if not 0 <= start_frame < end_frame <= timeline["frame_count"] or end_frame - start_frame > 10 * fps:
@@ -491,7 +494,15 @@ def get_preview_audio(base: str, start_frame: int, end_frame: int) -> list[TextC
     if audio.returncode or len(audio.stdout) != (last - first) * 4:
         raise ValueError("Could not decode the full requested preview audio interval.")
     label = {"start_frame": start_frame, "end_frame": end_frame, "fps": fps}
-    return [TextContent(type="text", text=json.dumps(label)), wav_content(audio.stdout, rate, 2)]
+    samples = array("h")
+    samples.frombytes(audio.stdout)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    power = sum(value * value for value in samples) / (len(samples) * 32768 ** 2)
+    label["rms_dbfs"] = 10 * math.log10(power) if power else None
+    label["digital_silence"] = power == 0
+    metadata = TextContent(type="text", text=json.dumps(label))
+    return [metadata, wav_content(audio.stdout, rate, 2)] if include_audio else [metadata]
 
 
 def wav_content(samples: bytes, rate: int, channels: int) -> AudioContent:
