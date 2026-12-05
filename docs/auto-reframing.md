@@ -1,10 +1,10 @@
 # Automatic 360 framing
 
-Use a stitched mono 2:1 equirectangular video. Start with a word-timed transcript when the clip has speech. Reuse an existing transcript or run the skill's `transcribe` command. Use the actual cue phrases from the recording. The example uses German cues and an installed local Ollama vision model.
+Use a stitched mono 2:1 equirectangular video. Start with a word-timed transcript when the clip has speech. Reuse an existing transcript or run the skill's `transcribe` command. Use the actual cue phrases from the recording. The example uses German cues and time-aligned observations from an approved assistant or tracker. The CLI turns the observations into a framing plan and renders it with FFmpeg.
 
 ```bash
 python3 scripts/video_script_injection.py auto-reframe take.mp4 \
-  --stitched --model qwen3.5:4b --transcript work/take-words.json \
+  --stitched --observations work/observations.json --transcript work/take-words.json \
   --opening "Regie an" --closing "Film ab" --size 1920x1080 \
   --output work/take-framing.json
 
@@ -13,22 +13,20 @@ python3 scripts/video_script_injection.py render work/take-framing.json \
 python3 scripts/video_script_injection.py verify-export work/take-framed.mp4
 ```
 
-By default, the planner samples each source window twice and projects four simultaneous perspective views per sample. Inference uses only the local Ollama loopback endpoint. The vision model estimates visible participants, workspace, target location and extent, contact, tool motion, gaze, pointing and presentation. It receives nearby words, recent direction notes and candidate IDs from the preceding window. Inspect the model's estimates in `framing_analysis.windows`. Individual samples and heuristic scores need calibration on actual recordings. Set the intended output size and frame rate on the planner. It aligns picture changes to that frame grid and gives the renderer the same delivery settings.
+Use the observation format below to hand estimates between assistants. An observation can describe the workspace, target location and extent, hand contact, tool motion, gaze, pointing and presentation. Inspect the evidence in `framing_analysis.windows` and the framing decisions in `segments`. Set the output size and frame rate on the planner so the renderer uses the same frame grid.
 
-For a fixed camera and a requested shared shot of two people standing side by side, add `--interview-pair` to the model command. At one instant per window, the scan first checks two overlapping crops in each of four horizontal directions (eight model calls). If it finds no pair, it checks the midpoint of each boundary with a person detected on either facing edge (two more calls per boundary). The plan records the inspected directions in `scan_yaws`. Set `--window 2 --cache work/pair-cache` to sample longer intervals and reuse a run. A unique view with one distinct body in each crop supplies the group bounds. If the pair straddles a tile edge, the bodies overlap, or several views qualify, the scan can return no target. Inspect the resulting overview and any `observation_warnings`. This mode is intended for a shared shot throughout the take. For speaker cuts, workbench activity and gaze use the default mode.
-
-For a footage folder, name each desired shared shot by its path relative to the folder:
+For a footage folder, pair the stitched file with its observations:
 
 ```bash
-python3 scripts/video_script_injection.py first-cut footage --stitched interview.mp4 \
-  --vision-model qwen3.5:4b --interview-pair interview.mp4 --hash --output work/first
+python3 scripts/video_script_injection.py first-cut footage --stitched workshop.mp4 \
+  --observations workshop.mp4 work/observations.json --hash --output work/first
 ```
 
-The same MCP call takes `stitched=["interview.mp4"]`, `vision_model="qwen3.5:4b"` and `interview_pair=["interview.mp4"]`. Other stitched sources use supplied observations or the model’s general framing mode. The verified workspace can pass directly to `get_revision_context` and `revise_cut`.
+The verified workspace can pass directly to `get_revision_context` and `revise_cut`. A deployment with an explicitly enabled local vision model can alternatively use `--model` for single-clip analysis or `--vision-model` for folder analysis. Its optional `--interview-pair` scan checks overlapping crops for a shared shot of two people. On systems configured to disallow local AI, use supplied observations.
 
 The planner back-projects target points to spherical rays. In the camera coordinate system, x points right, y up and z forward. It evaluates a target point as `depth * ray - eyes` across the supplied depth range and scores angular error using a Gaussian. The default `--gaze-sigma` is 20 degrees. When a visible host and a head direction are available, `--eye-distance` supplies the fallback camera-to-eyes distance, 1 metre by default. Eye direction supplements the head estimate when its evidence score is high. Sustained contact with the workpiece contributes more than motion alone. When the best target depends on depth or evidence is weak, the work area remains wide.
 
-- Ordinary action needs sustained evidence before the camera tightens. It holds through short interruptions and can ease back to an overview. If both the workpiece and table disappear from the observations, a stationary shot can reuse the last reliably observed work area for up to three seconds. Evidence of camera rotation or forward motion clears that remembered direction. `--hold` sets the required persistence in seconds. `--margin` sets the gap required before choosing a leading candidate.
+- Ordinary action needs sustained evidence before the camera tightens. It holds the current detail through a brief loss of support. During sustained uncertainty it can begin returning to the overview after 0.9 seconds, on the output frame grid, even inside a longer observation window. If both the workpiece and table disappear from the observations, a stationary shot can reuse the last reliably observed work area for up to three seconds. Evidence of camera rotation or forward motion clears that remembered direction. `--hold` sets the required persistence in seconds. `--margin` sets the gap required before choosing a leading candidate.
 - A held, unambiguous point locks on to the target after the hand lowers. A presentation needs both motion into view and a held display. A comparison can use the two most recent clear points when both targets are visible. A narrow delivery format uses consecutive details. A reading inset requires a clear corner, a visible label and positive sharpness evidence. Check legibility in the rendered export.
 - A compatible wide format can put an explaining face beside the working hands. Interviews begin with shared framing or fixed split-screen sides. The planner uses timed words and visible mouth movement to associate speech with a person and holds through short interjections. Diarized transcripts can add a `speaker` field per word for audio turn timing. The planner does not separate speakers from a raw mixed track. Check the actual speaker, overlap and reaction timing in the export.
 - Estimated camera height can adjust the overview. Estimated forward movement can narrow its field of view slightly when separate rotation and vertical movement are low. This adjustment preserves playback speed and the source audio. It does not apply an edge speed effect.

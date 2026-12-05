@@ -451,6 +451,23 @@ class Framing:
         self.detail_candidate = (None, 0)
         self.recent_area = None
 
+    def timed_choices(self, windows, fps):
+        for window in windows:
+            start, end = window["start"], window["end"]
+            self.hold_previous = False
+            choice = self.choose(window)
+            if self.hold_previous:
+                # Release on the first available frame at or after the hold deadline.
+                boundary = min(end, math.ceil(self.supported_until * fps - 1e-8) / fps)
+                if end - boundary < 1 / fps - 1e-8:
+                    boundary = end
+                old = self.previous
+                if boundary > start:
+                    yield start, boundary, (*old[:3], "holding through brief uncertainty", old[4] * .8)
+                    start = boundary
+            if start < end:
+                yield start, end, choice
+
     def choose(self, window):
         start, end = window["start"], window["end"]
         dt = end - start
@@ -535,14 +552,15 @@ class Framing:
             target = self.last[ident]
             confidence = max(.65, target[gesture])
             reason = "held pointing selection" if gesture == "point" else "presented object"
-        elif potential and end - self.detail_candidate[1] >= self.hold:
+        elif potential and (end - self.detail_candidate[1] >= self.hold or
+                            (start < self.supported_until and self.previous
+                             and self.previous[0] == "detail" and self.previous[1] == [potential])):
             ident = potential
             target, confidence = targets[ident], self.smoothed[ident]
             reason = "sustained support for the selected target"
         else:
             if self.previous and self.previous[0] in ("detail", "split", "inset") and start < self.supported_until:
-                old = self.previous
-                return (*old[:3], "holding through brief uncertainty", old[4] * .8)
+                self.hold_previous = True
             if not best:
                 reason = "no sufficiently visible object or label"
             elif not supported:
@@ -624,14 +642,13 @@ def vfov(horizontal, aspect):
     return round(math.degrees(2 * math.atan(math.tan(math.radians(horizontal) / 2) / aspect)), 3)
 
 
-def plan_segments(windows, *, hold, margin, size, sigma=20, eye_distance=1):
+def plan_segments(windows, *, hold, margin, size, sigma=20, eye_distance=1, fps=30):
     width, height = size
     framing = Framing(hold=hold, margin=margin, aspect=width / height,
                       sigma=sigma, eye_distance=eye_distance)
     segments = []
-    for window in windows:
-        layout, ids, views, reason, confidence = choice = framing.choose(window)
-        start, end = window["start"], window["end"]
+    for start, end, choice in framing.timed_choices(windows, fps):
+        layout, ids, views, reason, confidence = choice
         cameras = [camera.copy() for camera in views]
         previous = framing.previous
         if previous and len(cameras) == len(previous[2]) and end - start >= .25:
@@ -823,7 +840,7 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
         check_windows(windows, duration)
         aligned = align_windows(windows, duration, args.fps)
         segments = plan_segments(aligned, hold=args.hold, margin=args.margin, size=size,
-                                 sigma=args.gaze_sigma, eye_distance=args.eye_distance)
+                                 sigma=args.gaze_sigma, eye_distance=args.eye_distance, fps=args.fps)
         after = source.stat()
         if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
                 after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):

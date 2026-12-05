@@ -144,13 +144,27 @@ class ChoiceTests(unittest.TestCase):
     def test_workbench_holds_through_short_occlusion_then_opens(self):
         rows = [window(0, [TABLE, HOST]), window(1, [TABLE, SCREW, HOST]),
                 window(2, [TABLE, SCREW, HOST]), window(3, [TABLE, SCREW, HOST]),
-                window(4, [TABLE, HOST]), window(5, [TABLE, HOST])]
+                {**window(4, [TABLE, HOST]), "end": 8}]
         segments = plan(rows)
         entries = decisions(segments)
         self.assertEqual([item["layout"] for item in entries],
                          ["overview", "overview", "detail", "detail", "detail", "overview"])
         self.assertEqual(entries[4]["target_regions"], ["screw"])
+        self.assertEqual((segments[4]["start"], segments[4]["end"]), (4, 4.9))
+        self.assertEqual((segments[5]["start"], segments[5]["end"]), (4.9, 8))
         self.assertIn("keyframes", segments[5]["reframe"])
+        film = plan_segments(rows, hold=1.5, margin=.12, size=(640, 360), fps=24)
+        self.assertEqual(film[-1]["start"], 118 / 24)
+
+    def test_same_worksite_resumes_during_hold_before_prolonged_occlusion(self):
+        rows = [window(0, [TABLE, SCREW]), window(1, [TABLE, SCREW]),
+                window(2, [TABLE, SCREW]), {**window(3, [TABLE]), "end": 3.5},
+                {**window(3.5, [TABLE, SCREW]), "end": 4}, {**window(4, [TABLE]), "end": 8}]
+        film = plan_segments(rows, hold=1.5, margin=.12, size=(640, 360), fps=24)
+        self.assertEqual([s["framing_diagnostics"]["layout"] for s in film],
+                         ["overview", "detail", "detail", "detail", "detail", "detail", "overview"])
+        self.assertEqual(film[-1]["start"], 118 / 24)
+        self.assertEqual(film[3]["reframe"], film[4]["reframe"])
 
     def test_occluded_table_keeps_last_reliable_overview_until_motion_or_expiry(self):
         bench = {**TABLE, "tile": 1}
@@ -239,7 +253,7 @@ class ChoiceTests(unittest.TestCase):
                 window(6, [TABLE, label], inset_corner="top-left"),
                 window(7, [TABLE, label], inset_corner="top-left"),
                 window(8, [TABLE, {**label, "sharp": .2}], inset_corner="top-left")]
-        entries = decisions(plan(rows))
+        entries = {segment["start"]: segment["framing_diagnostics"] for segment in plan(rows)}
         self.assertEqual(entries[0]["layout"], "overview")
         self.assertEqual(entries[2]["target_regions"], ["part"])
         self.assertEqual(entries[5]["layout"], "overview")
