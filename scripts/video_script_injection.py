@@ -633,6 +633,7 @@ def render(args):
             timeline_data = build_edit_timeline(
                 plan, frame_counts, args.fps, final_frame_count=count_video_frames(final),
                 source_ranges=[(job[2], job[3]) for job in jobs], source_has_audio=[job[5] for job in jobs],
+                audio_lengths=audio_lengths if fractional_splits and not picture_joins else None,
             )
             staged_timeline = folder / "timeline.json"
             save_new(staged_timeline, timeline_data)

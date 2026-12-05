@@ -226,9 +226,11 @@ def get_preview_review(base: str) -> dict:
             first = max(source_start, span["start"])
             last = min(source_end, span["end"])
             if first < last:
-                # The final frame can round the planned duration up or down.
-                film_end = shot["end_seconds"]
-                film_start = shot["start_seconds"]
+                samples = shot.get("audio", {}).get("film_samples")
+                if samples is None:
+                    film_start, film_end = shot["start_seconds"], shot["end_seconds"]
+                else:
+                    film_start, film_end = (s / timeline["audio_sample_rate"] for s in samples)
                 bounds = [min(film_end, film_start + (t - source_start)) for t in (first, last)]
                 if bounds[0] < bounds[1]:
                     withheld.append({"segment_index": shot["segment_index"], "reason": span["reason"],

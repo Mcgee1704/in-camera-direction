@@ -91,7 +91,7 @@ def range_owner(index, segment, first, last, source_ranges, fps):
 
 
 def build_edit_timeline(
-    plan, frame_counts, fps, *, final_frame_count=None, source_ranges=None, source_has_audio=None,
+    plan, frame_counts, fps, *, final_frame_count=None, source_ranges=None, source_has_audio=None, audio_lengths=None,
 ):
     """Build frame-authoritative, half-open breadcrumbs from measured piece sizes.
 
@@ -129,7 +129,11 @@ def build_edit_timeline(
     durations = [count / fps for count in frame_counts]
     picture = {join.after_segment: join
                for join in validate_picture_joins(durations, fps, picture_joins)} if picture_joins else {}
-    audio = validate_audio_joins(durations, audio_joins) if audio_joins else ()
+    if audio_lengths is not None and (len(audio_lengths) != len(segments) or picture_joins):
+        raise ValueError("Provide one audio duration per segment of a hard picture cut.")
+    audio = (validate_audio_joins(audio_lengths if audio_lengths is not None else durations, audio_joins)
+             if audio_lengths is not None or audio_joins else ())
+    audio_position = 0
 
     total = sum(frame_counts) - sum(join.frames for join in picture.values())
     if final_frame_count is not None and (type(final_frame_count) is not int or final_frame_count != total):
@@ -155,6 +159,10 @@ def build_edit_timeline(
             "source_range": json_range(start, end),
             "audio": segment_audio(clips[clip_id], segment, start, end, has_audio),
         })
+        if audio_lengths is not None:
+            next_position = audio_position + audio[index].frames
+            mapped_segments[-1]["audio"]["film_samples"] = [audio_position, next_position]
+            audio_position = next_position
         mapped_source.append((start, end))
 
     ranges = []
@@ -186,6 +194,8 @@ def build_edit_timeline(
         else:
             fade = audio[index].fade_out if audio else 0
             join_audio = {"type": "edge_fades", "samples_per_side": fade} if fade else {"type": "cut"}
+            if audio_lengths is not None:
+                join_audio["at_sample"] = segment["audio"]["film_samples"][1]
             joins.append({"after_segment": index, "at_frame": end, "at_seconds": end / fps,
                           "picture": "cut", "audio": join_audio})
 

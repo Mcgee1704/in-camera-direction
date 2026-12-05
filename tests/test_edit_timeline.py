@@ -69,6 +69,15 @@ class EditTimelineTests(unittest.TestCase):
         })
         self.assertEqual(timeline["segments"][1]["audio"]["source"], "synthetic_silence")
 
+    def test_fractional_audio_boundary_can_precede_or_follow_the_picture_cut(self):
+        plan = {"version": 1, "clips": {"A": {}}, "segments": [
+            {"clip": "A", "start": 0, "end": .8}, {"clip": "A", "start": .8, "end": 1}]}
+        timeline = build_edit_timeline(plan, [19, 5], 24, audio_lengths=[.8, .2])
+        self.assertEqual(timeline["segments"][0]["audio"]["film_samples"], [0, 38400])
+        self.assertEqual(timeline["segments"][1]["audio"]["film_samples"], [38400, 48000])
+        self.assertEqual(timeline["joins"][0]["audio"]["at_sample"], 38400)
+        self.assertEqual(timeline["joins"][0]["at_seconds"], 19 / 24)
+
     def test_effective_source_ranges_match_renderer_trim(self):
         plan = plan_for(("A", 4.0, 5.0001))
         timeline = build_edit_timeline(plan, [24], 24, source_ranges=[(4.0, 5.0)])
