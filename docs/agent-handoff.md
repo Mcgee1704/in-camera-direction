@@ -131,7 +131,7 @@ For a request referring to quoted dialogue, call MCP `find_preview_phrase(base, 
 
 When reviewing alternate takes for the first cut, `unused_takes` can record a source that was left out entirely. Each entry contains its inventory-relative `file` and a short editorial `reason`. The first cut writes this decision with the clip ID and available source hash to `editorial.json`. Use the source inventory to locate the alternate if the creator later asks about it.
 
-Call MCP `get_unused_takes(base)` from the current review workspace to retrieve the first editor’s recorded omissions. Use the returned inventory and clip ID with `get_source_sample`, or the source folder and inventory with `get_source_audio`, when that material is approved for the reviewing assistant. An empty list means there are no recorded omissions.
+Call MCP `get_unused_takes(base)` from the current review workspace to retrieve the first editor’s recorded omissions. Use the returned inventory and clip ID with `get_source_sample`, or the source folder and inventory with `get_source_audio`, when that material is approved for the reviewing assistant. An empty `unused_takes` list means the first editor recorded no omissions. Each recorded take’s `current_uses` lists all its appearances in the requested version, with the current segment index, original source seconds, and film frames and seconds (end exclusive). Check this list before inserting a take or moving an existing appearance.
 
 To restore a take in a new revision, read its clip ID and SHA-256 from the inventory. In the revision’s ordered `segments`, place an entry like the following at the desired cut. Times are in seconds from the start of the original recording. Replace the placeholders with the inventory values.
 

@@ -266,17 +266,25 @@ def get_shot_history(base: str, segment: int) -> dict:
 
 @server.tool()
 def get_unused_takes(base: str) -> dict:
-    """Find explicitly discarded takes in the first editor's record for this version."""
+    """Find first-cut omissions and where their footage appears in the requested version."""
     workspace = Path(base).resolve()
+    _, current = reviewed_preview(str(workspace))
+    uses = {}
+    for shot in current["segments"]:
+        uses.setdefault(shot["clip"], []).append({
+            "segment": shot["segment_index"], "source_seconds": shot["source_range"],
+            "film_frames": [shot["start_frame"], shot["end_frame"]],
+            "film_seconds": [shot["start_seconds"], shot["end_seconds"]],
+        })
     visited = set()
     while workspace not in visited:
         visited.add(workspace)
-        reviewed_preview(str(workspace))
         review = load_json(workspace / "review.json")
         if "parent" not in review:
             break
         parent = revision_context(workspace, include_parent=True)["parent"]
         workspace = Path(parent["base"])
+        reviewed_preview(str(workspace))
     else:
         raise ValueError("The revision history contains a cycle.")
 
@@ -293,6 +301,7 @@ def get_unused_takes(base: str) -> dict:
         check_source(row, source)
         takes.append({"clip": row["clip"], "file": row["file"], "reason": entry["reason"],
                       "source_hash": row.get("sha256"), "duration_seconds": row["duration_seconds"],
+                      "current_uses": uses.get(row["clip"], []),
                       "sample_seconds": [frame["seek_seconds"] for frame in row.get("frames", [])]})
     return {"first_cut": str(workspace), "inventory": str(inventory), "source": str(source),
             "unused_takes": takes}
