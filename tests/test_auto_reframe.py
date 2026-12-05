@@ -388,6 +388,18 @@ class ChoiceTests(unittest.TestCase):
                                           size=(1920, 1080)))
         self.assertEqual(entries[-1]["layout"], "detail")
 
+    def test_confirmation_starts_when_near_depth_becomes_reliable(self):
+        gaze = {"origin": [1, 0, 0], "head": [-1, 0, .5]}
+        for uncertain_windows in (1, 3):
+            with self.subTest(uncertain_windows=uncertain_windows):
+                rows = []
+                for i in range(uncertain_windows + 3):
+                    depth = [.5, 1.5] if i < uncertain_windows else [.5, .55]
+                    rows.append(window(i, [TABLE, {**SCREW, "y": .5, "depth": depth}], gaze=gaze))
+                shots = plan_segments(rows, hold=1.5, margin=.12, sigma=12, size=(640, 360), fps=24)
+                detail = next(s for s in shots if s["framing_diagnostics"]["layout"] == "detail")
+                self.assertEqual(detail["start"], uncertain_windows + 1.5)
+
     def test_height_and_forward_motion_respect_camera_rotation_and_restore_base_view(self):
         workspace = {**TABLE, "span": 26}
         rows = [window(0, [workspace]), window(1, [workspace], height="high"),

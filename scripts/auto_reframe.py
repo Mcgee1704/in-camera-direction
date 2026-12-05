@@ -794,6 +794,22 @@ class Framing:
         strong_site = (len(best) == 1 and targets[best[0]]["contact"] > 0
                        and (steady_scores[best[0]] > SUPPORT_THRESHOLD or supported))
         candidate = best[0] if strong_site else potential
+
+        def depth_score(ident, bound):
+            observed = targets[ident]
+            return self.smoothed[ident] + .24 * observed["visibility"] * (
+                observed["gaze_bounds"][bound] - observed["gaze"])
+
+        if not self.lock and candidate is not None:
+            ident = candidate
+            target = targets[ident]
+            lowest = depth_score(ident, 0)
+            can_change_target = any(depth_score(rival, 1) > lowest for rival in best if rival != ident)
+            if can_change_target or target["gaze_bounds"][1] - target["gaze_bounds"][0] > .45:
+                # Ambiguous geometry cannot count toward continuous confirmation.
+                self.detail_candidate = None, end
+                return "overview", area_ids or [ident], [wide if area else view(target, wide=True, aspect=self.aspect)], "depth changes gaze agreement", .35
+
         onset = since if prior == candidate else start
         if potential is not None and len(best) > 1 and prior != potential:
             # The lead over each rival follows the same exponential as the
@@ -841,18 +857,6 @@ class Framing:
             else:
                 reason = "leading target has not held long enough"
             return "overview", area_ids, [wide], reason, .25
-        def depth_score(candidate, bound):
-            observed = targets[candidate]
-            return self.smoothed[candidate] + .24 * observed["visibility"] * (
-                observed["gaze_bounds"][bound] - observed["gaze"])
-
-        if not self.lock and ident in targets:
-            lowest = depth_score(ident, 0)
-            can_change_target = any(depth_score(candidate, 1) > lowest
-                                    for candidate in best if candidate != ident)
-            if can_change_target or target["gaze_bounds"][1] - target["gaze_bounds"][0] > .45:
-                self.selection_onset = None
-                return "overview", area_ids or [ident], [wide if area else view(target, wide=True, aspect=self.aspect)], "depth changes gaze agreement", .35
         self.supported_until = end + .9
         if target["kind"] == "label":
             corner = window.get("inset_corner")
