@@ -107,8 +107,7 @@ def sound_context(segment, clip, bounds):
     return {"gain_db": tone.get("gain_db", 0), "room_tone": replacements}
 
 
-def revision_context(base, include_camera=False, include_sound=False, include_sync=False, include_joins=False):
-    """Project a verified timeline onto the numeric fields a remote planner needs."""
+def timeline_context(base):
     review = json.loads((base / "review.json").read_text(encoding="utf-8"))
     if review.get("status") != "preview_ready":
         raise ValueError("Choose a verified first-cut or revision workspace.")
@@ -124,8 +123,45 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
             raise ValueError("Expected finite numeric source and film times.")
         shots.append({"from": index, "source": source, "source_seconds": timing[:2],
                       "film_seconds": timing[2:]})
-    context = {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
-               "segments": shots}
+    return review, timeline, {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
+                              "segments": shots}
+
+
+def parent_cut_context(base, review, timeline, shots):
+    if "parent" not in review:
+        return None
+    parent = (base / review["parent"]).resolve()
+    if parent == base.resolve():
+        raise ValueError("The revision refers to itself as its parent.")
+    _, parent_timeline, parent_context = timeline_context(parent)
+    changes = json.loads((base / "changes.json").read_bytes())
+    recorded = review.get("parent_fingerprints", {})
+    if "parent_preview_sha256" in recorded or "parent_preview_sha256" in changes:
+        parent_context["parent_preview_sha256"] = hashlib.sha256((parent / "preview-plan.json").read_bytes()).hexdigest()
+    checked = []
+    for key in ("parent_timeline_sha256", "parent_preview_sha256"):
+        for document in (changes, recorded):
+            if key in document and document[key] != parent_context.get(key):
+                raise ValueError(f"The recorded parent has changed ({key}).")
+        if key in changes or key in recorded:
+            checked.append(key)
+    original = parent_timeline["segments"]
+    kept = set()
+    for entry, current, shot in zip(changes["segments"], timeline["segments"], shots, strict=True):
+        index = entry["from"]
+        if type(index) is not int or not 0 <= index < len(original) or original[index]["clip"] != current["clip"]:
+            raise ValueError("The revision refers to a different parent shot.")
+        shot["parent_segment"] = index
+        kept.add(index)
+    omitted = [shot for shot in parent_context["segments"] if shot["from"] not in kept]
+    return {"base": str(parent), "fingerprints_checked": checked, "omitted": omitted}
+
+
+def revision_context(base, include_camera=False, include_sound=False, include_sync=False, include_joins=False,
+                     include_parent=False):
+    """Project a verified timeline onto the numeric fields a remote planner needs."""
+    review, timeline, context = timeline_context(base)
+    shots = context["segments"]
     if include_sync or include_joins:
         fps = timeline["fps"]
         context["fps"] = fps
@@ -200,6 +236,8 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                                                       "source_seconds": incoming}
             if include_sound:
                 shot["sound"] = sound_context(segment, plan["clips"][segment["clip"]], shot["source_seconds"])
+    if include_parent:
+        context["parent"] = parent_cut_context(base, review, timeline, shots)
     return context
 
 
@@ -628,14 +666,14 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
         changes, model = json.load(sys.stdin), None
     else:
         changes, model = read(args.changes), None
-    if isinstance(changes, dict) and "parent_timeline_sha256" in changes:
-        digest = hashlib.sha256((base / review["timeline"]).read_bytes()).hexdigest()
-        if changes["parent_timeline_sha256"] != digest:
-            raise ValueError("Revision refers to a different parent timeline.")
-    if isinstance(changes, dict) and "parent_preview_sha256" in changes:
-        checksum = hashlib.sha256(preview_bytes).hexdigest()
-        if changes["parent_preview_sha256"] != checksum:
-            raise ValueError("Revision refers to a different parent preview plan.")
+    parent_fingerprints = {
+        "parent_timeline_sha256": hashlib.sha256((base / review["timeline"]).read_bytes()).hexdigest(),
+        "parent_preview_sha256": hashlib.sha256(preview_bytes).hexdigest(),
+    }
+    if isinstance(changes, dict):
+        for key, label in (("parent_timeline_sha256", "timeline"), ("parent_preview_sha256", "preview plan")):
+            if key in changes and changes[key] != parent_fingerprints[key]:
+                raise ValueError(f"Revision refers to a different parent {label}.")
     revision = rebase_sources(apply_changes(editable, changes, rows), base, output, source_root, rows, check_source)
     preview = rebase_sources(apply_changes(restricted, changes, rows), base, output, source_root, rows, check_source)
     if "room_tone_gains" not in changes and all(revision.get(key, []) == editable.get(key, [])
@@ -663,7 +701,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                 or after["segments"][incoming]["start_frame"] != before["segments"][incoming]["start_frame"] + offset):
             raise ValueError("The rendered roll_cut does not match the requested frame offset and film length.")
     report = {**review, **artifacts, "status": "preview_ready", "edit_plan": "edit.json",
-              "parent": os.path.relpath(base, output), "picture_order": "creator revision",
+              "parent": os.path.relpath(base, output), "parent_fingerprints": parent_fingerprints,
+              "picture_order": "creator revision",
               "request": changes["request"], "revision_model": model}
     if transcript is not None:
         save(output / "request-transcript.json", {"words": transcript["words"]})
@@ -694,12 +733,14 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
 def add_revise_cut_command(commands, dispatch, read, save, check_source, transcribe_words):
     context = commands.add_parser("revision-context", help="Print timing-only JSON for a revision planner")
     context.add_argument("base", type=Path, help="Verified parent workspace")
+    context.add_argument("--include-parent", action="store_true", help="Locate omitted shots and map retained shots to the preceding version")
     context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
     context.add_argument("--include-sound", action="store_true", help="Include shot and room-tone levels")
     context.add_argument("--include-joins", action="store_true", help="Include transition lists and measured film frame ranges")
     context.add_argument("--include-sync", action="store_true", help="Include source times of matched actions")
     context.set_defaults(handler=lambda args: print(json.dumps(
-        revision_context(args.base, args.include_camera, args.include_sound, args.include_sync, args.include_joins), indent=2)))
+        revision_context(args.base, args.include_camera, args.include_sound, args.include_sync, args.include_joins,
+                         args.include_parent), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")

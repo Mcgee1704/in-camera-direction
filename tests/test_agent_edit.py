@@ -17,6 +17,35 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.
 
 
 class AgentPlanTests(unittest.TestCase):
+    def test_omitted_shots_follow_recorded_indices_across_repeated_uses_of_a_clip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory) / "first"
+            child = Path(directory) / "second"
+            parent.mkdir()
+            child.mkdir()
+            def workspace(path, ranges, **review):
+                (path / "review.json").write_text(json.dumps({
+                    "status": "preview_ready", "timeline": "timeline.json", **review}))
+                segments = [{"clip": "private clip ID", "source_range": r,
+                             "start_seconds": i, "end_seconds": i + 1} for i, r in enumerate(ranges)]
+                (path / "timeline.json").write_text(json.dumps({"segments": segments}))
+            workspace(parent, [[0, 1], [0, 1], [1, 2]])
+            workspace(child, [[1, 2], [0, 1], [0, 1]], parent="../first")
+            changes = {"segments": [{"from": 2}, {"from": 0}, {"from": 0}],
+                       "parent_timeline_sha256": revision_context(parent)["parent_timeline_sha256"]}
+            (child / "changes.json").write_text(json.dumps(changes))
+            self.assertNotIn("parent", revision_context(child))
+            self.assertIsNone(revision_context(parent, include_parent=True)["parent"])
+            context = revision_context(child, include_parent=True)
+            self.assertEqual([s["parent_segment"] for s in context["segments"]], [2, 0, 0])
+            self.assertEqual(context["parent"]["omitted"], [
+                {"from": 1, "source": 0, "source_seconds": [0, 1], "film_seconds": [1, 2]}])
+            self.assertEqual(context["parent"]["fingerprints_checked"], ["parent_timeline_sha256"])
+            self.assertNotIn("private clip ID", json.dumps(context))
+            workspace(parent, [[0, 1], [0, 1], [2, 3]])
+            with self.assertRaisesRegex(ValueError, "recorded parent has changed"):
+                revision_context(child, include_parent=True)
+
     def test_transition_handoff_returns_only_validated_join_fields_and_measured_frames(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

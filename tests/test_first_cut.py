@@ -335,6 +335,8 @@ class FirstCutTests(unittest.TestCase):
                              hashlib.sha256((workspace / "preview-plan.json").read_bytes()).hexdigest())
             binding = handoff["parent_timeline_sha256"]
             self.assertEqual(binding, hashlib.sha256((workspace / review["timeline"]).read_bytes()).hexdigest())
+            stored = json.loads((version / "review.json").read_text())["parent_fingerprints"]
+            self.assertEqual(stored, {key: handoff[key] for key in ("parent_timeline_sha256", "parent_preview_sha256")})
             stale_changes = root / "stale.json"
             stale_changes.write_text(json.dumps({**json.loads(change.read_text()), "parent_timeline_sha256": binding}))
             stale_output = root / "wrong-parent"

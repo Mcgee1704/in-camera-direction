@@ -231,9 +231,9 @@ def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | Non
 
 @server.tool()
 def get_revision_context(base: str, include_camera: bool = False, include_sound: bool = False,
-                         include_sync: bool = False, include_joins: bool = False) -> dict:
-    """Return source and film times. Optionally include camera geometry, sound levels, matched camera times, available roll frames, transitions with film frame ranges and the parent preview fingerprint."""
-    return revision_context(Path(base), include_camera, include_sound, include_sync, include_joins)
+                         include_sync: bool = False, include_joins: bool = False, include_parent: bool = False) -> dict:
+    """Return source and film times. Optionally include camera geometry, sound levels, matched camera times, available roll frames, transitions with film frame ranges, or the preceding workspace with retained and omitted shot indices."""
+    return revision_context(Path(base), include_camera, include_sound, include_sync, include_joins, include_parent)
 
 
 @server.tool()
@@ -242,31 +242,19 @@ def get_shot_history(base: str, segment: int) -> dict:
     workspace = Path(base).resolve()
     seen = set()
     history = []
-    clip_id = None
     while workspace not in seen:
         seen.add(workspace)
-        _, timeline = reviewed_preview(str(workspace))
-        if not 0 <= segment < len(timeline["segments"]):
+        reviewed_preview(str(workspace))
+        context = revision_context(workspace, include_parent=True)
+        if not 0 <= segment < len(context["segments"]):
             raise ValueError("Choose an existing segment from the revision context.")
-        shot = timeline["segments"][segment]
-        if clip_id is not None and shot["clip"] != clip_id:
-            raise ValueError("The recorded revision chain refers to a different source clip.")
-        clip_id = shot["clip"]
+        shot = context["segments"][segment]
         history.append({"base": str(workspace), "segment": segment,
-                        "source_seconds": shot["source_range"],
-                        "film_seconds": [shot["start_seconds"], shot["end_seconds"]]})
-        review = json.loads((workspace / "review.json").read_bytes())
-        if "parent" not in review:
+                        "source_seconds": shot["source_seconds"], "film_seconds": shot["film_seconds"]})
+        if context["parent"] is None:
             return {"version": 1, "history": history}
-        changes = json.loads((workspace / "changes.json").read_bytes())
-        segment = changes["segments"][segment]["from"]
-        workspace = (workspace / review["parent"]).resolve()
-        fingerprints = ("parent_timeline_sha256", "parent_preview_sha256")
-        if any(key in changes for key in fingerprints):
-            parent = revision_context(workspace)
-            for key in fingerprints:
-                if key in changes and parent.get(key) != changes[key]:
-                    raise ValueError(f"The recorded parent has changed ({key}).")
+        segment = shot["parent_segment"]
+        workspace = Path(context["parent"]["base"])
     raise ValueError("The revision history contains a cycle.")
 
 
@@ -463,6 +451,7 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
                "parent_preview_sha256": parent_preview_sha256,
                "parent_timeline_sha256": revision_context(workspace)["parent_timeline_sha256"],
                "segments": [{"from": i} for i in range(len(plan["segments"]))]}
+    final_review["parent_fingerprints"] = {key: changes[key] for key in ("parent_timeline_sha256", "parent_preview_sha256")}
     (destination / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
     (destination / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
     return {"movie": str(movie), "plan": str(edit), "timeline": str(movie.with_suffix(".timeline.json")),

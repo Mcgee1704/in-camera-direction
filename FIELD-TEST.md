@@ -133,3 +133,9 @@ For reproduction, compare decoded YUV420p pictures at the original output resolu
 ### Source identity across editing workspaces
 
 Two workspaces contained an uncompressed two-second AVI named `werkbank.avi`, one red and one blue. Both files had the same size (1,043,714 bytes), modification time, dimensions and frame rate. The same source intervals produced identical timelines. Each editorial choice carried the SHA-256 digest recorded during inspection. The preview-plan fingerprints differed, and a revision made for the red cut passed its export check there. The blue workspace rejected the red editorial choice and the red revision. Replacing the original red file with the blue one also stopped a direct render of the red preview plan before a movie or timeline was published.
+
+### Restore a removed explanation after a later sound edit
+
+In the bridge dialogue from *Tears of Steel*, one revision removed the explanation before the question. A second revision reduced the answer by 3 dB. Another assistant received a written request to restore the explanation and keep the quieter answer. It followed the parent indices back two versions, checked the intervening sound decisions and rendered a new branch from the version containing all three shots. No source sound was withheld in these cuts. [Film credits and license](https://mango.blender.org/sharing/)
+
+The restored opening contained the original 141 frames, followed by all 220 frames of the shorter cut in order. Decoded YUV pictures matched their respective references byte for byte. At 48 kHz stereo, excluding 100 ms at both ends of each shot, the question and answer RMS levels differed from the short version by less than 0.002 dB. The answer remained 3.0014 dB below the original. The technical export check passed.

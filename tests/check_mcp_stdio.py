@@ -297,6 +297,12 @@ async def check():
             assert not clipped.isError, clipped.content
             assert json.loads((next_cut / "review.json").read_bytes())["direction_audio_checked"]
             assert json.loads((next_cut / "preview.timeline.json").read_bytes())["frame_count"] == 24
+            parent_link = await client.call_tool("get_revision_context", {"base": str(revised), "include_parent": True})
+            assert not parent_link.isError, parent_link.content
+            mapping = json.loads(parent_link.content[0].text)
+            assert mapping["parent"] == {"base": str(first), "omitted": [],
+                                         "fingerprints_checked": ["parent_timeline_sha256", "parent_preview_sha256"]}
+            assert mapping["segments"][0]["parent_segment"] == 0
             lineage = await client.call_tool("get_shot_history", {"base": str(revised), "segment": 0})
             assert not lineage.isError, lineage.content
             history = json.loads(lineage.content[0].text)["history"]
