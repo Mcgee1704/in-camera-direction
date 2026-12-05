@@ -292,6 +292,21 @@ async def check():
             assert missing.isError and "full ambience replacement" in missing.content[0].text
             assert not sound_output.exists()
             selection["ambience"] = [{"start": .5, "end": .75, "donor_start": .8}]
+            # Force an incorrect expected duration after sound approval to exercise the final verifier.
+            timeline_path = sound_cut / json.loads((sound_cut / "review.json").read_bytes())["timeline"]
+            original_timeline = timeline_path.read_bytes()
+            wrong_duration = json.loads(original_timeline)
+            wrong_duration["duration_seconds"] += 1
+            timeline_path.write_text(json.dumps(wrong_duration))
+            failed_dir = root / "failed-verification"
+            try:
+                failed = await client.call_tool("export_reviewed_cut", {**review_args,
+                    "output": str(failed_dir), "sound_reviews": {clip_id: selection}})
+            finally:
+                timeline_path.write_bytes(original_timeline)
+            assert failed.isError and not (failed_dir / "film.mp4").exists()
+            assert json.loads((failed_dir / "export-check.json").read_bytes())["status"] == "failed"
+            assert not list(failed_dir.glob(".verify-*"))
             retried = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
             assert not retried.isError and (sound_output / "film.mp4").is_file(), retried.content
             unchecked = await client.call_tool("get_reviewed_dialogue", {"base": str(sound_cut)})
