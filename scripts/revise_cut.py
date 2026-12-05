@@ -13,6 +13,7 @@ if __package__:
     from .audio_transitions import validate_audio_joins
     from .picture_transitions import validate_picture_joins
     from .audio_finish import tone_filters
+    from .visual_effects import compile_effects
     from .sphere_reframe import compile_layout, shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .first_cut import merge_ranges, render_preview, withheld_in_segments
@@ -22,6 +23,7 @@ else:
     from audio_transitions import validate_audio_joins
     from picture_transitions import validate_picture_joins
     from audio_finish import tone_filters
+    from visual_effects import compile_effects
     from sphere_reframe import compile_layout, shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from first_cut import merge_ranges, render_preview, withheld_in_segments
@@ -168,7 +170,7 @@ def parent_cut_context(base, review, timeline, shots):
 
 
 def revision_context(base, include_camera=False, include_sound=False, include_sync=False, include_joins=False,
-                     include_parent=False, include_film_hash=False, include_request=False):
+                     include_parent=False, include_film_hash=False, include_request=False, include_effects=False):
     """Project a verified timeline onto the numeric fields a remote planner needs."""
     review, timeline, context = timeline_context(base)
     if include_request and isinstance(review.get("request"), str):
@@ -197,7 +199,7 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                 earlier = min(int((b - a) * rate) - 1, int(c * rate))
                 later = min(int((d - c) * rate) - 1, int((source_end - b) * rate))
                 shot["source_roll_range_frames"] = [-max(0, earlier), max(0, later)]
-    needs_plan = include_camera or include_sound or include_sync or include_joins
+    needs_plan = include_camera or include_sound or include_sync or include_joins or include_effects
     plan_file = base / "preview-plan.json"
     if needs_plan or plan_file.is_file():
         plan_bytes = plan_file.read_bytes()
@@ -230,6 +232,12 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
         for shot, timing, segment in zip(shots, timeline["segments"], plan["segments"], strict=True):
             if segment["clip"] != timing["clip"]:
                 raise ValueError("The preview plan and timeline refer to different source segments.")
+            if include_effects:
+                effects = segment.get("effects", [])
+                width, height = plan.get("delivery", {}).get("output_size", [1920, 1080])
+                start, end = shot["source_seconds"]
+                compile_effects(effects, width=width, height=height, fps=timeline["fps"], duration=end - start)
+                shot["effects"] = effects
             if include_camera:
                 camera = camera_context(segment)
                 if camera is not None:
@@ -547,6 +555,28 @@ def inventory_segment(entry, rows):
     return shot
 
 
+def expand_segment_updates(changes, count):
+    """Normalize sparse shot adjustments to the full sequence used for rendering and lineage."""
+    if not isinstance(changes, dict) or "segment_updates" not in changes:
+        return changes
+    if "segments" in changes:
+        raise ValueError("Choose segment_updates or a complete segments sequence.")
+    updates = changes["segment_updates"]
+    if not isinstance(updates, list) or not updates:
+        raise ValueError("Supply at least one shot adjustment.")
+    entries = [{"from": i} for i in range(count)]
+    seen = set()
+    for update in updates:
+        index = update.get("from") if isinstance(update, dict) else None
+        if type(index) is not int or not 0 <= index < count or index in seen:
+            raise ValueError("Each shot adjustment needs a unique existing segment index.")
+        if len(update) < 2 or update.keys() - EDIT_FIELDS:
+            raise ValueError("Supply a supported adjustment for the existing segment.")
+        entries[index] = update
+        seen.add(index)
+    return {**{k: v for k, v in changes.items() if k != "segment_updates"}, "segments": entries}
+
+
 def apply_changes(base, changes, rows=None):
     if not isinstance(changes, dict) or changes.get("version") != 1:
         raise ValueError("Expected a version 1 revision.")
@@ -807,6 +837,7 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                            ("parent_film_sha256", "film")):
             if key in changes and changes[key] != parent_fingerprints[key]:
                 raise ValueError(f"Revision refers to a different parent {label}.")
+    changes = expand_segment_updates(changes, len(editable["segments"]))
     entries = changes.get("segments") if isinstance(changes, dict) else None
     inserted = insertion_records(base, inventory, entries, rows, restricted, read) if isinstance(entries, list) else {}
     revised_plan = apply_changes(editable, changes, rows)
@@ -891,13 +922,14 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     context.add_argument("--include-request", action="store_true", help="Include the previous creator request and its recorded interpretation")
     context.add_argument("--include-film-hash", action="store_true", help="Hash the rendered movie for feedback on a screened copy")
     context.add_argument("--include-parent", action="store_true", help="Locate omitted shots and map retained shots to the preceding version")
+    context.add_argument("--include-effects", action="store_true", help="Include the ordered picture effects for each shot")
     context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
     context.add_argument("--include-sound", action="store_true", help="Include shot and room-tone levels")
     context.add_argument("--include-joins", action="store_true", help="Include transition lists and measured film frame ranges")
     context.add_argument("--include-sync", action="store_true", help="Include source times of matched actions")
     context.set_defaults(handler=lambda args: print(json.dumps(
         revision_context(args.base, args.include_camera, args.include_sound, args.include_sync, args.include_joins,
-                         args.include_parent, args.include_film_hash, args.include_request), indent=2)))
+                         args.include_parent, args.include_film_hash, args.include_request, args.include_effects), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")

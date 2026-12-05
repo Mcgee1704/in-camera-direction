@@ -100,6 +100,8 @@ original within this handoff. Film times locate shots in the preview, and
 source times bound the trims. For a content-based choice, add only the scene
 descriptions or samples approved for that assistant.
 
+For a fixed crop or another picture effect, request `--include-effects` (MCP `include_effects=true`). Each shot returns its ordered effects list. To change one effect, copy that list and edit its parameters in place. Keep the order, including any blur masks. For an adjustment in place, send a top-level `segment_updates` list containing only the modified shot entries, such as `[{"from":1,"effects":[{"type":"crop","zoom":1.08}]}]`. The renderer expands these updates into the full shot sequence and records that sequence for the next editor. The alternative `segments` field specifies the entire new sequence: omitting a shot there removes it from the film.
+
 For a framing revision, add `--include-camera` or pass `include_camera: true` to the MCP tool. Each panorama shot then describes its layout and starting camera angles in degrees. Keyframe times are seconds from the start of the shot, and omitted angles carry forward.
 
 Have the planner copy both `parent_timeline_sha256` and `parent_preview_sha256` from the context into its version 1 changes JSON

@@ -245,10 +245,11 @@ def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | Non
 @server.tool()
 def get_revision_context(base: str, include_camera: bool = False, include_sound: bool = False,
                          include_sync: bool = False, include_joins: bool = False, include_parent: bool = False,
-                         include_film_hash: bool = False, include_request: bool = False) -> dict:
-    """Return source and film times. Optionally include camera geometry, sound levels, matched camera times, available roll frames, transitions with film frame ranges, the rendered movie checksum, approved previous request text and interpretation, or the preceding workspace with retained and omitted shot indices."""
+                         include_film_hash: bool = False, include_request: bool = False,
+                         include_effects: bool = False) -> dict:
+    """Return source and film times. Optionally include camera geometry, ordered picture effects, sound levels, matched camera times, available roll frames, transitions with film frame ranges, the rendered movie checksum, approved previous request text and interpretation, or the preceding workspace with retained and omitted shot indices."""
     return revision_context(Path(base), include_camera, include_sound, include_sync, include_joins, include_parent,
-                            include_film_hash, include_request)
+                            include_film_hash, include_request, include_effects)
 
 
 @server.tool()
@@ -545,7 +546,8 @@ def get_revision_audio(request_audio: str) -> AudioContent:
 
 @server.tool()
 def revise_cut(base: str, changes: str | dict, output: str) -> str:
-    """Render a revision. Pass version 1 changes as a JSON object or a path on the server. Return the review path."""
+    """Render version 1 changes from an object or server path. Use segment_updates for individual adjustments
+    preserving the full sequence, or segments for the complete new shot order. Return the review path."""
     if isinstance(changes, dict):
         return run_edit("revise-cut", base, "--changes-stdin", "--output", output, input_text=json.dumps(changes))
     return run_edit("revise-cut", base, "--changes", changes, "--output", output)

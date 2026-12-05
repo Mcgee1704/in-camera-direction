@@ -86,6 +86,36 @@ class AgentPlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 revision_context(root, include_joins=True)
 
+    def test_sparse_updates_keep_order_and_reject_conflicts(self):
+        from scripts.revise_cut import expand_segment_updates
+        update = {"from": 1, "effects": [{"type": "crop", "zoom": 1.08}]}
+        sparse = {"version": 1, "request": "Wider", "segment_updates": [update]}
+        merged = expand_segment_updates(sparse, 3)
+        self.assertEqual(merged["segments"], [{"from": 0}, update, {"from": 2}])
+        self.assertNotIn("segments", sparse)
+        for invalid in ([], [update, update], [{"from": 3, "effects": []}], [{"from": 0}]):
+            with self.assertRaises(ValueError):
+                expand_segment_updates({**sparse, "segment_updates": invalid}, 3)
+        with self.assertRaises(ValueError):
+            expand_segment_updates({**sparse, "segments": [update]}, 3)
+
+    def test_effects_context_preserves_order_and_excludes_unvalidated_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "review.json").write_text(json.dumps({"status": "preview_ready", "timeline": "t.json"}))
+            timing = {"clip": "a", "source_range": [0, 1], "start_seconds": 0, "end_seconds": 1}
+            (root / "t.json").write_text(json.dumps({"segments": [timing], "fps": 24}))
+            effects = [{"type": "crop", "zoom": 1.09}, {"type": "look", "preset": "warm"}]
+            segment = {"clip": "a", "effects": effects}
+            plan = root / "preview-plan.json"
+            plan.write_text(json.dumps({"segments": [segment]}))
+            self.assertNotIn("effects", revision_context(root)["segments"][0])
+            self.assertEqual(revision_context(root, include_effects=True)["segments"][0]["effects"], effects)
+            effects[0]["note"] = "private"
+            plan.write_text(json.dumps({"segments": [segment]}))
+            with self.assertRaises(ValueError):
+                revision_context(root, include_effects=True)
+
     def test_static_view_continuity_ignores_tracker_windows(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
