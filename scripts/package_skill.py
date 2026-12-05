@@ -21,9 +21,16 @@ RUNTIME = (
 )
 
 
+def read_package_file(entry):
+    source = ROOT / entry
+    if source.resolve(strict=True) != source or not source.is_file():
+        raise ValueError(f"Expected a regular package file at {entry}")
+    return source.read_bytes()
+
+
 def package(output, *, flat=False):
     paths = sorted((*DOCUMENTS, "examples/reframe_screw_contact.py", *(f"scripts/{module}.py" for module in RUNTIME)))
-    files = [(entry, (ROOT / entry).read_bytes()) for entry in paths]
+    files = [(entry, read_package_file(entry)) for entry in paths]
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb") as target, ZipFile(target, "w") as archive:
         for path, content in files:

@@ -5,12 +5,34 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from scripts.package_skill import SKILL, package
 
 
 class PackagedSkillTests(unittest.TestCase):
+    def test_redirected_package_inputs_are_rejected_before_zip_creation(self):
+        for redirect_directory in (False, True):
+            with self.subTest(directory=redirect_directory), tempfile.TemporaryDirectory() as work:
+                root = Path(work).resolve()
+                project = root / "project"
+                project.mkdir()
+                private = root / "private"
+                private.mkdir()
+                (private / "reframe_screw_contact.py").write_text("private fixture")
+                examples = project / "examples"
+                if redirect_directory:
+                    examples.symlink_to(private, target_is_directory=True)
+                else:
+                    examples.mkdir()
+                    (examples / "reframe_screw_contact.py").symlink_to(private / "reframe_screw_contact.py")
+                archive = root / "skill.zip"
+                with patch.multiple("scripts.package_skill", ROOT=project, DOCUMENTS=(), RUNTIME=()):
+                    with self.assertRaisesRegex(ValueError, "examples/reframe_screw_contact.py"):
+                        package(archive)
+                self.assertFalse(archive.exists())
+
     def test_both_layouts_expose_the_first_cut_and_revision_commands(self):
         for flat in (False, True):
             with self.subTest(flat=flat), tempfile.TemporaryDirectory() as work:
