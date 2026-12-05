@@ -242,7 +242,7 @@ def get_revision_context(base: str, include_camera: bool = False, include_sound:
 
 @server.tool()
 def get_shot_history(base: str, segment: int) -> dict:
-    """Trace one shot through verified parent workspaces to locate an earlier trim boundary."""
+    """Trace one shot to its first cut or inventory insertion, including earlier trim boundaries."""
     workspace = Path(base).resolve()
     seen = set()
     history = []
@@ -255,7 +255,9 @@ def get_shot_history(base: str, segment: int) -> dict:
         shot = context["segments"][segment]
         history.append({"base": str(workspace), "segment": segment,
                         "source_seconds": shot["source_seconds"], "film_seconds": shot["film_seconds"]})
-        if context["parent"] is None:
+        if "inventory_clip" in shot:
+            history[-1]["inventory_clip"] = shot["inventory_clip"]
+        if context["parent"] is None or shot["parent_segment"] is None:
             return {"version": 1, "history": history}
         segment = shot["parent_segment"]
         workspace = Path(context["parent"]["base"])

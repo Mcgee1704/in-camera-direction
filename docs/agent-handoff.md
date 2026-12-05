@@ -88,7 +88,7 @@ When the editor can match an action across two cameras, record `match_action` on
 
 Give the creator the decision JSON, any 360 observations, available timed transcripts and the exact list of source filenames needed to render. Use the same folder structure when the files enter an execution workspace. Mark unknown source times or audio boundaries for review instead of inventing exact values. A compatible assistant or a manual invocation of the bundled commands can render and check the plan there.
 
-For a revision in a new workspace, create the initial cut with `first-cut --hash`. Copy the authorized originals and the first-cut workspace, keeping their paths relative to one another. When transferring later revisions, include the referenced inventory. The renderer verifies each selected original against the recorded size and SHA-256 even if the transfer changed its modification time. Older inventories without hashes require the original size and modification time.
+For a revision in a new workspace, create the initial cut with `first-cut --hash`. Copy the authorized originals and the first-cut workspace, keeping their paths relative to one another. When transferring later revisions, include the referenced inventory. Keep its adjacent `omitted-source-plans.json` with it when present. This workspace file can contain private direction notes and belongs in an authorized transfer. The renderer verifies each selected original against the recorded size and SHA-256 even if the transfer changed its modification time. Older inventories without hashes require the original size and modification time.
 
 For an order or timing revision in a planning-only assistant, run
 `python3 scripts/video_script_injection.py revision-context work/first` or call
@@ -132,3 +132,15 @@ For a request referring to quoted dialogue, call MCP `find_preview_phrase(base, 
 When reviewing alternate takes for the first cut, `unused_takes` can record a source that was left out entirely. Each entry contains its inventory-relative `file` and a short editorial `reason`. The first cut writes this decision with the clip ID and available source hash to `editorial.json`. Use the source inventory to locate the alternate if the creator later asks about it.
 
 Call MCP `get_unused_takes(base)` from the current review workspace to retrieve the first editor’s recorded omissions. Use the returned inventory and clip ID with `get_source_sample`, or the source folder and inventory with `get_source_audio`, when that material is approved for the reviewing assistant. An empty list means there are no recorded omissions.
+
+To restore a take in a new revision, read its clip ID and SHA-256 from the inventory. In the revision’s ordered `segments`, place an entry like the following at the desired cut. Times are in seconds from the start of the original recording. Replace the placeholders with the inventory values.
+
+```json
+[
+  {"from": 0},
+  {"from": 1},
+  {"inventory_clip": "<clip ID>", "source_hash": "<SHA-256>", "start": 0, "end": 2.25}
+]
+```
+
+For example, if a false start ends at 2.19 seconds and a production remark begins at 2.39, an outtake ending at 2.25 preserves the pause before the remark. Inspect the child review’s withheld intervals and listen to the selected source before approving its sound through `export_reviewed_cut`. The parent reference preserves the previous version for comparison.

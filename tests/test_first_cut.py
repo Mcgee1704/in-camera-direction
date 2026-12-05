@@ -279,6 +279,92 @@ class NaturalRevisionTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
 class FirstCutTests(unittest.TestCase):
+    def test_revision_inserts_omitted_inventory_picture_and_withholds_new_audio(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            footage = root / "footage"
+            transcripts = root / "transcripts"
+            footage.mkdir()
+            transcripts.mkdir()
+            kept, alternate = "kept.mp4", "outtake.mp4"
+            alternate_id = stable_id(alternate)
+            for filename, colour in ((kept, "black"), (alternate, "white")):
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                f"color={colour}:s=160x90:r=24:d=2", "-f", "lavfi", "-i",
+                                "sine=frequency=440:duration=2", "-c:v", "libx264", "-c:a", "aac",
+                                footage / filename], check=True)
+                words = []
+                if filename == alternate:
+                    words = [{"word": "Regiepause", "start": .75, "end": .85},
+                             {"word": "Werkzeug", "start": .9, "end": 1.1},
+                             {"word": "Weiterfilmen", "start": 1.15, "end": 1.25}]
+                (transcripts / f"{stable_id(filename)}.json").write_text(json.dumps({"words": words}))
+            first = root / "first"
+            selection = root / "selection.json"
+            selection.write_text(json.dumps({"version": 1, "summary": "Use the full opening.",
+                "choices": [{"file": kept, "start": 0, "end": 1, "reason": "Complete introduction"}],
+                "unused_takes": [{"file": alternate, "reason": "False start"}]}))
+            result = run_cli("first-cut", footage, "--transcripts", transcripts, "--hash",
+                             "--opening", "Regiepause", "--closing", "Weiterfilmen",
+                             "--size", "160x90", "--fps", "24", "--editorial-plan", selection, "--output", first)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            source_hash = hashlib.sha256((footage / alternate).read_bytes()).hexdigest()
+            sidecar = json.loads((first / "evidence/omitted-source-plans.json").read_text())
+            note = {"start": .75, "end": 1.25, "status": "closed", "text": "Werkzeug"}
+            self.assertEqual(sidecar[alternate_id], {"source_hash": source_hash, "direction_notes": [note],
+                                                     "mute": [[.75, 1.25]]})
+            insert = {"inventory_clip": alternate_id, "source_hash": source_hash, "start": .5, "end": 1.5}
+            change = root / "change.json"
+            child = root / "child"
+
+            def render(entry):
+                change.write_text(json.dumps({"version": 1, "request": "Add the outtake after the opening.",
+                                              "segments": [{"from": 0}, entry]}))
+                return run_cli("revise-cut", first, "--changes", change, "--output", child)
+
+            for invalid in ({"source_hash": "0" * 64}, {"end": 2.5}, {"start": 1.5},
+                            {"inventory_clip": "absent"}, {"from": 0}):
+                with self.subTest(invalid=invalid):
+                    self.assertNotEqual(render({**insert, **invalid}).returncode, 0)
+                    self.assertFalse(child.exists())
+
+            # Preserve the name and size while replacing one byte in the catalogued original.
+            alternate_path = footage / alternate
+            original = alternate_path.read_bytes()
+            alternate_path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+            self.assertNotEqual(render(insert).returncode, 0)
+            self.assertFalse(child.exists())
+            alternate_path.write_bytes(original)
+
+            result = render(insert)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            review = json.loads((child / "review.json").read_text())
+            self.assertEqual((child / review["parent"]).resolve(), first)
+            self.assertEqual(review["parent_fingerprints"]["parent_preview_sha256"],
+                             hashlib.sha256((first / "preview-plan.json").read_bytes()).hexdigest())
+            withheld = review["audio_withheld_in_preview"][alternate_id]
+            self.assertEqual(sorted((span["start"], span["end"]) for span in withheld),
+                             [(.5, .75), (.75, 1.25), (1.25, 1.5)])
+            for name in ("edit.json", "preview-plan.json"):
+                plan = json.loads((child / name).read_text())
+                clip = plan["clips"][alternate_id]
+                self.assertEqual(clip["direction_notes"], [note])
+                self.assertIn([.75, 1.25], clip["mute"])
+            self.assertEqual(json.loads((child / "export-check.json").read_text())["status"], "passed")
+            timeline = json.loads((child / "preview.timeline.json").read_text())
+            self.assertEqual(timeline["frame_count"], 48)
+            self.assertEqual(timeline["segments"][1]["source_range"], [.5, 1.5])
+            movie = child / review["preview"]
+            pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-an", "-vf", "scale=1:1",
+                                              "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+            self.assertEqual(len(pixels), 48)
+            self.assertLess(max(pixels[:24]), 10)
+            self.assertGreater(min(pixels[24:]), 245)
+            samples = array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie,
+                            "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]))
+            self.assertGreater(max(abs(s) for s in samples[800:7200]), 1000)
+            self.assertLess(max(abs(s) for s in samples[8800:15200]), 20)
+
     def test_builds_mixed_verified_preview_and_keeps_private_audio_out(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

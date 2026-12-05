@@ -152,6 +152,12 @@ def parent_cut_context(base, review, timeline, shots):
     original = parent_timeline["segments"]
     kept = set()
     for entry, current, shot in zip(changes["segments"], timeline["segments"], shots, strict=True):
+        if "inventory_clip" in entry:
+            if ("from" in entry or entry["inventory_clip"] != current["clip"]
+                    or [entry["start"], entry["end"]] != current["source_range"]):
+                raise ValueError("The inserted shot does not match its recorded inventory selection.")
+            shot.update(parent_segment=None, inventory_clip=current["clip"])
+            continue
         index = entry["from"]
         if type(index) is not int or not 0 <= index < len(original) or original[index]["clip"] != current["clip"]:
             raise ValueError("The revision refers to a different parent shot.")
@@ -504,7 +510,7 @@ def protect_roll_audio(parent, preview, review, rows):
         covered.extend(mutes)
         covered.extend(repairs)
         if review.get("direction_audio_checked"):
-            covered.extend(clip["direction_review"]["approved"])
+            covered.extend(clip.get("direction_review", {}).get("approved", []))
         for shot in preview["segments"]:
             if shot["clip"] != clip_id:
                 continue
@@ -515,6 +521,30 @@ def protect_roll_audio(parent, preview, review, rows):
         # Keep existing mute edges intact: a reviewed ambience core may replace one exact mute.
         clip["mute"] = sorted(mutes)
     return restrictions
+
+
+def inventory_segment(entry, rows):
+    if entry.keys() != {"inventory_clip", "source_hash", "start", "end"}:
+        raise ValueError("An inventory insertion requires a clip ID, source hash, start and end.")
+    clip_id = entry["inventory_clip"]
+    row = rows.get(clip_id) if isinstance(clip_id, str) and rows is not None else None
+    if row is None or row.get("status", "ready") != "ready":
+        raise ValueError("Select a ready clip from the parent inventory.")
+    digest = row.get("sha256")
+    if not isinstance(digest, str) or len(digest) != 64 or entry["source_hash"] != digest:
+        raise ValueError("The inserted source hash must match the parent inventory.")
+    start, end = entry["start"], entry["end"]
+    if (any(type(n) not in (int, float) or not math.isfinite(n) for n in (start, end))
+            or not 0 <= start < end <= row["duration_seconds"]):
+        raise ValueError("Choose an insertion range inside the inventoried source.")
+    shot = {"clip": clip_id, "start": start, "end": end}
+    projection = row.get("projection_metadata")
+    if projection:
+        if projection != "equirectangular":
+            raise ValueError("Stitch the source panorama before inserting it.")
+        shot["reframe"] = {"projection": projection, "yaw": 0, "pitch": 0, "roll": 0, "hfov": 90}
+        shot["framing_diagnostics"] = {"reason": "inventory insertion, forward overview", "layout": "single"}
+    return shot
 
 
 def apply_changes(base, changes, rows=None):
@@ -535,6 +565,11 @@ def apply_changes(base, changes, rows=None):
     roll_edge, roll_frames = roll_boundary(changes, entries, fps)
     segments = []
     for index, entry in enumerate(entries):
+        if isinstance(entry, dict) and "inventory_clip" in entry:
+            if roll_edge is not None and index in (roll_edge, roll_edge + 1):
+                raise ValueError("A roll_cut cannot reset an explicit inventory insertion boundary.")
+            segments.append(inventory_segment(entry, rows))
+            continue
         if not isinstance(entry, dict) or entry.keys() - EDIT_FIELDS:
             raise ValueError("Unexpected revision segment field.")
         position = entry.get("from")
@@ -646,8 +681,8 @@ def apply_changes(base, changes, rows=None):
         by_edge = {join["after_segment"]: join for join in base[key]}
         retained = []
         for index, (left, right) in enumerate(zip(entries, entries[1:])):
-            edge = left["from"]
-            if edge not in by_edge or right["from"] != edge + 1:
+            edge = left.get("from")
+            if edge not in by_edge or right.get("from") != edge + 1:
                 continue
             unchanged = (segments[index]["end"] == base["segments"][edge]["end"]
                          and segments[index + 1]["start"] == base["segments"][edge + 1]["start"])
@@ -658,14 +693,70 @@ def apply_changes(base, changes, rows=None):
     return result
 
 
-def rebase_sources(plan, base, output, source_root, rows, check_source):
+def insertion_records(base, inventory, entries, rows, parent, read):
+    """Recover source protections from the latest cut containing each reintroduced clip."""
+    clips = set()
+    for entry in entries:
+        if isinstance(entry, dict) and "inventory_clip" in entry:
+            clips.add(inventory_segment(entry, rows)["clip"])
+    if not clips:
+        return {}
+    catalog_path = inventory.with_name("omitted-source-plans.json")
+    catalog = read(catalog_path) if catalog_path.is_file() else {}
+    records = {}
+    for shot in parent["segments"]:
+        clip_id = shot["clip"]
+        if clip_id in clips and ("reframe" in shot or "spherical_layout" in shot):
+            rows[clip_id] = {**rows[clip_id], "projection_metadata": "equirectangular"}
+    missing = clips - parent["clips"].keys()
+    seen = {base}
+    while missing:
+        context = revision_context(base, include_parent=True).get("parent")
+        if not context:
+            break
+        base = Path(context["base"])
+        if base in seen:
+            raise ValueError("The revision history contains a cycle.")
+        seen.add(base)
+        ancestor = read(base / "preview-plan.json")
+        for clip_id in missing & ancestor["clips"].keys():
+            clip = ancestor["clips"][clip_id]
+            if clip.get("source_hash") != rows[clip_id]["sha256"]:
+                raise ValueError("The previous sound decisions refer to a different source hash.")
+            # Preserve protective decisions; the new editor reviews newly exposed original audio.
+            restored = {k: clip[k] for k in ("source_hash", "direction_notes", "mute")}
+            if clip.get("ambience"):
+                restored["mute"] = merge_ranges([*restored["mute"],
+                    *[(repair["start"], repair["end"]) for repair in clip["ambience"]]])
+            if "direction_review" in clip:
+                restored["direction_review"] = {**clip["direction_review"], "approved": []}
+            records[clip_id] = restored
+            missing.remove(clip_id)
+            if any(s["clip"] == clip_id and ("reframe" in s or "spherical_layout" in s)
+                   for s in ancestor["segments"]):
+                rows[clip_id] = {**rows[clip_id], "projection_metadata": "equirectangular"}
+    for clip_id in clips:
+        digest = rows[clip_id]["sha256"]
+        if clip_id not in records:
+            record = catalog.get(clip_id, {"source_hash": digest, "direction_notes": [], "mute": []})
+            if record.get("source_hash") != digest:
+                raise ValueError("The omitted source plan refers to different source bytes.")
+            records[clip_id] = {k: record[k] for k in ("source_hash", "direction_notes", "mute")}
+            if record.get("projection") == "equirectangular":
+                rows[clip_id] = {**rows[clip_id], "projection_metadata": "equirectangular"}
+    return records
+
+
+def rebase_sources(plan, base, output, source_root, rows, check_source, inserted=None):
     active = {segment["clip"] for segment in plan["segments"]}
     clips = {}
-    for clip_id, clip in plan["clips"].items():
-        if clip_id not in active:
-            continue
+    for clip_id in sorted(active):
         location, _ = check_source(rows[clip_id], source_root)
-        if location != (base / clip["file"]).resolve(strict=True):
+        if inserted is not None and clip_id in inserted and clip_id not in plan["clips"]:
+            clip = dict(inserted[clip_id])
+        else:
+            clip = plan["clips"][clip_id]
+        if "file" in clip and location != (base / clip["file"]).resolve(strict=True):
             raise ValueError(f"Clip {clip_id} refers to a different source than its inventory.")
         clips[clip_id] = {**clip, "file": os.path.relpath(location, output)}
     return {**plan, "clips": clips}
@@ -716,23 +807,39 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                            ("parent_film_sha256", "film")):
             if key in changes and changes[key] != parent_fingerprints[key]:
                 raise ValueError(f"Revision refers to a different parent {label}.")
-    revision = rebase_sources(apply_changes(editable, changes, rows), base, output, source_root, rows, check_source)
-    preview = rebase_sources(apply_changes(restricted, changes, rows), base, output, source_root, rows, check_source)
+    entries = changes.get("segments") if isinstance(changes, dict) else None
+    inserted = insertion_records(base, inventory, entries, rows, restricted, read) if isinstance(entries, list) else {}
+    revised_plan = apply_changes(editable, changes, rows)
+    revision = rebase_sources(revised_plan, base, output, source_root, rows, check_source, inserted)
+    preview = rebase_sources(apply_changes(restricted, changes, rows), base, output, source_root,
+                             rows, check_source, inserted)
     if "room_tone_gains" not in changes and all(revision.get(key, []) == editable.get(key, [])
            for key in ("segments", "picture_joins", "audio_joins")):
         raise ValueError("The revision contains no changes to the current cut.")
     restrictions = review["audio_withheld_in_preview"]
-    if "roll_cut" in changes:
+    if "roll_cut" in changes or inserted:
         restrictions = protect_roll_audio(restricted, preview, review, rows)
+    checked_audio = review.get("direction_audio_checked", False)
+    if inserted:
+        # Newly heard audio needs an explicit review, including for a child of a checked master.
+        for clip_id in inserted:
+            if rows[clip_id].get("audio") and clip_id not in restricted["clips"]:
+                checked_audio = False
+            held = [[s["start"], s["end"]] for s in restrictions.get(clip_id, [])
+                    if s["reason"] == "new_source_audio_not_reviewed"]
+            if held:
+                clip = revision["clips"][clip_id]
+                clip["mute"] = sorted([*clip.get("mute", []), *held])
+                checked_audio = False
     output.mkdir(parents=True, exist_ok=False)
     save(output / "edit.json", revision)
     # Older review versions store their transcripts next to the original evidence folder.
     transcripts = ((base / review["transcripts"]).resolve() if "transcripts" in review
                    else inventory.parent.parent / "transcripts")
     artifacts = render_preview(output, preview, dispatch, read, save, args.reserve_mib, transcripts,
-                               check_audio=review.get("direction_audio_checked", False))
+                               check_audio=checked_audio)
     if ("roll_cut" in changes
-            and [entry["from"] for entry in changes["segments"]] == list(range(len(editable["segments"])))
+            and [entry.get("from") for entry in changes["segments"]] == list(range(len(editable["segments"])))
             and all(not entry.keys() & {"start", "end"} for entry in changes["segments"])
             and preview.get("picture_joins", []) == restricted.get("picture_joins", [])):
         before = read(base / review["timeline"])
@@ -746,6 +853,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
               "parent": os.path.relpath(base, output), "parent_fingerprints": parent_fingerprints,
               "picture_order": "creator revision",
               "request": changes["request"], "revision_model": model}
+    if not checked_audio:
+        report.pop("direction_audio_checked", None)
     if transcript is not None:
         save(output / "request-transcript.json", {"words": transcript["words"]})
         report["request_transcript"] = "request-transcript.json"
@@ -766,6 +875,8 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
     report["editorial_summary"] = summary
     report["default_forward_overviews"] = [clip for clip in review["default_forward_overviews"]
                                             if clip in preview["clips"]]
+    report["default_forward_overviews"] = sorted(set(report["default_forward_overviews"]) |
+                                                {c for c in inserted if rows[c].get("projection_metadata")})
     report["warnings"] = [item for item in review["warnings"] if item["clip"] in preview["clips"]]
     report["audio_withheld_in_preview"] = withheld_in_segments(
         restrictions, preview["segments"])

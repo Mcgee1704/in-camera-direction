@@ -229,6 +229,7 @@ def first_cut(args, dispatch, read, save, check_source):
     dispatch("draft", inventory, "--source", source, "--transcripts", transcripts, *reframes,
              "--opening", args.opening, "--closing", args.closing, "--output", edit_path)
     edit = read(edit_path)
+    draft_clips = edit["clips"]
     rows = {row["clip"]: row for row in ready}
     editorial = None
     if has_plan:
@@ -236,6 +237,16 @@ def first_cut(args, dispatch, read, save, check_source):
         editorial.update({"brief": args.brief, "target_seconds": args.target_seconds})
     elif args.editorial_model:
         edit, editorial = assemble_first_cut(args, edit, rows, workspace, transcripts, paths, read)
+    omitted_sources = {}
+    for clip_id in draft_clips.keys() - edit["clips"].keys():
+        clip = draft_clips[clip_id]
+        if "source_hash" in clip:
+            record = {field: clip[field] for field in ("source_hash", "direction_notes", "mute")}
+            if clip_id in panorama_ids:
+                record["projection"] = "equirectangular"
+            omitted_sources[clip_id] = record
+    if omitted_sources:
+        save(evidence / "omitted-source-plans.json", omitted_sources)
     if editorial:
         save(workspace / "editorial.json", editorial)
     for clip_id in sorted(expected_direction.keys() & edit["clips"].keys()):

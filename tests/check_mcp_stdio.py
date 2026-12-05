@@ -320,6 +320,22 @@ async def check():
             take, = json.loads(takes.content[0].text)["unused_takes"]
             assert take["file"] == alternate.name and take["reason"] == "False start"
             assert take["source_hash"] == hashlib.sha256(alternate.read_bytes()).hexdigest()
+            restored = root / "restore-outtake"
+            inserted = await client.call_tool("revise_cut", {"base": str(next_cut), "output": str(restored),
+                "changes": {"version": 1, "request": "Append the false start.", "segments": [
+                    {"from": 0}, {"inventory_clip": take["clip"], "source_hash": take["source_hash"],
+                                  "start": 0, "end": .5}]}})
+            assert not inserted.isError, inserted.content
+            reordered = root / "outtake-first"
+            moved = await client.call_tool("revise_cut", {"base": str(restored), "output": str(reordered),
+                "changes": {"version": 1, "request": "Open with the false start.",
+                            "segments": [{"from": 1}, {"from": 0}]}})
+            assert not moved.isError, moved.content
+            origin = await client.call_tool("get_shot_history", {"base": str(reordered), "segment": 0})
+            assert not origin.isError, origin.content
+            steps = json.loads(origin.content[0].text)["history"]
+            assert [(s["base"], s["segment"]) for s in steps] == [(str(reordered), 0), (str(restored), 1)]
+            assert steps[-1]["inventory_clip"] == take["clip"]
             alternate.write_bytes(b"changed")
             stale = await client.call_tool("get_unused_takes", {"base": str(next_cut)})
             assert stale.isError and "Inventory source changed" in stale.content[0].text
