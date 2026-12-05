@@ -22,6 +22,7 @@ from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
 from dialogue_edges import review_dialogue_edges
+from direction_audio_review import validate_direction_audio_review
 from first_cut import withheld_in_segments
 from folder_draft import check_source, load_json
 from revise_cut import rebase_sources, revision_context
@@ -383,6 +384,9 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
         if clip not in plan["clips"] or decision.keys() - {"direction_review", "ambience", "mute"}:
             raise ValueError("Supply only reviewed audio fields for clips in the current picture cut.")
         plan["clips"][clip].update(decision)
+    validate_direction_audio_review(plan,
+                                    {clip: rows[clip]["duration_seconds"] for clip in plan["clips"]},
+                                    {clip: bool(rows[clip]["audio"]) for clip in plan["clips"]})
     destination.mkdir(parents=True, exist_ok=False)
     edit = destination / "edit.json"
     edit.write_text(json.dumps(plan, indent=2), encoding="utf-8")

@@ -154,6 +154,21 @@ async def check():
             assert not late.isError, late.content
             with wave.open(io.BytesIO(base64.b64decode(late.content[1].data)), "rb") as excerpt:
                 assert excerpt.readframes(excerpt.getnframes()) == raw[117600 * 4:136800 * 4]
+            sound_cut = root / "sound-first"
+            first_sound = await client.call_tool("first_cut", {"source": str(audio_folder), "output": str(sound_cut),
+                "transcripts": {clip_id: {"words": []}}, "editorial_plan": {"version": 1, "summary": "Listen",
+                    "choices": [{"file": original.name, "start": .25, "end": 1.25, "reason": "Keep first second"}]}})
+            assert not first_sound.isError, first_sound.content
+            sound_output = root / "reviewed-sound"
+            review_args = {"base": str(sound_cut), "output": str(sound_output),
+                "parent_preview_sha256": hashlib.sha256((sound_cut / "preview-plan.json").read_bytes()).hexdigest()}
+            selection = {"mute": [[.5, .75]], "direction_review": {"approved": [[.25, .5], [.75, 1.25]]}}
+            missing = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
+            assert missing.isError and "full ambience replacement" in missing.content[0].text
+            assert not sound_output.exists()
+            selection["ambience"] = [{"start": .5, "end": .75, "donor_start": .8}]
+            retried = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
+            assert not retried.isError and (sound_output / "film.mp4").is_file(), retried.content
             with original.open("ab") as modified:
                 modified.write(b"x")
             changed = await client.call_tool("get_source_audio", interval)

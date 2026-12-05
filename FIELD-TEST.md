@@ -78,3 +78,9 @@ Two ordinary perspective cameras recorded a participant assembling a wooden box.
 A second editor received the verified plan through MCP and the supplied text of a synthetic German feedback recording. The speech service had exhausted its quota. The requested change was to show the front angle one second earlier while retaining the opening and ending. Using the recorded sync point, the revision cut from side second 6.80 to front second 6.30. The incoming frame shows the box resting on the bench before it tilts up. Inspection of the decoded movies located the cut at frame 336, previously 396. Both exports contained 492 frames at 60 fps. The match was checked in the vicinity of this action.
 
 Source by Jiayun Zhang, Petr Byvshev and Yu Xiao, CC BY 4.0. [A video dataset for wooden box assembly](https://zenodo.org/records/4047982)
+
+## Private sound reused after a roll edit
+
+A synthetic source contained a 1500 Hz marker during private source second 1–2, followed by an approved 440 Hz tone. A roll brought the private interval into the film. A further revision used it twice, at film seconds 2–3 and 5–6. The MCP review located both occurrences. In the middle 0.6 seconds of each occurrence the protected preview decoded to digital silence. The original marker measured −13.98 dBFS.
+
+The editor assigned a single approved 220 Hz room-tone donor on the source clock. In both occurrences of the reviewed film the donor measured −16.99 dBFS. The private marker measured below −134 dBFS in both measurement windows. The adjacent approved 440 Hz signal measured −16.99 dBFS. The negative control omitted the required replacement and the sound check rejected that export. This exercise uses known tones to measure the privacy decision across revisions.
