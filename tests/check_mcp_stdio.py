@@ -235,7 +235,8 @@ async def check():
             assert not view.isError, view.content
             label, picture = view.content
             assert json.loads(label.text) == {"seek_seconds": 1.25, "tile_order": "row-major",
-                                              "tile_yaws": [0, 90, 180, -90], "tile_hfov": 110}
+                                              "tile_yaws": [0, 90, 180, -90], "tile_hfov": 110,
+                                              "source_panorama_size_pixels": [192, 96]}
             encoded = base64.b64decode(picture.data)
             dimensions = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
                 "stream=width,height", "-of", "csv=p=0", "pipe:0"], input=encoded)
@@ -251,6 +252,7 @@ async def check():
             label, image = detail.content
             meta = json.loads(label.text)
             assert meta["tile_yaw"] == -90 and meta["tile_size_pixels"] == 1024
+            assert meta["source_panorama_size_pixels"] == [192, 96]
             left, top, right, bottom = meta["crop_pixels"]
             assert (left, top, right, bottom) == (216, 412, 443, 582)
             full_gray, crop_gray = gray_image(full.content[1]), gray_image(image)

@@ -188,6 +188,7 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
         sheet = base64.b64encode(data).decode("ascii")
         label = {"seek_seconds": source_seconds, "tile": tile, "tile_yaw": TILE_YAWS[tile],
                  "tile_hfov": TILE_FOV, "tile_size_pixels": side, "crop_pixels": [left, top, right, bottom]}
+    label["source_panorama_size_pixels"] = [stream["width"], stream["height"]]
     return [TextContent(type="text", text=json.dumps(label)),
             ImageContent(type="image", mimeType="image/jpeg", data=sheet)]
 

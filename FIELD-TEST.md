@@ -167,3 +167,20 @@ In the *Tears of Steel* bridge excerpt, the revision began at parent frame 141. 
 An eight-second test used the simulated panorama of Typicaltrip’s screw-driving footage. Supplied observations described contact starting at 1 s, a sideways head direction from 4 to 4.25 s, and loss of the target at 5 s. The gaze, occlusion and contact timings were test inputs. With a 1.51 s acquisition time and 24 fps, the earlier planner backdated the detail shot to frame 24, the start of its three-second observation window. The revised film remains wide until frame 61 (2.542 s), keeps the detail through the sideways glance and begins returning to the table at frame 142 (5.917 s). The exported film decoded at 192 frames. [Original footage and license](https://commons.wikimedia.org/wiki/File:Screw-into-wood.ogg)
 
 A follow-up planning-only handoff used the same bridge conversation in a simulated panorama. The second editor received the 46 reviewed dialogue entries and the camera/timing context. Its written test brief requested an opening on Celia’s question, a shorter hesitation and the full admission. At 24 fps it kept source frames [145, 291) and [308, 361), preserving the original camera movement before the pause cut. The 199-frame revision retained all 25 question-and-answer words and reduced the gap before the admission from 1.380 to 0.672 seconds. The lowest decoded-audio correlation inside a retained word was 0.99984. Inspection revealed slanted black borders in the simulated panorama. Applying the same edit to the original flat shot with a source offset of 3.375 seconds produced a two-shot with level borders. The flat version still flags the intentional hesitation before the admission for listening review.
+
+### Can the observer resolve the driver touching the screw?
+
+Two versions of the same eight-second simulated panorama used the same camera angle,
+timing and screw-driving action (Typicaltrip, [Screw-into-wood](https://commons.wikimedia.org/wiki/File:Screw-into-wood.ogg),
+CC BY 3.0). The encoded panoramas measured 1440 × 720 and 96 × 48 pixels.
+For each version, sample one forward-facing 110° square view per second at
+256 × 256 pixels. Inspect the lower-resolution sheet first. In both sheets the
+shaft reaches the timber. Only the larger source resolves the bit meeting the
+screw head in seconds 4–8. Neither sheet shows eyes.
+
+For this test the editor supplied one-second observations of the work area
+throughout and marked the specific driver-to-screw contact only during seconds
+4–8 of the larger source. With the planner defaults, the 512 × 512 renders
+both contained 192 frames at 24 fps. The larger source switched to detail
+at 6.5 s. The smaller source stayed wide throughout. This exercises an assisted
+observation workflow; the two resolutions do not establish a general threshold.
