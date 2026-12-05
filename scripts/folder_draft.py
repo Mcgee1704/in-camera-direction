@@ -212,11 +212,19 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
             if delivery is not None and delivery != settings:
                 raise ValueError("Use the same output dimensions and frame rate for all framing plans.")
             delivery = settings
-            if args.transcripts is None or any(w["code"] == "transcript_missing" for w in review):
-                notes, mutes = framed["direction_notes"], framed["mute"]
-                if notes:
-                    review = [{"clip": clip_id, "code": "direction_" + note["status"], "start": note["start"]}
-                              for note in notes if note["status"] in {"unclosed", "missing_open"}]
+            # A second transcript may cover only part of the same recording.
+            for note in framed["direction_notes"]:
+                if note not in notes:
+                    notes.append(note)
+            notes.sort(key=lambda note: note["start"])
+            mutes = [list(bounds) for bounds in sorted(set(map(tuple, mutes + framed["mute"])))]
+            if notes:
+                review = [warning for warning in review if warning["code"] != "transcript_missing"]
+            for note in notes:
+                if note["status"] in {"unclosed", "missing_open"}:
+                    warning = {"clip": clip_id, "code": "direction_" + note["status"], "start": note["start"]}
+                    if warning not in review:
+                        review.append(warning)
         after = source.stat()
         if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
             raise ValueError(f"Inventory source changed while drafting: {row['file']}. Run inspect again.")

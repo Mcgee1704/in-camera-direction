@@ -194,6 +194,28 @@ class FolderDraftCommandTests(unittest.TestCase):
             run_cli(*command, "--output", imported, check=True)
             self.assertEqual(json.loads(imported.read_text())["clips"][second["clip"]]["source_hash"],
                              original["clips"]["clip-1"]["source_hash"])
+            transcripts = root / "partial"
+            transcripts.mkdir()
+            (transcripts / (second["clip"] + ".json")).write_text('{"words":[]}')
+            private_note = {"start": 0.25, "end": 0.75, "status": "closed"}
+            original["clips"]["clip-1"].update(direction_notes=[private_note], mute=[[0.25, 0.8]])
+            spherical_plan.write_text(json.dumps(original))
+            partial = root / "partial.json"
+            run_cli(*command, "--transcripts", transcripts, "--output", partial, check=True)
+            protected = json.loads(partial.read_text())["clips"][second["clip"]]
+            self.assertEqual(protected["direction_notes"], [private_note])
+            self.assertEqual(protected["mute"], [[0.25, 0.8]])
+
+            words = [{"word": word, "start": start, "end": start + 0.1}
+                     for word, start in (("begin", 1.1), ("instruction", 1.3), ("stop", 1.5))]
+            (transcripts / (second["clip"] + ".json")).write_text(json.dumps({"words": words}))
+            combined = root / "combined.json"
+            run_cli(*command, "--transcripts", transcripts, "--opening", "begin", "--closing", "stop",
+                    "--output", combined, check=True)
+            combined_clip = json.loads(combined.read_text())["clips"][second["clip"]]
+            self.assertEqual([n["start"] for n in combined_clip["direction_notes"]], [0.25, 1.1])
+            self.assertEqual([bounds[0] for bounds in combined_clip["mute"]], [0.25, 1.1])
+
             original["clips"]["clip-1"]["source_hash"] = "0" * 64
             spherical_plan.write_text(json.dumps(original))
             mismatch = run_cli(*command, "--output", root / "mismatch.json")
