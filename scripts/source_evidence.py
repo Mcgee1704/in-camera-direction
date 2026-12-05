@@ -5,7 +5,9 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
+import tempfile
 
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".mts", ".m2ts", ".mpg", ".mpeg"}
@@ -117,6 +119,7 @@ def inventory_row(source, root, include_hash):
     row.update(
         status="ready", duration_seconds=round(duration, 6), video_stream=video["index"],
         video_codec=video.get("codec_name"), encoded_size=[width, height],
+        picture_start_seconds=max(0, video.get("start_offset_seconds", 0)),
         average_frame_rate=fps, display_rotation_degrees=rotation,
         color={name: video[name] for name in COLOR_FIELDS if name in video},
         # Aspect ratio is a clue worth reviewing, rather than a projection declaration.
@@ -129,14 +132,22 @@ def inventory_row(source, root, include_hash):
 
 
 def extract_sample(source, destination, stream, seek):
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{seek:.6f}",
-         "-protocol_whitelist", "file", "-i", str(source), "-map", f"0:{stream}",
-         "-frames:v", "1", "-vf", "scale=384:384:force_original_aspect_ratio=decrease",
-         "-an", "-sn", "-dn", "-map_metadata", "-1", "-q:v", "4", "-update", "1", str(destination)],
-        check=True, capture_output=True, timeout=45,
-    )
-    return destination.is_file() and destination.stat().st_size > 0
+    """Save one JPEG and return the decoded frame time on the container clock."""
+    with tempfile.TemporaryDirectory(dir=destination.parent) as stage:
+        image = Path(stage) / "sample.jpg"
+        result = subprocess.run(
+            ["ffmpeg", "-v", "info", "-hide_banner", "-nostats", "-nostdin", "-copyts", "-start_at_zero",
+             "-ss", f"{seek:.6f}", "-protocol_whitelist", "file", "-i", str(source), "-map", f"0:{stream}",
+             "-frames:v", "1", "-vf", "trim=end_frame=1,scale=384:384:force_original_aspect_ratio=decrease,"
+             "settb=1/1000000,showinfo", "-fps_mode", "passthrough", "-an", "-sn", "-dn",
+             "-map_metadata", "-1", "-q:v", "4", "-update", "1", str(image)],
+            check=True, capture_output=True, timeout=45,
+        )
+        timestamp = re.search(rb"\[Parsed_showinfo_[^\]]+\] n:\s*0 pts:\s*(-?\d+) ", result.stderr)
+        if timestamp is None or not image.is_file() or not image.stat().st_size:
+            return None
+        image.replace(destination)
+        return int(timestamp[1]) / 1_000_000
 
 
 def inspect_sources(args):
@@ -166,17 +177,24 @@ def inspect_sources(args):
         if row["status"] != "ready":
             continue
         duration = row["duration_seconds"]
+        picture_start = row["picture_start_seconds"]
+        sampled_times = set()
         for index in range(args.frames_per_clip):
-            seek = duration * (index + 0.5) / args.frames_per_clip
-            if index == 0 and args.frames_per_clip == 1 and duration < 0.1:
-                seek = 0
+            seek = picture_start + (duration - picture_start) * (index + 0.5) / args.frames_per_clip
+            if args.frames_per_clip == 1 and duration - picture_start < 0.1:
+                seek = picture_start
             name = Path("frames") / f"{row['clip']}-{index + 1:02d}.jpg"
             try:
-                made = extract_sample(source, output / name, row["video_stream"], seek)
+                frame_time = extract_sample(source, output / name, row["video_stream"], seek)
             except (subprocess.SubprocessError, OSError):
-                made = False
-            if made:
-                row["frames"].append({"seek_seconds": round(seek, 6), "file": name.as_posix()})
+                frame_time = None
+            if frame_time in sampled_times:
+                (output / name).unlink()
+                continue
+            if frame_time is not None:
+                sampled_times.add(frame_time)
+                row["frames"].append({"seek_seconds": frame_time, "requested_seconds": round(seek, 6),
+                                      "file": name.as_posix()})
             else:
                 row.setdefault("missing_frame_seeks", []).append(round(seek, 6))
 

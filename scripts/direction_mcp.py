@@ -89,7 +89,7 @@ def get_source_catalog(inventory: str, offset: int = 0, limit: int = 50) -> dict
     sources = []
     for row in rows[offset:offset + limit]:
         item = {key: row[key] for key in ("file", "clip", "status", "duration_seconds",
-                                          "encoded_size", "projection_metadata", "sha256") if key in row}
+                                          "encoded_size", "picture_start_seconds", "projection_metadata", "sha256") if key in row}
         item["sample_seconds"] = [frame["seek_seconds"] for frame in row.get("frames", [])]
         if "audio" in row:
             item["has_audio"] = bool(row["audio"])
@@ -169,6 +169,8 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
         raise ValueError("Choose a confirmed stitched 2:1 panorama.")
     if not 0 <= source_seconds < duration:
         raise ValueError("Choose a source time within the clip.")
+    if source_seconds < stream.get("start_offset_seconds", 0):
+        raise ValueError("No panorama picture is available at this source time.")
     if tile is None:
         if bbox is not None:
             raise ValueError("Choose a tile when requesting a region.")

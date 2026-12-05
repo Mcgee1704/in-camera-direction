@@ -180,6 +180,10 @@ async def check():
                                                "output": str(root / "early-evidence")})
             early_inventory = inspected.content[0].text
             early_id = json.loads(Path(early_inventory).read_bytes())["sources"][0]["clip"]
+            catalog = await client.call_tool("get_source_catalog", {"inventory": early_inventory})
+            item, = json.loads(catalog.content[0].text)["sources"]
+            assert item["picture_start_seconds"] == 2.5
+            assert all(t >= 2.5 for t in item["sample_seconds"])
             for start in (.125, 2.125):
                 end = start + .125
                 result = await client.call_tool("get_source_audio", {"source": str(early_folder),
@@ -246,6 +250,14 @@ async def check():
             assert json.loads((inline / "preview.timeline.json").read_text())["frame_count"] == 30
             panorama = root / "panorama"
             panorama.mkdir()
+            delayed_panorama = root / "delayed-panorama.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=192x96:r=24:d=1",
+                            "-i", str(wav), "-vf", "setpts=PTS+1/TB", "-fps_mode", "passthrough",
+                            "-c:v", "libx264", "-c:a", "pcm_s16le", delayed_panorama], check=True)
+            empty = await client.call_tool("get_panorama_sample", {"source": str(delayed_panorama),
+                                                                   "source_seconds": .5})
+            assert empty.isError and "No panorama picture" in empty.content[0].text
+
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=192x96:r=24:d=2",
                             "-c:v", "libx264", str(panorama / "demo.mp4")], check=True)
             view = await client.call_tool("get_panorama_sample", {"source": str(panorama / "demo.mp4"),

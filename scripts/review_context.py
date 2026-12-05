@@ -92,7 +92,7 @@ def build_packet(inventory, clip_id, start, end, task, transcript=None):
     if transcript is not None and character_limit:
         words, truncated = selected_words(read_document(transcript), start, end, character_limit)
     # File names, private creation metadata and unrelated speech stay in the local inventory.
-    fields = ("duration_seconds", "encoded_size", "average_frame_rate", "video_codec",
+    fields = ("duration_seconds", "picture_start_seconds", "encoded_size", "average_frame_rate", "video_codec",
               "display_rotation_degrees", "projection_metadata", "color")
     result = {
         "version": 1,

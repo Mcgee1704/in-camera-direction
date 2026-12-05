@@ -150,18 +150,24 @@ def scene_frames(workspace, row, source, start, end):
     directory = inventory / "editorial-frames"
     directory.mkdir(exist_ok=True)
     records = []
+    picture_start = max(start, row.get("picture_start_seconds", 0))
+    if picture_start >= end:
+        return frames
+    seen = set()
     for fraction in (.2, .5, .8):
-        time = round(start + (end - start) * fraction, 6)
+        time = round(picture_start + (end - picture_start) * fraction, 6)
         name = f"{row['clip']}-{time:.6f}.jpg"
         target = directory / name
         try:
-            if not target.is_file() and not extract_sample(source, target, row["video_stream"], time):
+            actual = extract_sample(source, target, row["video_stream"], time)
+            if actual is None or not start <= actual < end or actual in seen:
                 continue
         except subprocess.CalledProcessError:
             continue
         with target.open("rb") as file:
             checksum = hashlib.file_digest(file, "sha256").hexdigest()
-        records.append({"seek_seconds": time, "sha256": checksum,
+        seen.add(actual)
+        records.append({"seek_seconds": actual, "sha256": checksum,
                         "evidence_file": f"editorial-frames/{name}"})
     return records if len(records) > len(frames) else frames
 
