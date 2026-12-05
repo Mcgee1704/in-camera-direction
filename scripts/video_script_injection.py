@@ -476,6 +476,7 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
         command += ["-bf", "0"]
     command += [
         "-map", "0:a:0" if has_audio and not separate_audio else "1:a:0", "-af", audio_filter,
+        "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
         "-c:a", "pcm_s16le", str(output),
     ]

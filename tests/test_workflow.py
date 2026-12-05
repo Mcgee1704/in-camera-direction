@@ -235,20 +235,25 @@ class RenderTests(unittest.TestCase):
             for path, color in [(first, "red"), (second, "blue")]:
                 subprocess.run([
                     "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=160x90:d=1",
-                    "-c:v", "libx264", str(path),
+                    "-metadata:s:v:0", "handler_name=private-camera-marker",
+                    "-metadata", "comment=private-operator-marker", "-c:v", "libx264", str(path),
                 ], check=True)
+                self.assertIn(b"private-camera-marker", path.read_bytes())
             plan, output = folder / "plan.json", folder / "cut.mp4"
             subprocess.run([
                 sys.executable, str(CLI), "prepare", "--output", str(plan),
                 "--clip", str(first), "-", "--clip", str(second), "-",
             ], check=True)
             edit = json.loads(plan.read_text())
+            edit["delivery"] = {"version": 1, "output_size": [160, 90], "fps": 25}
             edit["segments"].reverse()
             plan.write_text(json.dumps(edit))
             subprocess.run([
                 sys.executable, str(CLI), "render", str(plan), "--output", str(output),
                 "--size", "160x90", "--fps", "25",
             ], check=True)
+            self.assertNotIn(b"private-camera-marker", output.read_bytes())
+            self.assertNotIn(b"private-operator-marker", output.read_bytes())
             for position, channel in [(0.25, 2), (1.25, 0)]:
                 rgb = subprocess.check_output([
                     "ffmpeg", "-v", "error", "-ss", str(position), "-i", str(output),
