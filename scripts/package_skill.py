@@ -22,7 +22,7 @@ RUNTIME = (
 
 
 def package(output, *, flat=False):
-    paths = sorted((*DOCUMENTS, *(f"scripts/{module}.py" for module in RUNTIME)))
+    paths = sorted((*DOCUMENTS, "examples/reframe_screw_contact.py", *(f"scripts/{module}.py" for module in RUNTIME)))
     files = [(entry, (ROOT / entry).read_bytes()) for entry in paths]
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb") as target, ZipFile(target, "w") as archive:

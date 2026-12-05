@@ -84,3 +84,15 @@ Source by Jiayun Zhang, Petr Byvshev and Yu Xiao, CC BY 4.0. [A video dataset fo
 A synthetic source contained a 1500 Hz marker during private source second 1–2, followed by an approved 440 Hz tone. A roll brought the private interval into the film. A further revision used it twice, at film seconds 2–3 and 5–6. The MCP review located both occurrences. In the middle 0.6 seconds of each occurrence the protected preview decoded to digital silence. The original marker measured −13.98 dBFS.
 
 The editor assigned a single approved 220 Hz room-tone donor on the source clock. In both occurrences of the reviewed film the donor measured −16.99 dBFS. The private marker measured below −134 dBFS in both measurement windows. The adjacent approved 440 Hz signal measured −16.99 dBFS. The negative control omitted the required replacement and the sound check rejected that export. This exercise uses known tones to measure the privacy decision across revisions.
+
+## Bit contact with a wood screw
+
+Run the example with the original Ogg file by Typicaltrip. It uses silent source seconds 2–10, projects the square view onto the front of a synthetic panorama, and runs the folder-to-first-cut workflow with reviewed observations. The program checks the original file digest and writes the source credit alongside the resulting film. [Source recording](https://commons.wikimedia.org/wiki/File:Screw-into-wood.ogg) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+
+```bash
+python3 examples/reframe_screw_contact.py Screw-into-wood.ogg work/screw-contact
+```
+
+The square 24 fps export contains 192 frames. In the overview, fingers steady the screw and withdraw. Sustained evidence of contact brings the frame in from 105.8° to 78.9° horizontal field of view at film second 5. An independent visual review at 5.5 and 7.5 seconds found the driver bit seated on the head, with the exposed thread and entry point in the wood visible. The operator's face and second hand are outside the source view. Gaze was unavailable. The example exercises framing from supplied contact observations. Automatic detection in a native workshop panorama remains open.
+
+A second editor received the verified workspace and the written German request “Zeig den Schraubenkopf eine halbe Sekunde früher groß. Anfang und Ende bleiben stehen.” Its revision rolled the camera change from frame index 120 to 108. Both 8-second films passed the export checks.
