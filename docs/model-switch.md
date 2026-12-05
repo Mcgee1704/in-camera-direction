@@ -1,11 +1,12 @@
 # Model switch
 
-Use the smallest available model that can finish one coherent work package. Measurements, timecode conversion, plan checks and rendering use deterministic tools. A lower-cost vision or text model can summarize a bounded set of frames or words. Choose a stronger model when an unresolved scene, audio boundary, story choice or revision changes the outcome. State the specific question and the evidence needed before switching.
+Use the smallest authorized model that can finish one coherent work package. Measurements, timecode conversion, plan checks and rendering use deterministic tools. A lower-cost vision or text model can summarize a bounded set of frames or words. Choose a stronger model when an unresolved scene, audio boundary, story choice or revision changes the outcome. State the specific question and the evidence needed before switching.
 
 ## Handoff between assistants
 
 Switch at a work-package boundary. Reuse the current editorial plan, verified timeline, accepted decisions and evidence instead of asking the new model to re-read the entire film. Provide the following in a compact handoff:
 
+- Device restrictions (including any prohibition on local inference), which evidence may leave the workspace and which recipients may receive it.
 - Creator brief, current task and the question that justified the switch.
 - Workspace-relative plan paths, version, clip IDs and exact source ranges. Include the latest preview timeline and verification result when they exist. For development work include the Git branch, commit and working-tree status.
 - Accepted picture and sound choices, pending questions and any audio that is still private or awaiting review.
