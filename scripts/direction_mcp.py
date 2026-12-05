@@ -436,6 +436,28 @@ def preview_transcripts(workspace, timeline, review):
         yield clip, transcript
 
 
+def verified_shared_locations(workspace, review, timeline, occurrences, timing):
+    clips = load_json(workspace / "preview-plan.json")["clips"]
+    approved = {key: merge_ranges(value.get("direction_review", {}).get("approved", []))
+                for key, value in clips.items()}
+    rows = {r["clip"]: r for r in inventory_sources(workspace / review["inventory"])}
+    root = (workspace / review["source_root"]).resolve()
+
+    @lru_cache(maxsize=None)
+    def audio_identity(clip):
+        source, _ = check_source(rows[clip], root)
+        command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-copyts", "-start_at_zero",
+                   "-protocol_whitelist", "file", "-format_whitelist", SOURCE_FORMATS,
+                   "-i", str(source), "-map", "0:a:0", "-af", source_clock_filter(48000),
+                   "-ac", "2", "-c:a", "pcm_f32le", "-f", "hash", "-hash", "sha256", "-"]
+        return subprocess.check_output(command, stderr=subprocess.DEVNULL).strip()
+
+    for hit in shared_phrase_locations(timeline, occurrences, approved, audio_identity):
+        for part in hit["source_parts"]:
+            part.update(timing[part["clip"]])
+        yield hit
+
+
 @server.tool()
 def find_preview_phrase(base: str, phrase: str, verify_shared_audio: bool = False) -> dict:
     """Locate an audible phrase. Set verify_shared_audio to check across reviewed synchronous camera cuts."""
@@ -462,32 +484,14 @@ def find_preview_phrase(base: str, phrase: str, verify_shared_audio: bool = Fals
     for location in locations:
         location.update(timing[location["clip"]])
     if verify_shared_audio and review.get("direction_audio_checked") and len(occurrences) > 1:
-        clips = load_json(workspace / "preview-plan.json")["clips"]
-        approved = {key: merge_ranges(value.get("direction_review", {}).get("approved", []))
-                    for key, value in clips.items()}
-        rows = {r["clip"]: r for r in inventory_sources(workspace / review["inventory"])}
-        root = (workspace / review["source_root"]).resolve()
-
-        @lru_cache(maxsize=None)
-        def audio_identity(clip):
-            source, _ = check_source(rows[clip], root)
-            command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-copyts", "-start_at_zero",
-                       "-protocol_whitelist", "file", "-format_whitelist", SOURCE_FORMATS,
-                       "-i", str(source), "-map", "0:a:0", "-af", source_clock_filter(48000),
-                       "-ac", "2", "-c:a", "pcm_f32le", "-f", "hash", "-hash", "sha256", "-"]
-            return subprocess.check_output(command, stderr=subprocess.DEVNULL).strip()
-
-        for hit in shared_phrase_locations(timeline, occurrences, approved, audio_identity):
-            for part in hit["source_parts"]:
-                part.update(timing[part["clip"]])
-            locations.append(hit)
+        locations.extend(verified_shared_locations(workspace, review, timeline, occurrences, timing))
         locations.sort(key=lambda hit: hit["film_seconds"])
     return {"matches": locations, "missing_transcripts": missing}
 
 
 @server.tool()
-def get_reviewed_dialogue(base: str) -> dict:
-    """Return transcript words wholly inside approved original sound in a sound-reviewed film, in film order."""
+def get_reviewed_dialogue(base: str, verify_shared_audio: bool = False) -> dict:
+    """Return approved dialogue in film order. Set verify_shared_audio to recover words split across synchronous cameras."""
     preview, timeline = reviewed_preview(base)
     workspace = preview.parent
     review = load_json(workspace / "review.json")
@@ -495,6 +499,7 @@ def get_reviewed_dialogue(base: str) -> dict:
         raise ValueError("Choose a workspace with reviewed original audio from export_reviewed_cut.")
     clips = load_json(workspace / "preview-plan.json")["clips"]
     labels, timing, missing = {}, {}, []
+    shared_labels = {}
     for clip, transcript in preview_transcripts(workspace, timeline, review):
         if transcript is None:
             missing.append(clip)
@@ -502,15 +507,28 @@ def get_reviewed_dialogue(base: str) -> dict:
         approved = merge_ranges(clips[clip].get("direction_review", {}).get("approved", []))
         timing[clip] = word_timing_metadata(transcript)
         words = {}
+        shared_words = {}
         for start, end, label in word_entries(transcript):
+            if verify_shared_audio:
+                shared_words.setdefault(((start, end),), []).append(label)
             if any(a <= start < end <= b for a, b in approved):
                 words.setdefault((start, end), []).append(label)
         labels[clip] = words
+        if verify_shared_audio:
+            shared_labels[clip] = shared_words
     words = []
     for location in locate_dialogue(timeline, labels):
         clip = location["clip"]
         for label in labels[clip][tuple(location["source_seconds"])]:
             words.append({**location, "word": label, **timing[clip]})
+    if len(shared_labels) > 1:
+        for location in verified_shared_locations(workspace, review, timeline, shared_labels, timing):
+            parts = location["source_parts"]
+            key = ((parts[0]["source_seconds"][0], parts[-1]["source_seconds"][1]),)
+            agreed = shared_labels[parts[0]["clip"]][key]
+            if all(shared_labels[p["clip"]][key] == agreed for p in parts):
+                words.extend({**location, "word": word} for word in agreed)
+        words.sort(key=lambda word: word["film_seconds"])
     return {"words": words, "missing_transcripts": missing}
 
 

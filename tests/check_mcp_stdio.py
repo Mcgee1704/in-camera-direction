@@ -316,6 +316,39 @@ async def check():
             exposed, = json.loads(dialogue.content[0].text)["words"]
             assert exposed["word"] == "Shown!" and exposed["source_seconds"] == [.31, .42]
             assert all(abs(a - b) < 1e-8 for a, b in zip(exposed["film_seconds"], [.06, .17]))
+            # A cut within a word can switch cameras while keeping one approved microphone.
+            pair = root / "paired-cameras"
+            pair.mkdir()
+            names = ["wide.mov", "close.mov"]
+            for name in names:
+                (pair / name).hardlink_to(original)
+            ids = ["clip-" + hashlib.sha256(name.encode()).hexdigest()[:16] for name in names]
+            workspace = root / "paired-cut"
+            word = {"word": "together", "start": .4, "end": .8}
+            created = await client.call_tool("first_cut", {"source": str(pair), "output": str(workspace),
+                "transcripts": {key: {"words": [word]} for key in ids}, "size": "160x90", "fps": 24,
+                "editorial_plan": {"version": 1, "summary": "Change camera during one word",
+                    "choices": [{"file": name, "start": a, "end": b, "reason": "Synchronous camera"}
+                                for name, a, b in zip(names, [.25, .625], [.625, 1])]}})
+            assert not created.isError, created.content
+            delivered = root / "paired-export"
+            exported = await client.call_tool("export_reviewed_cut", {"base": str(workspace),
+                "output": str(delivered), "parent_preview_sha256": hashlib.sha256(
+                    (workspace / "preview-plan.json").read_bytes()).hexdigest(),
+                "sound_reviews": {key: {"direction_review": {"approved": [[.25, 1]]}} for key in ids}})
+            assert not exported.isError, exported.content
+            lookup = {"base": str(delivered), "verify_shared_audio": True}
+            spoken = await client.call_tool("get_reviewed_dialogue", lookup)
+            recovered, = json.loads(spoken.content[0].text)["words"]
+            assert recovered["word"] == "together"
+            assert [part["clip"] for part in recovered["source_parts"]] == ids
+            directory = delivered / json.loads((delivered / "review.json").read_bytes())["transcripts"]
+            path = directory / (ids[1] + ".json")
+            transcript = json.loads(path.read_bytes())
+            transcript["words"][0]["word"] = "disputed"
+            path.write_text(json.dumps(transcript))
+            disputed = await client.call_tool("get_reviewed_dialogue", lookup)
+            assert json.loads(disputed.content[0].text)["words"] == []
             with original.open("ab") as modified:
                 modified.write(b"x")
             changed = await client.call_tool("get_source_audio", interval)
