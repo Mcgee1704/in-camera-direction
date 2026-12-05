@@ -34,6 +34,7 @@ from video_script_injection import timed_words, tokens, word_entries
 from sphere_reframe import compile_reframe
 
 
+SOURCE_FORMATS = "mov,matroska,webm,avi,mpeg,mpegts"
 ROOT = Path(__file__).resolve().parents[1]
 server = FastMCP("In-Camera Direction")
 
@@ -117,6 +118,30 @@ def get_source_sample(inventory: str, clip: str, sample: int) -> list[TextConten
 
 
 @server.tool(structured_output=False)
+def get_source_frame(source: str, inventory: str, clip: str, start_seconds: float,
+                     end_seconds: float) -> list[TextContent | ImageContent]:
+    """Return the first original picture in the approved interval [start_seconds, end_seconds).
+    Source is the footage directory used for the inventory. The JPEG fits within 640 × 640 pixels."""
+    row = next((item for item in inventory_sources(inventory) if item.get("clip") == clip), None)
+    if not row or row.get("status") != "ready":
+        raise ValueError("Choose a ready clip from get_source_catalog.")
+    if not 0 <= start_seconds < end_seconds <= row["duration_seconds"]:
+        raise ValueError("Choose a source interval within the inventoried clip.")
+    path, _ = check_source(row, Path(source).resolve(strict=True))
+    _, video, _ = probe_media(path, format_whitelist=SOURCE_FORMATS)
+    frame = sample_jpeg(path, video["index"], start_seconds, "scale=640:640:force_original_aspect_ratio=decrease",
+                        3, end_seconds=end_seconds, time_base=video["time_base"], format_whitelist=SOURCE_FORMATS)
+    if frame is None:
+        raise ValueError("No source picture in the selected interval.")
+    data, actual = frame
+    label = {"clip": clip, "source_range": [start_seconds, end_seconds], "source_frame_seconds": actual}
+    if "sha256" in row:
+        label["source_hash"] = row["sha256"]
+    return [TextContent(type="text", text=json.dumps(label)),
+            ImageContent(type="image", mimeType="image/jpeg", data=base64.b64encode(data).decode("ascii"))]
+
+
+@server.tool(structured_output=False)
 def get_source_audio(source: str, inventory: str, clip: str, start_seconds: float,
                      end_seconds: float) -> list[TextContent | AudioContent]:
     """Return a creator-approved original audio excerpt for this client, up to ten seconds in source time."""
@@ -136,16 +161,15 @@ def get_source_audio(source: str, inventory: str, clip: str, start_seconds: floa
     seek = max(0, first // rate - 1)
     # A video-keyframe seek can discard earlier microphone packets in Matroska.
     # Decode from the container origin while the preroll precedes the first picture.
-    formats = "mov,matroska,webm,avi,mpeg,mpegts"
     if seek:
-        _, video, _ = probe_media(path, format_whitelist=formats)
+        _, video, _ = probe_media(path, format_whitelist=SOURCE_FORMATS)
         if seek < video.get("start_offset_seconds", 0):
             seek = 0
     seek_args = ["-ss", str(seek)] if seek else []
     offset = seek * rate
     result = subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", *seek_args, "-protocol_whitelist", "file",
-        "-format_whitelist", formats, "-i", str(path),
+        "-format_whitelist", SOURCE_FORMATS, "-i", str(path),
         "-map", "0:a:0", "-vn", "-af",
         f"aresample={rate}:async=1:first_pts=0,atrim=start_sample={first-offset}:end_sample={last-offset}",
         "-ac", "2", "-f", "s16le", "pipe:1",

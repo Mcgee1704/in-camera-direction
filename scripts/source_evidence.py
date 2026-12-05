@@ -131,11 +131,12 @@ def inventory_row(source, root, include_hash):
     return row
 
 
-def sample_jpeg(source, stream, seek, filters, quality, *, end_seconds=None, time_base=None):
+def sample_jpeg(source, stream, seek, filters, quality, *, end_seconds=None, time_base=None, format_whitelist=None):
     """Return a projected JPEG and its input frame's container-relative time."""
     # Keep a short preroll to reconstruct transport-stream pictures after a seek.
     preroll = max(0, seek - 5)
     seek_options = ["-ss", f"{preroll:.6f}"] if preroll else []
+    formats = ["-format_whitelist", format_whitelist] if format_whitelist else []
     select = f"trim=start={seek:.6f}"
     if end_seconds is not None:
         tick = Fraction(time_base)
@@ -147,7 +148,7 @@ def sample_jpeg(source, stream, seek, filters, quality, *, end_seconds=None, tim
     graph = f"[0:{stream}]{select},trim=end_frame=1,showinfo,{filters}[out]"
     result = subprocess.run(
         ["ffmpeg", "-v", "info", "-hide_banner", "-nostats", "-nostdin", "-copyts", "-start_at_zero",
-         *seek_options, "-protocol_whitelist", "file", "-i", str(source),
+         *seek_options, "-protocol_whitelist", "file", *formats, "-i", str(source),
          "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[out]", "-frames:v", "1",
          "-fps_mode", "passthrough", "-an", "-sn", "-dn", "-map_metadata", "-1",
          "-q:v", str(quality), "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"],

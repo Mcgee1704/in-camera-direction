@@ -133,6 +133,19 @@ async def check():
             assert json.loads(label.text)["source_seconds"] == source["sample_seconds"][2]
             sample = json.loads(Path(inventory).read_bytes())["sources"][0]["frames"][2]
             assert base64.b64decode(image.data) == (Path(inventory).parent / sample["file"]).read_bytes()
+            request_frame = {"source": str(footage), "inventory": inventory, "clip": source["clip"],
+                             "start_seconds": .49, "end_seconds": .51}
+            frame = await client.call_tool("get_source_frame", request_frame)
+            assert not frame.isError and [item.type for item in frame.content] == ["text", "image"]
+            assert json.loads(frame.content[0].text) == {"clip": source["clip"], "source_range": [.49, .51],
+                "source_frame_seconds": .5, "source_hash": source["sha256"]}
+            ref = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(footage / "demo.mp4"), "-an",
+                "-vf", r"select=eq(n\,12),scale=640:640:force_original_aspect_ratio=decrease",
+                "-frames:v", "1", "-q:v", "3", "-c:v", "mjpeg", "-f", "image2pipe", "-"])
+            assert base64.b64decode(frame.content[1].data) == ref
+            for invalid in ({"clip": "missing"}, {"end_seconds": .5}, {"end_seconds": 2.01}):
+                empty_frame = await client.call_tool("get_source_frame", {**request_frame, **invalid})
+                assert empty_frame.isError and all(item.type == "text" for item in empty_frame.content)
             empty = await client.call_tool("get_source_catalog", {"inventory": inventory, "offset": 1})
             assert not json.loads(empty.content[0].text)["sources"]
             invalid = await client.call_tool("get_source_sample", {"inventory": inventory,
@@ -230,6 +243,8 @@ async def check():
                 modified.write(b"x")
             changed = await client.call_tool("get_source_audio", interval)
             assert changed.isError and "source changed" in changed.content[0].text
+            changed_frame = await client.call_tool("get_source_frame", interval)
+            assert changed_frame.isError and "source changed" in changed_frame.content[0].text
             inline = root / "inline-first"
             choice = {"file": "demo.mp4", "start": .5, "end": 1.5, "reason": "Keep the middle second."}
             decision = {"version": 1, "summary": "Show one second of motion.", "choices": [choice]}
