@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
+from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_evidence, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -140,6 +140,34 @@ class ChoiceTests(unittest.TestCase):
         self.assertAlmostEqual(fits[1], 1)
         self.assertLess(fits[0], .3)
         self.assertLess(fits[2], .6)
+
+    def test_depth_between_samples_can_reverse_the_framing_decision(self):
+        screw = {**SCREW, "y": .5, "depth": [.4, 2]}
+        gaze = {"origin": [.35, 0, .94], "head": [-1, 0, 0]}
+        rows = [window(i, [TABLE, screw], gaze=gaze) for i in range(4)]
+        choice = decisions(plan(rows))[-1]
+        self.assertEqual((choice["layout"], choice["target_regions"]), ("overview", ["table"]))
+        trace = choice["worksite_evidence"]
+        self.assertLess(max(trace["gaze_fit"]), .3)
+        self.assertEqual(trace["gaze_fit_bounds"][1], 1)
+        screw["depth"] = [.9, .98]
+        self.assertEqual(decisions(plan(rows))[-1]["layout"], "detail")
+
+    def test_continuous_gaze_bounds_cover_each_visible_ray_and_an_interior_minimum(self):
+        ray = direction(0, 0)
+        gaze = {"origin": [.35, 0, .94], "head": [1, 0, 0]}
+        for extra in ([], [direction(12, 5), direction(-8, 16)]):
+            target = {"depth": [.4, 2], "rays": extra}
+            _, (lower, upper) = gaze_evidence(ray, target, gaze, 60)
+            for i in range(101):
+                d = .4 + 1.6 * i / 100
+                score_at_depth = gaze_fit(ray, {**target, "depth": [d, d]}, gaze, 60)[0]
+                self.assertLessEqual(lower, score_at_depth + 1e-12)
+                self.assertGreaterEqual(upper + 1e-12, score_at_depth)
+            if not extra:
+                self.assertAlmostEqual(lower, math.exp(-4.5))
+        _, bounds = gaze_evidence(ray, {"depth": [.5, 2]}, {"origin": [0, 0, 1], "head": ray}, 10)
+        self.assertEqual(bounds, (0, 1))
 
     def test_eye_midpoint_and_contact_point_are_independent_of_framing_bounds(self):
         eye = {"tile": 1, "x": .5, "y": .5}

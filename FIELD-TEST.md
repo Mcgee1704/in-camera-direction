@@ -143,3 +143,9 @@ The restored opening contained the original 141 frames, followed by all 220 fram
 ### Compare privacy decisions across versions
 
 A synthetic workshop take had two spoken direction cues at source seconds [1, 2) and [3, 4). In a deliberately inconsistent branch, the transcript missed the second cue and its audio was selected as room tone for the first cue. The branch's own reviewed export passed. Comparing its plan with the earlier protected version located both uses of the second cue: room tone at film seconds [1, 2) and original sound at [3, 4). The 2700 Hz source marker measured −17.90 and −17.91 dBFS inside those windows in the decoded film. In the version using reviewed room tone from source second 6, both measurements fell below −130 dBFS and the comparison found no reused protected interval. These measurements use test markers and synthetic speech.
+
+### A gaze alignment between sampled depths
+
+An eight-second A/B test used the existing synthetic panorama of Typicaltrip's screw-driving footage. Both renders used the same tool contact box, imagery and timing. The eye origin was placed 0.35 m to the side of the target ray and 0.94 m along it. An illustrative head direction intersected the ray at 0.94 m. These coordinates exercised the decision logic and were not measured from the recording.
+
+With an assumed range of 0.4–2 m, gaze agreement at the three representative distances was 0.0171, 0.1873 and 0.0016. Agreement reached 1 at an interior distance. The planner stayed wide. With the range narrowed to 0.90–0.98 m, agreement stayed between 0.9483 and 1, and sustained contact led to a detail shot. Both exports passed at 192 frames and 24 fps. [Original footage and attribution](https://commons.wikimedia.org/wiki/File:Screw-into-wood.ogg)

@@ -136,26 +136,54 @@ def vector(values):
     return values
 
 
-def gaze_fit(ray, target, gaze, sigma):
-    """Compare head/eye direction with visible points across plausible depths."""
+def gaze_evidence(ray, target, gaze, sigma):
+    """Return three representative scores and conservative bounds over the full depth interval."""
     if not gaze:
-        return (0.0, 0.0, 0.0)
+        return (0.0, 0.0, 0.0), (0.0, 0.0)
     origin = vector(gaze.get("origin", [0, 0, 0]))
     eye = gaze.get("eyes")
-    look = vector(eye if eye and gaze.get("eye_confidence", 0) >= .7 else gaze["head"])
-    points = [ray, *(unit(vector(point)) for point in target.get("rays", []))]
+    look = unit(vector(eye if eye and gaze.get("eye_confidence", 0) >= .7 else gaze["head"]))
+    points = [unit(ray), *(unit(vector(point)) for point in target.get("rays", []))]
     depths = target.get("depth", [])
     if depths and (len(depths) != 2 or not 0 < depths[0] <= depths[1] < math.inf):
         raise ValueError("Depth must contain increasing positive distances")
     if not depths and any(origin):
-        return (0.0, 0.0, 0.0)
-    fits = []
-    samples = (depths[0], sum(depths) / 2, depths[1]) if depths else (1, 1, 1)
-    for depth in samples:
-        error = min(angle(look, tuple(depth * value - eye_axis for value, eye_axis in zip(point, origin)))
-                    for point in points)
-        fits.append(math.exp(-.5 * (error / sigma) ** 2))
-    return tuple(fits)
+        return (0.0, 0.0, 0.0), (0.0, 0.0)
+    low, high = depths or (1, 1)
+    middle = low + (high - low) / 2
+    samples = [0.0] * 3
+    lower_halves = [0.0, 0.0]
+    upper = 0.0
+    for point in points:
+        def fit(depth):
+            offset = tuple(depth * v - o for v, o in zip(point, origin))
+            return math.exp(-.5 * (angle(look, offset) / sigma) ** 2)
+
+        scores = [fit(d) for d in (low, middle, high)]
+        samples = list(map(max, samples, scores))
+        # Write the eye-to-point vector as (d - along) * ray + lateral.
+        # Its angle with the gaze has at most one stationary point off the ray axis.
+        along = sum(o * v for o, v in zip(origin, point))
+        lateral = [along * v - o for o, v in zip(origin, point)]
+        projection = sum(g * v for g, v in zip(look, lateral))
+        norm_sq = sum(v * v for v in lateral)
+        stationary = None
+        if projection:
+            stationary = along + sum(g * v for g, v in zip(look, point)) * norm_sq / projection
+        for i, (start, end) in enumerate(((low, middle), (middle, high))):
+            values = scores[i:i + 2]
+            if stationary is not None and start < stationary < end:
+                values.append(fit(stationary))
+            if start <= along <= end and math.sqrt(norm_sq) <= 1e-12:
+                # At the estimated eye position the direction is undefined.
+                values.extend((0.0, 1.0))
+            lower_halves[i] = max(lower_halves[i], min(values))
+            upper = max(upper, max(values))
+    return tuple(samples), (min(lower_halves), upper)
+
+
+def gaze_fit(ray, target, gaze, sigma):
+    return gaze_evidence(ray, target, gaze, sigma)[0]
 
 
 def visual_sample(source, stream, time):
@@ -414,13 +442,13 @@ def observed_targets(window, sigma=20, eye_distance=1):
         if "contact_point" in item:
             contact_ray = tile_ray(item["contact_point"])
             # The hand/tool bounds control framing. The observed junction controls gaze agreement.
-            fits = gaze_fit(contact_ray, {**geometry, "rays": []}, gaze, sigma)
+            fits, bounds = gaze_evidence(contact_ray, {**geometry, "rays": []}, gaze, sigma)
         else:
-            fits = gaze_fit(ray, geometry, gaze, sigma)
+            fits, bounds = gaze_evidence(ray, geometry, gaze, sigma)
         fit = sum(fits) / len(fits)
         if "pointing" in window and item["kind"] in ("object", "label"):
             pointing = window["pointing"]
-            aligned = gaze_fit(ray, geometry, {"head": pointing["direction"],
+            _, aligned = gaze_evidence(ray, geometry, {"head": pointing["direction"],
                                                "origin": pointing.get("origin", [0, 0, 0])}, sigma)
             support = min(aligned)
             if gaze:
@@ -431,7 +459,7 @@ def observed_targets(window, sigma=20, eye_distance=1):
             raise ValueError("Target span must be an angle within 0–150 degrees")
         measured = {key: score(item.get(key, 0)) for key in SIGNALS}
         targets[ident] = {**measured, "kind": item["kind"], "ray": ray, "depth": geometry.get("depth"),
-                          "span": span, "gaze": fit, "gaze_samples": fits}
+                          "span": span, "gaze": fit, "gaze_samples": fits, "gaze_bounds": bounds}
     return targets
 
 
@@ -567,7 +595,8 @@ class Framing:
             leading = targets[best[0]]
             self.worksite_evidence = {"target": best[0], "contact": leading["contact"],
                                       "visibility": leading["visibility"],
-                                      "gaze_fit": [round(value, 4) for value in leading["gaze_samples"]]}
+                                      "gaze_fit": [round(value, 4) for value in leading["gaze_samples"]],
+                                      "gaze_fit_bounds": [round(value, 4) for value in leading["gaze_bounds"]]}
             if leading["depth"]:
                 low, high = leading["depth"]
                 self.worksite_evidence["depth_metres"] = [low, (low + high) / 2, high]
@@ -599,17 +628,17 @@ class Framing:
             else:
                 reason = "leading target has not held long enough"
             return "overview", area_ids, [wide], reason, .25
-        def depth_score(candidate, depth):
+        def depth_score(candidate, bound):
             observed = targets[candidate]
             return self.smoothed[candidate] + .24 * observed["visibility"] * (
-                observed["gaze_samples"][depth] - observed["gaze"])
+                observed["gaze_bounds"][bound] - observed["gaze"])
 
         if not self.lock and ident in targets:
-            lowest = min(depth_score(ident, depth) for depth in range(3))
-            can_change_target = any(max(depth_score(candidate, depth) for depth in range(3)) > lowest
+            lowest = depth_score(ident, 0)
+            can_change_target = any(depth_score(candidate, 1) > lowest
                                     for candidate in best if candidate != ident)
-            if can_change_target or max(target["gaze_samples"]) - min(target["gaze_samples"]) > .45:
-                return "overview", [ident], [view(area or target, wide=True, aspect=self.aspect)], "depth changes gaze agreement", .35
+            if can_change_target or target["gaze_bounds"][1] - target["gaze_bounds"][0] > .45:
+                return "overview", area_ids or [ident], [wide if area else view(target, wide=True, aspect=self.aspect)], "depth changes gaze agreement", .35
         self.supported_until = end + .9
         if target["kind"] == "label":
             corner = window.get("inset_corner")
