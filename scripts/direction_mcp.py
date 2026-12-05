@@ -26,6 +26,7 @@ from dialogue_edges import locate_dialogue, review_dialogue_edges
 from direction_audio_review import validate_direction_audio_review
 from first_cut import withheld_in_segments
 from folder_draft import check_source, load_json
+from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
 from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript
 from video_script_injection import timed_words, tokens
@@ -51,7 +52,15 @@ def direction_editor() -> str:
     """Load the portable editor role and skill for this session."""
     role = (ROOT / "agents/direction-editor.md").read_text(encoding="utf-8")
     skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-    return role + "\n\n" + skill
+    sections = [role, skill]
+    if local_ai_disabled():
+        sections.insert(0, "Local AI is disabled on this editing computer. "
+                        "Use the authorized assistant for interpretation. For a spoken revision, "
+                        "retrieve the approved request with get_revision_audio, inspect get_revision_context "
+                        "and submit decisions with revise_cut. For 360 footage, inspect get_panorama_sample "
+                        "and pass your observations or editorial_plan to first_cut. "
+                        "Python and FFmpeg can inventory, render and verify here.")
+    return "\n\n".join(sections)
 
 
 @server.tool()
@@ -555,6 +564,9 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
 def revise_cut_from_voice(base: str, request_audio: str, output: str, local_model: str,
                           language: str | None = None, speech_model: str = "small") -> str:
     """Transcribe a recorded change request and render its revision into a fresh server workspace."""
+    if local_ai_disabled():
+        raise ValueError("Local AI is disabled. Use get_revision_audio and get_revision_context, "
+                         "then submit the assistant’s decisions with revise_cut.")
     provider = os.environ.get("IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER")
     if not provider or not Path(provider).is_absolute() or not Path(provider).is_file():
         raise ValueError("Configure IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER with the absolute path "

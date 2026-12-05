@@ -45,12 +45,12 @@ async def check():
                                   "start_seconds": 0, "end_seconds": 3, "note": "private direction"}]}).encode()
             (parent / "timeline.json").write_bytes(timeline)
             voice_output = root / "voice-revision"
-            missing_provider = await client.call_tool("revise_cut_from_voice", {
+            blocked_voice = await client.call_tool("revise_cut_from_voice", {
                 "base": str(parent), "request_audio": str(root / "feedback.wav"),
                 "local_model": "local:small", "output": str(voice_output),
             })
-            assert missing_provider.isError and not voice_output.exists()
-            assert "IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER" in missing_provider.content[0].text
+            assert blocked_voice.isError and not voice_output.exists()
+            assert "get_revision_audio" in blocked_voice.content[0].text and "Local AI is disabled" in blocked_voice.content[0].text
             blocked = await client.call_tool("first_cut", {"source": str(root / "absent"),
                 "vision_model": "test", "output": str(root / "blocked")})
             assert blocked.isError and "Local AI is disabled" in blocked.content[0].text
@@ -385,7 +385,16 @@ async def check():
             outside = await client.call_tool("get_preview_frame", {"base": str(revised), "frame": 36})
             assert outside.isError
             prompt = await client.get_prompt("direction_editor")
-            assert "Act as the editor" in prompt.messages[0].content.text
+            instructions = prompt.messages[0].content.text
+            assert instructions.startswith("Local AI is disabled") and "Act as the editor" in instructions
+            setting.unlink()
+            portable = await client.get_prompt("direction_editor")
+            assert not portable.messages[0].content.text.startswith("Local AI is disabled")
+            unconfigured = await client.call_tool("revise_cut_from_voice", {
+                "base": str(parent), "request_audio": str(root / "feedback.wav"),
+                "local_model": "test", "output": str(voice_output)})
+            assert unconfigured.isError and "IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER" in unconfigured.content[0].text
+            assert not voice_output.exists()
             result = await client.call_tool(
                 "inspect_footage", {"source": str(root / "absent"), "output": str(root / "evidence")}
             )
