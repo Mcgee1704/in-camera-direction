@@ -143,6 +143,18 @@ async def check():
                                                                   "output": str(root / "catalog-evidence")})
             assert not inspection.isError, inspection.content
             inventory = inspection.content[0].text
+            received = root / "received"
+            received.mkdir()
+            original = (footage / "demo.mp4").read_bytes()
+            renamed = received / "take.bin"
+            renamed.write_bytes(bytes(len(original)))
+            restored = root / "restored"
+            transfer = {"inventory": inventory, "candidates": str(received), "output": str(restored)}
+            rejected = await client.call_tool("restore_sources", transfer)
+            assert rejected.isError and not restored.exists()
+            renamed.write_bytes(original)
+            accepted = await client.call_tool("restore_sources", transfer)
+            assert not accepted.isError and (restored / "demo.mp4").read_bytes() == original
             result = await client.call_tool("get_source_catalog", {"inventory": inventory, "limit": 1})
             catalog = json.loads(result.content[0].text)
             source, = catalog["sources"]

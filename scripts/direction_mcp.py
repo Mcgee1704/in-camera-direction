@@ -73,6 +73,13 @@ def inspect_footage(source: str, output: str) -> str:
     return run_edit("inspect", source, "--output", output, "--hash")
 
 
+@server.tool()
+def restore_sources(inventory: str, candidates: str, output: str) -> str:
+    """Copy SHA-256 matched originals from an approved search directory into a fresh media folder.
+    Place output at the original relative location expected by the transferred edit workspace."""
+    return run_edit("restore-sources", inventory, candidates, "--output", output)
+
+
 def inventory_sources(inventory):
     location = Path(inventory)
     if location.name != "inventory.json":
