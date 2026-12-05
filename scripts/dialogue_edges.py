@@ -68,3 +68,36 @@ def review_dialogue_edges(timeline, transcripts, read):
     return {"possible_word_cuts": sorted(findings, key=lambda x: x["output_frame"]),
             "trailing_ellipsis": sorted(trailing, key=lambda x: x["output_frame"]),
             "missing_transcripts": sorted(missing)}
+
+def locate_dialogue(timeline, matches):
+    """Map whole source phrases through consecutive audible segments of the rendered cut."""
+    groups = []
+    for shot in timeline["segments"]:
+        audio = shot["audio"]
+        if audio["source"] != "original":
+            continue
+        first, last = shot["source_range"]
+        if "film_samples" in audio:
+            begin, end = (sample / timeline["audio_sample_rate"] for sample in audio["film_samples"])
+        else:
+            begin, end = shot["start_seconds"], shot["end_seconds"]
+        last = min(last, first + end - begin)
+        offset = begin - first
+        spans = [*audio["mute_source_ranges"], *audio["ambience_source_ranges"]]
+        for left, right in sorted(spans) + [(last, last)]:
+            stop = min(left, last)
+            if first < stop:
+                if (groups and groups[-1][0] == shot["clip"]
+                        and abs(groups[-1][2] - first) < 1e-8
+                        and abs(groups[-1][3] - offset) < 1e-8):
+                    groups[-1][2] = stop
+                else:
+                    groups.append([shot["clip"], first, stop, offset])
+            first = max(first, right)
+    found = []
+    for clip, start, end, offset in groups:
+        for first, last in matches.get(clip, []):
+            if start <= first < last <= end + 1e-9:
+                found.append({"clip": clip, "source_seconds": [first, last],
+                              "film_seconds": [first + offset, last + offset]})
+    return sorted(found, key=lambda item: item["film_seconds"])

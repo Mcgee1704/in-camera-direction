@@ -3,10 +3,22 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.dialogue_edges import review_dialogue_edges
+from scripts.dialogue_edges import locate_dialogue, review_dialogue_edges
 
 
 class DialogueEdgesTests(unittest.TestCase):
+    def test_phrase_crossing_camera_cuts_repeated_with_muted_audio(self):
+        def shot(start, end, at, **changes):
+            audio = {"source": "original", "mute_source_ranges": [], "ambience_source_ranges": [],
+                     "film_samples": [round(at * 48000), round((at + end - start) * 48000)], **changes}
+            return {"clip": "a", "source_range": [start, end], "audio": audio}
+
+        timeline = {"audio_sample_rate": 48000, "segments": [
+            shot(4, 5, 0), shot(5, 6, 1), shot(4, 6, 2, mute_source_ranges=[[4.9, 5.1]]),
+            shot(4, 6, 4, ambience_source_ranges=[[5, 5.25]]), shot(4, 6, 6)]}
+        results = locate_dialogue(timeline, {"a": [(4.75, 5.25)]})
+        self.assertEqual([item["film_seconds"] for item in results], [[.75, 1.25], [6.75, 7.25]])
+
     def test_ellipsis_before_omitted_reply_is_an_editorial_cue(self):
         audio = {"source": "original", "mute_source_ranges": [], "ambience_source_ranges": []}
         shot = {"clip": "actor", "source_range": [9, 15], "start_frame": 0, "end_frame": 180, "audio": audio}

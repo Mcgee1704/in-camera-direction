@@ -22,12 +22,13 @@ from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from audio_comparison import compare_audio_protection as compare_protection
 from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
-from dialogue_edges import review_dialogue_edges
+from dialogue_edges import locate_dialogue, review_dialogue_edges
 from direction_audio_review import validate_direction_audio_review
 from first_cut import withheld_in_segments
 from folder_draft import check_source, load_json
 from revise_cut import rebase_sources, revision_context
-from source_evidence import NATIVE_360_EXTENSIONS, probe_media
+from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript
+from video_script_injection import timed_words, tokens
 from sphere_reframe import compile_reframe
 
 
@@ -279,6 +280,34 @@ def reviewed_preview(base: str):
 def compare_audio_protection(reference: str, candidate: str) -> dict:
     """Find previously muted or replaced source ranges used as original audio or room tone in another cut."""
     return compare_protection(Path(reference), Path(candidate))
+
+
+@server.tool()
+def find_preview_phrase(base: str, phrase: str) -> dict:
+    """Locate an approved exact phrase in the cut's original dialogue. Return times without transcript text."""
+    preview, timeline = reviewed_preview(base)
+    workspace = preview.parent
+    query = tokens(phrase)
+    if not query:
+        raise ValueError("Supply a phrase containing words.")
+    review = load_json(workspace / "review.json")
+    inventory = (workspace / review["inventory"]).resolve()
+    rows = {row["clip"]: row for row in load_json(inventory)["sources"]}
+    directory = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
+                 else inventory.parent.parent / "transcripts")
+    source_root = (workspace / review["source_root"]).resolve()
+    matches, missing = {}, []
+    for clip in dict.fromkeys(s["clip"] for s in timeline["segments"] if s["audio"]["source"] == "original"):
+        path = directory / f"{clip}.json"
+        if path.parent != directory or path.is_symlink() or not path.is_file():
+            missing.append(clip)
+            continue
+        source, _ = check_source(rows[clip], source_root)
+        words = list(timed_words(read_source_transcript(path, source, rows[clip].get("sha256"))))
+        labels = [word[0] for word in words]
+        matches[clip] = [(words[i][1], max(word[2] for word in words[i:i + len(query)]))
+                         for i, label in enumerate(labels) if label == query[0] and labels[i:i + len(query)] == query]
+    return {"matches": locate_dialogue(timeline, matches), "missing_transcripts": missing}
 
 
 @server.tool()

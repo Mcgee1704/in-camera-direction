@@ -187,6 +187,8 @@ async def check():
             handoff = json.loads(boundaries.content[0].text)
             assert handoff["direction_notes"] == {clip_id: [{"index": 0, "status": "closed", "start": .5, "end": .75}]}
             assert handoff["parent_preview_sha256"] == review_args["parent_preview_sha256"]
+            hidden = await client.call_tool("find_preview_phrase", {"base": str(sound_cut), "phrase": "editor-only"})
+            assert not hidden.isError and json.loads(hidden.content[0].text) == {"matches": [], "missing_transcripts": []}
             selection = {"mute": [[.5, .75]], "direction_review": {"approved": [[.25, .5], [.75, 1.25]]}}
             missing = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
             assert missing.isError and "full ambience replacement" in missing.content[0].text
