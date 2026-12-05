@@ -52,6 +52,8 @@ Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. Th
 
 The prototype detects complete spoken cue pairs and uses a nearby quiet pause to cover the end of the last word. It can also infer the end of an open note when a supported German or English viewer-facing phrase follows a complete sentence and a clear pause. It records the result in a versioned JSON edit plan. An editing agent interprets the notes, chooses and orders shots, and checks the first cut. Ambiguous note boundaries stay open for review. Scene association and camera-gesture interpretation still need validation on real recordings. See the [field test](FIELD-TEST.md) and the [editorial workflow](EDITORIAL-WORKFLOW.md) for source checks, dialogue review, finishing and delivery.
 
+Replay the [German park vlog handoff](examples/parkvlog/README.md) to render a first cut from three takes, apply Gemini’s recorded response to a spoken revision request, and check both exports.
+
 See the [reproducible first cut](docs/synthetic-example.md) for a side-by-side edit with spherical reframing and measurable ambience repair. The [mixed direction example](docs/mixed-direction-example.md) keeps a spoken fact between two removed production lines using one mixed track. The [render plan](docs/render-plan.md) documents the local fields and checks.
 
 For stitched panoramas, [automatic 360 framing](docs/auto-reframing.md) can build a reviewable edit plan from perspective samples, timed speech and camera-relative scene evidence. It supports overview, detail, split screen and a reading inset.

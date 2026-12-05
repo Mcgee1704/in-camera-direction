@@ -1,0 +1,26 @@
+{
+  "parent_timeline_sha256": "47e3e7b6b3f34376c7d6cb164ab3df07a89d3e6464f1a5c14eb64706d35cb535",
+  "parent_preview_sha256": "11a5652de14e8d4a9645b5f7aa56f26dfe81c8ed8d6cc79bc2b4bd8862aab07d",
+  "version": 1,
+  "request": "Schwarze Bildecken entfernen und einen festen Bildausschnitt beibehalten.",
+  "segments": [
+    {
+      "from": 0,
+      "effects": [
+        {
+          "type": "crop",
+          "zoom": 1.09
+        }
+      ]
+    },
+    {
+      "from": 1,
+      "effects": [
+        {
+          "type": "crop",
+          "zoom": 1.09
+        }
+      ]
+    }
+  ]
+}
