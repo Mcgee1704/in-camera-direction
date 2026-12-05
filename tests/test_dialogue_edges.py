@@ -61,6 +61,12 @@ class DialogueEdgesTests(unittest.TestCase):
             self.assertEqual(review()["possible_word_cuts"], [
                 {"clip": "actor", "segment_index": 1, "edge": "start", "output_frame": 48,
                  "source_seconds": 2, "word_range": [1.8, 2.2]}])
+            transcript = json.loads((folder / "actor.json").read_text())
+            for method in ("sentence_interpolation", "word_alignment", "manual", "private production note"):
+                transcript["word_timing_method"] = method
+                (folder / "actor.json").write_text(json.dumps(transcript))
+                finding, = review()["possible_word_cuts"]
+                self.assertEqual(finding.get("word_timing_method"), None if method.startswith("private") else method)
             right["audio"]["ambience_source_ranges"] = [[2, 2.5]]
             self.assertEqual(review()["possible_word_cuts"], [])
             (folder / "actor.json").unlink()

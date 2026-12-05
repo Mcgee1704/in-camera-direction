@@ -4,6 +4,14 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 
 
+def word_timing_metadata(transcript):
+    """Expose only recognized timing methods from an authorized transcript."""
+    method = transcript.get("word_timing_method")
+    if method in ("sentence_interpolation", "word_alignment", "manual"):
+        return {"word_timing_method": method}
+    return {}
+
+
 def audible_edge(segment, side):
     audio = segment["audio"]
     if audio["source"] != "original":
@@ -40,7 +48,9 @@ def review_dialogue_edges(timeline, transcripts, read):
             continue
         candidates.sort()
         times = [entry[0] for entry in candidates]
-        words = read(path)["words"]
+        transcript = read(path)
+        timing = word_timing_metadata(transcript)
+        words = transcript["words"]
         for index, word in enumerate(words):
             start, end = float(word["start"]), float(word["end"])
             first = bisect_right(times, start + tolerance)
@@ -48,7 +58,7 @@ def review_dialogue_edges(timeline, transcripts, read):
             for point, i, side, frame in candidates[first:last]:
                 findings.append({"clip": clip, "segment_index": i, "edge": "end" if side else "start",
                                  "output_frame": frame, "source_seconds": point,
-                                 "word_range": [start, end]})
+                                 "word_range": [start, end], **timing})
             # A cut on an ellipsis can leave a reply hanging even when every word is intact.
             if index + 1 == len(words) or not word["word"].rstrip().endswith(("…", "...")):
                 continue
@@ -64,7 +74,7 @@ def review_dialogue_edges(timeline, transcripts, read):
                        (*audio["mute_source_ranges"], *audio["ambience_source_ranges"])):
                     continue
                 trailing.append({"clip": clip, "segment_index": i, "output_frame": frame,
-                                 "source_seconds": point, "word_range": [start, end]})
+                                 "source_seconds": point, "word_range": [start, end], **timing})
     return {"possible_word_cuts": sorted(findings, key=lambda x: x["output_frame"]),
             "trailing_ellipsis": sorted(trailing, key=lambda x: x["output_frame"]),
             "missing_transcripts": sorted(missing)}
