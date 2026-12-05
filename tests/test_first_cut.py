@@ -450,6 +450,21 @@ class FirstCutTests(unittest.TestCase):
             self.assertTrue(samples)
             self.assertFalse(any(samples))
 
+            words = [{"word": word, "start": i / 10, "end": (i + 1) / 10}
+                     for i, word in enumerate("direction on zoom back to filming".split())]
+            (transcripts / f"{clip_id}.json").write_text(json.dumps({"words": words}))
+            partial = root / "partial"
+            result = run_cli("first-cut", footage, "--size", "160x90", "--transcripts", transcripts,
+                             "--expect-direction-count", "scene.mp4", "2", "--output", partial)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads((partial / "review.json").read_text())
+            self.assertIn({"clip": clip_id, "code": "expected_direction_not_found",
+                           "minimum_expected": 2, "found": 1}, report["warnings"])
+            samples = subprocess.check_output(["ffmpeg", "-v", "error", "-i", partial / "preview.mp4",
+                                               "-vn", "-f", "s16le", "-"])
+            self.assertTrue(samples)
+            self.assertFalse(any(samples))
+
     def test_space_preflight_leaves_no_partial_workspace(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
