@@ -9,12 +9,36 @@ import tempfile
 import unittest
 
 from scripts.agent_edit import apply_agent_plan
+from scripts.revise_cut import revision_context
 
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.py"
 
 
 class AgentPlanTests(unittest.TestCase):
+    def test_handoff_keeps_matched_camera_times_at_an_aligned_cut(self):
+        rows = {key: {"file": key + ".mp4"} for key in ("A", "B")}
+        edit = {"clips": rows, "segments": [{"clip": key, "start": 0, "end": 9} for key in rows]}
+        plan = {"version": 1, "summary": "Match the lift", "choices": [
+            {"file": "A.mp4", "start": 1, "end": 7.8, "reason": "Establish the work area"},
+            {"file": "B.mp4", "start": 7.3, "end": 9, "reason": "Show the end of the box",
+             "match_action": "private cue description"}]}
+        result, _ = apply_agent_plan(edit, rows, plan, 60)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "review.json").write_text(json.dumps({"status": "preview_ready", "timeline": "t.json"}))
+            for new_start, aligned in ((7.3, True), (7.2, False)):
+                result["segments"][1]["start"] = new_start
+                (root / "preview-plan.json").write_text(json.dumps(result))
+                timeline = {"fps": 60, "segments": [{"clip": s["clip"], "source_range": [s["start"], s["end"]],
+                            "start_seconds": 0, "end_seconds": s["end"] - s["start"]} for s in result["segments"]]}
+                (root / "t.json").write_text(json.dumps(timeline))
+                context = revision_context(root, include_sync=True)
+                self.assertNotIn("private", json.dumps(context))
+                mark = context["segments"][1].get("sync_with_previous")
+                self.assertEqual(mark, {"previous_source_seconds": 7.8, "source_seconds": 7.3} if aligned else None)
+            self.assertNotIn("sync_with_previous", revision_context(root)["segments"][1])
+
     def test_rejects_source_paths_outside_the_inventory(self):
         plan = {"version": 1, "summary": "Cut", "choices": [
             {"file": "../private.mp4", "start": 0, "end": 1, "reason": "Unknown source"},

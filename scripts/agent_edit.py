@@ -15,7 +15,7 @@ def apply_agent_plan(edit, rows, plan, fps):
     output, audit = [], []
     for index, choice in enumerate(choices, 1):
         if (not isinstance(choice, dict) or not {"file", "start", "end", "reason"} <= choice.keys()
-                or choice.keys() - {"file", "start", "end", "reason", "reframe"}):
+                or choice.keys() - {"file", "start", "end", "reason", "reframe", "match_action"}):
             raise ValueError(f"Editorial choice {index} needs a file, source times and reason.")
         filename, first, last, reason = (choice[key] for key in ("file", "start", "end", "reason"))
         if not isinstance(filename, str) or filename not in by_file:
@@ -32,6 +32,13 @@ def apply_agent_plan(edit, rows, plan, fps):
         if "reframe" in choice and (not isinstance(camera, dict)
                                     or camera.keys() - {"yaw", "pitch", "roll", "hfov"}):
             raise ValueError(f"Editorial choice {index} needs static virtual-camera settings.")
+        sync = None
+        if "match_action" in choice:
+            cue = choice["match_action"]
+            if not output or output[-1]["clip"] == ident or not isinstance(cue, str) or not cue.strip():
+                raise ValueError("Describe the same observed action at the cut between two camera sources.")
+            sync = {"previous_clip": output[-1]["clip"], "previous_source_seconds": output[-1]["end"],
+                    "source_seconds": first, "cue": cue.strip()}
         for source in sources:
             if source["end"] <= first or last <= source["start"]:
                 continue
@@ -44,6 +51,9 @@ def apply_agent_plan(edit, rows, plan, fps):
                 raise ValueError(f"Editorial choice {index} cuts an animated view. Use its existing bounds or a static view.")
             segment = {**source, "start": start, "end": end,
                        "editorial": {"choice": index, "reason": reason.strip()}}
+            if sync is not None:
+                segment["editorial"]["sync"] = sync
+                sync = None
             if camera is not None:
                 if "reframe" not in source and "spherical_layout" not in source:
                     raise ValueError(f"Editorial choice {index} needs stitched 360 footage for a virtual camera.")

@@ -97,7 +97,7 @@ def sound_context(segment, clip, bounds):
     return {"gain_db": tone.get("gain_db", 0), "room_tone": replacements}
 
 
-def revision_context(base, include_camera=False, include_sound=False):
+def revision_context(base, include_camera=False, include_sound=False, include_sync=False):
     """Project a verified timeline onto the numeric fields a remote planner needs."""
     review = json.loads((base / "review.json").read_text(encoding="utf-8"))
     if review.get("status") != "preview_ready":
@@ -116,7 +116,7 @@ def revision_context(base, include_camera=False, include_sound=False):
                       "film_seconds": timing[2:]})
     context = {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
                "segments": shots}
-    if include_camera or include_sound:
+    if include_camera or include_sound or include_sync:
         plan_bytes = (base / "preview-plan.json").read_bytes()
         plan = json.loads(plan_bytes)
         context["parent_preview_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
@@ -127,6 +127,17 @@ def revision_context(base, include_camera=False, include_sound=False):
                 camera = camera_context(segment)
                 if camera is not None:
                     shot["camera"] = camera
+            if include_sync and shot["from"] > 0:
+                previous = plan["segments"][shot["from"] - 1]
+                sync = segment.get("editorial", {}).get("sync", {})
+                if sync.get("previous_clip") == previous["clip"]:
+                    outgoing, incoming = sync["previous_source_seconds"], sync["source_seconds"]
+                    if not all(type(n) in (int, float) and math.isfinite(n) for n in (outgoing, incoming)):
+                        raise ValueError("Expected finite source times for the matched action.")
+                    offset = incoming - outgoing
+                    if abs(segment["start"] - previous["end"] - offset) <= 1 / timeline["fps"]:
+                        shot["sync_with_previous"] = {"previous_source_seconds": outgoing,
+                                                      "source_seconds": incoming}
             if include_sound:
                 shot["sound"] = sound_context(segment, plan["clips"][segment["clip"]], shot["source_seconds"])
     return context
@@ -522,8 +533,9 @@ def add_revise_cut_command(commands, dispatch, read, save, check_source, transcr
     context.add_argument("base", type=Path, help="Verified parent workspace")
     context.add_argument("--include-camera", action="store_true", help="Include numeric virtual-camera settings")
     context.add_argument("--include-sound", action="store_true", help="Include shot and room-tone levels")
+    context.add_argument("--include-sync", action="store_true", help="Include source times of matched actions")
     context.set_defaults(handler=lambda args: print(json.dumps(
-        revision_context(args.base, args.include_camera, args.include_sound), indent=2)))
+        revision_context(args.base, args.include_camera, args.include_sound, args.include_sync), indent=2)))
 
     parser = commands.add_parser("revise-cut", help="Render a new review version from requested edit changes")
     parser.add_argument("base", type=Path, help="Existing verified first-cut or revision workspace")
