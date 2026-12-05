@@ -25,6 +25,7 @@ from audio_comparison import compare_audio_protection as compare_protection
 from auto_reframe import TILE_FOV, TILE_YAWS, tile_sheet_filters
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
+from edit_timeline import frame_sources
 from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
@@ -490,8 +491,8 @@ def get_preview_review(base: str, include_direction_notes: bool = False) -> dict
 
 
 @server.tool(structured_output=False)
-def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]:
-    """Return one approved rendered preview frame by zero-based frame number, plus its film time."""
+def get_preview_frame(base: str, frame: int, include_sources: bool = False) -> list[TextContent | ImageContent]:
+    """Return one approved rendered picture and its film time. Optionally trace contributing shots through a transition."""
     preview, timeline = reviewed_preview(base)
     fps = timeline["fps"]
     if type(fps) is not int or fps <= 0 or not 0 <= frame < timeline["frame_count"]:
@@ -506,8 +507,10 @@ def get_preview_frame(base: str, frame: int) -> list[TextContent | ImageContent]
     ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     if result.returncode or not result.stdout:
         raise ValueError("Could not decode the requested preview frame.")
-    return [TextContent(type="text", text=json.dumps({"frame": frame, "fps": fps,
-                                                      "film_seconds": frame / fps})),
+    label = {"frame": frame, "fps": fps, "film_seconds": frame / fps}
+    if include_sources:
+        label["picture_sources"] = frame_sources(timeline, frame)
+    return [TextContent(type="text", text=json.dumps(label)),
             ImageContent(type="image", mimeType="image/jpeg",
                          data=base64.b64encode(result.stdout).decode("ascii"))]
 

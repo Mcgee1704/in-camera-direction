@@ -74,20 +74,37 @@ def segment_audio(clip, segment, start, end, has_audio):
     }
 
 
+def piece_source_range(bounds, first, last, fps):
+    start, end = bounds
+    return json_range(min(end, start + Decimal(first) / fps), min(end, start + Decimal(last) / fps))
+
+
 def range_owner(index, segment, first, last, source_ranges, fps):
     offset = segment["start_frame"]
     piece_first, piece_last = first - offset, last - offset
-    source_start, source_end = source_ranges[index]
     # Map the CFR piece clock to the requested or effective source selection.
     # This locates an interval in the source timeline, not decoded source PTS.
-    source_first = min(source_end, source_start + Decimal(piece_first) / fps)
-    source_last = min(source_end, source_start + Decimal(piece_last) / fps)
     return {
         "segment_index": index,
         "clip": segment["clip"],
         "piece_frames": [piece_first, piece_last],
-        "source_range": json_range(source_first, source_last),
+        "source_range": piece_source_range(source_ranges[index], piece_first, piece_last, fps),
     }
+
+
+def frame_sources(timeline, frame):
+    """Describe the picture on the measured film clock without disclosing clip names."""
+    region = next((r for r in timeline.get("ranges", []) if r["start_frame"] <= frame < r["end_frame"]), None)
+    if region is None:
+        return None
+    contributors = []
+    for owner in region["owners"]:
+        index = owner["segment_index"]
+        shot = timeline["segments"][index]
+        offset = frame - shot["start_frame"]
+        bounds = piece_source_range(source_span(shot["source_range"]), offset, offset + 1, timeline["fps"])
+        contributors.append({"from": index, "piece_frame": offset, "nominal_source_seconds": bounds})
+    return {"picture": region["picture"], "contributors": contributors}
 
 
 def build_edit_timeline(

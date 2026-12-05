@@ -472,6 +472,12 @@ async def check():
                     "-vf", f"select=eq(n\\,{index}),scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2",
                     "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe", "pipe:1"])
                 assert picture.type == "image" and base64.b64decode(picture.data) == reference
+            traced = await client.call_tool("get_preview_frame", {"base": str(revised), "frame": 0,
+                                                                   "include_sources": True})
+            assert not traced.isError, traced.content
+            trace = json.loads(traced.content[0].text)["picture_sources"]
+            assert trace["picture"] == "single" and trace["contributors"][0]["from"] == 0
+            assert set(trace["contributors"][0]) == {"from", "piece_frame", "nominal_source_seconds"}
             outside = await client.call_tool("get_preview_frame", {"base": str(revised), "frame": 36})
             assert outside.isError
             prompt = await client.get_prompt("direction_editor")
