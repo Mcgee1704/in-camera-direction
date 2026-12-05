@@ -55,6 +55,14 @@ def replay(work):
         subprocess.run([sys.executable, CLI, "first-cut", material, "--stitched", source.name,
                         "--observations", source.name, path, "--size", "480x270", "--fps", "24",
                         "--output", cut], check=True)
+        context = json.loads(subprocess.check_output(
+            [sys.executable, CLI, "revision-context", cut, "--include-camera"]))
+        decision = next(shot["camera_decision"] for shot in context["segments"]
+                        if shot["source_seconds"][0] <= 2.75 < shot["source_seconds"][1])
+        expected = ("gaze points away from visible contact sites" if name == "looking-away"
+                    else "sustained support for the selected target")
+        if decision["reason"] != expected or decision["contact"] != 1:
+            raise ValueError(f"Revision handoff lost the framing decision in {name}: {decision}")
         areas = measure(cut / "preview.mp4")
         # The 160-pixel measurement image contains about 16 red pixels in overview and 114 in detail.
         if name == "looking-away":
@@ -62,7 +70,8 @@ def replay(work):
                 raise ValueError("Sustained contrary gaze must keep the table overview")
         elif max(areas[:60]) > 30 or min(areas[61:117]) < 80 or max(areas[132:]) > 30:
             raise ValueError("Expected overview, sustained detail through a brief glance, then overview")
-        report[name] = {"frames": len(areas), "min_screw_pixels": min(areas), "max_screw_pixels": max(areas)}
+        report[name] = {"frames": len(areas), "min_screw_pixels": min(areas), "max_screw_pixels": max(areas),
+                        "decision_at_2_75s": decision}
     (work / "check.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
 

@@ -73,6 +73,21 @@ async def check():
             assert handoff["parent_preview_sha256"] == hashlib.sha256(raw_plan).hexdigest()
             assert handoff["segments"][0]["camera"] == {"layout": "single", "views": [
                 {"yaw": -130, "pitch": 0, "roll": 0, "hfov": 90, "keyframes": [{"time": .5, "hfov": 70}]}]}
+            camera_plan["segments"][0]["framing_diagnostics"] = {"reason": "sustained support for the selected target",
+                "target_regions": ["private filename"], "worksite_evidence": {
+                    "contact": 1, "target": "private direction", "visibility": "private filename",
+                    "gaze_fit_bounds": [0.8, 1]}}
+            (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
+            assert not result.isError and "private" not in result.content[0].text
+            shot, = json.loads(result.content[0].text)["segments"]
+            assert shot["camera_decision"] == {"reason": "sustained support for the selected target",
+                                               "contact": 1, "gaze_fit_bounds": [.8, 1]}
+            camera_plan["segments"][0]["framing_diagnostics"]["reason"] = "private narrative"
+            (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
+            assert not result.isError and "private" not in result.content[0].text
+            assert "camera_decision" not in json.loads(result.content[0].text)["segments"][0]
             camera_plan["clips"] = {"private filename": {"ambience": [
                 {"start": .5, "end": 2, "donor_start": 9, "donor_gain_db": -6},
                 {"start": 5, "end": 6, "donor_start": 10}]}}
