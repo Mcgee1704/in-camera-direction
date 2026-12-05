@@ -149,3 +149,9 @@ A synthetic workshop take had two spoken direction cues at source seconds [1, 2)
 An eight-second A/B test used the existing synthetic panorama of Typicaltrip's screw-driving footage. Both renders used the same tool contact box, imagery and timing. The eye origin was placed 0.35 m to the side of the target ray and 0.94 m along it. An illustrative head direction intersected the ray at 0.94 m. These coordinates exercised the decision logic and were not measured from the recording.
 
 With an assumed range of 0.4–2 m, gaze agreement at the three representative distances was 0.0171, 0.1873 and 0.0016. Agreement reached 1 at an interior distance. The planner stayed wide. With the range narrowed to 0.90–0.98 m, agreement stayed between 0.9483 and 1, and sustained contact led to a detail shot. Both exports passed at 192 frames and 24 fps. [Original footage and attribution](https://commons.wikimedia.org/wiki/File:Screw-into-wood.ogg)
+
+### Spoken gain revision on a protected workshop mix
+
+A second editor received the reviewed ten-second synthetic workshop film and the cached hosted transcription of Jeuwre's published pronunciation of “leiser”. The editor interpreted the word as a request to lower the whole mix by 3 dB. The clip contains two distinct synthetic direction cues, each occurring twice. Both cuts use reviewed room tone in all four places.
+
+In ten 800 ms interior windows, the public 480 Hz marker and the replacement 240 Hz room-tone marker dropped by 2.998–3.001 dB. The private markers measured below −138 dBFS in all four corresponding interior windows of the revision. All 240 decoded pictures matched byte for byte. The audio-protection comparison reported zero potential exposures and zero unmatched segments. The voice sample was a separate test prompt. [Recording and license](https://commons.wikimedia.org/wiki/File:De-leiser.ogg)
