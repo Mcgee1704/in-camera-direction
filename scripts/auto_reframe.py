@@ -489,6 +489,7 @@ class Framing:
         self.interview = False
         self.speaker = None
         self.speaker_since = 0
+        self.speaker_until = None
         self.previous = None
         self.comparison_started = None
         self.inset_corner = None
@@ -499,9 +500,9 @@ class Framing:
         for window in windows:
             start, end = window["start"], window["end"]
             self.hold_previous = False
-            self.worksite_onset = None
+            self.selection_onset = None
             choice = self.choose(window)
-            waiting = self.worksite_onset if choice[0] in ("detail", "split", "inset") else None
+            waiting = self.selection_onset if choice[0] in ("detail", "split", "inset") else None
             if self.hold_previous:
                 old = self.previous
                 waiting = self.supported_until, (*old[:3], "holding through brief uncertainty", old[4] * .8)
@@ -621,7 +622,7 @@ class Framing:
         elif potential and (end - self.detail_candidate[1] >= self.hold or continuing):
             ident = potential
             if not continuing:
-                self.worksite_onset = (self.detail_candidate[1] + self.hold,
+                self.selection_onset = (self.detail_candidate[1] + self.hold,
                                      ("overview", area_ids, [wide], "waiting for sustained contact", .25))
             target, confidence = targets[ident], self.smoothed[ident]
             reason = "sustained support for the selected target"
@@ -669,8 +670,11 @@ class Framing:
         speaker = window.get("speaker")
         if speaker in people and targets[speaker]["mouth"] < .65:
             speaker = None
-        if speaker in people and not window.get("backchannel") and speaker != self.speaker:
+        if speaker not in people or window.get("overlap") or window.get("backchannel"):
+            speaker = None
+        if speaker != self.speaker or self.speaker_until != window["start"]:
             self.speaker, self.speaker_since = speaker, window["start"]
+        self.speaker_until = window["end"]
         if len(people) != 2:
             return None
         if window.get("interview") or (self.speaker in people and self.people and speaker in people
@@ -687,18 +691,25 @@ class Framing:
         separation = angle(one["ray"], two["ray"])
         both = unit(tuple(a + b for a, b in zip(one["ray"], two["ray"])))
         coverage = separation + max(one["span"], two["span"])
-        if (window["start"] - self.speaker_since < .9 or window.get("overlap")
-                or window.get("backchannel") or speaker not in people):
+        deadline = self.speaker_since + .9
+        if window["start"] < deadline or speaker is None:
             if window.get("backchannel") and self.previous:
                 return (*self.previous[:3], "holding through short interjection", self.previous[4])
-            if coverage <= 85:
-                return "overview", self.people[:], [view({"ray": both, "span": coverage}, wide=True)], "shared interview view", .8
-            if self.split:
+            if (speaker is not None and self.previous and self.previous[0] == "detail"
+                    and self.previous[1] and self.previous[1][0] in people):
+                interim = (*self.previous[:3], "waiting for sustained visible speech", self.previous[4])
+            elif coverage <= 85:
+                interim = "overview", self.people[:], [view({"ray": both, "span": coverage}, wide=True)], "shared interview view", .8
+            elif self.split:
                 views = [view(person, aspect=self.aspect / 2) for person in (one, two)]
-                return "split", self.people[:], views, "fixed interview sides", .8
-            if self.previous:
-                return (*self.previous[:3], "holding interview framing", self.previous[4])
-            return "overview", [people[0]], [view(one, wide=True, aspect=self.aspect)], "portrait interview opening", .55
+                interim = "split", self.people[:], views, "fixed interview sides", .8
+            elif self.previous:
+                interim = (*self.previous[:3], "holding interview framing", self.previous[4])
+            else:
+                interim = "overview", [people[0]], [view(one, wide=True, aspect=self.aspect)], "portrait interview opening", .55
+            if speaker is None or deadline >= window["end"]:
+                return interim
+            self.selection_onset = deadline, interim
         listener = next(ident for ident in people if ident != speaker)
         chosen = listener if targets[listener]["reaction"] >= .8 else speaker
         reason = "simultaneous interview reaction" if chosen == listener else "sustained visible speaker"

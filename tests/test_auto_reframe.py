@@ -309,13 +309,26 @@ class ChoiceTests(unittest.TestCase):
                 window(1, [other, HOST], interview=True, overlap=True),
                 window(2, [HOST, other], speaker="host"),
                 window(3, [HOST, other], speaker="guest", backchannel=True)]
-        entries = decisions(plan(rows))
-        self.assertEqual([item["target_regions"] for item in entries],
-                         [["host", "guest"], ["host", "guest"], ["guest"], ["guest"]])
-        self.assertIn("reaction", entries[2]["reason"])
+        film = plan(rows)
+        self.assertEqual([(s["start"], s["framing_diagnostics"]["target_regions"]) for s in film],
+                         [(0, ["host", "guest"]), (.9, ["guest"]), (1, ["host", "guest"]),
+                          (2, ["host", "guest"]), (2.9, ["guest"]), (3, ["guest"])])
+        self.assertIn("reaction", film[4]["framing_diagnostics"]["reason"])
         nearby = target("guest", "person", x=.62, mouth=.9)
         shared = decisions(plan([window(0, [HOST, nearby], speaker="host", interview=True)]))
         self.assertEqual(shared[0]["layout"], "overview")
+
+    def test_interview_switch_uses_continuous_visible_speech_within_long_windows(self):
+        guest = target("guest", "person", tile=1, mouth=1)
+        turns = [(0, 3, "host", {}), (3, 3.25, "guest", {"backchannel": True}),
+                 (3.25, 4, "guest", {}), (4, 4.5, None, {}), (4.5, 8, "guest", {})]
+        rows = [{**window(a, [HOST, guest], interview=True, speaker=s, **extra), "end": b}
+                for a, b, s, extra in turns]
+        film = plan_segments(rows, hold=1.5, margin=.12, size=(640, 360), fps=24)
+        self.assertEqual([(round(s["start"] * 24), s["framing_diagnostics"]["target_regions"])
+                          for s in film], [(0, ["host", "guest"]), (22, ["host"]), (72, ["host"]),
+                                           (78, ["host"]), (96, ["host", "guest"]),
+                                           (108, ["host", "guest"]), (130, ["guest"])])
 
     def test_two_held_points_compare_and_weak_gesture_does_not_switch(self):
         one, two = target("one", point=.95), target("two", tile=1, point=.95)
