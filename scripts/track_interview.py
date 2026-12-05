@@ -122,17 +122,22 @@ def measure(source, seeds):
     return {"version": 1, "windows": windows}
 
 
+def write_observations(source, seeds, output):
+    if np is None:
+        raise ValueError("This optional tracker requires NumPy.")
+    if output.exists():
+        raise ValueError("Choose a new observations file.")
+    write_json(output, measure(source, seeds))
+    return str(output.resolve())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("seeds", type=Path, help="JSON array with the two marked people")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if np is None:
-        parser.error("This optional tracker requires NumPy.")
-    if args.output.exists():
-        parser.error("Choose a new observations file.")
-    write_json(args.output, measure(args.source, json.loads(args.seeds.read_text())))
+    print(write_observations(args.source, json.loads(args.seeds.read_text()), args.output))
 
 
 if __name__ == "__main__":

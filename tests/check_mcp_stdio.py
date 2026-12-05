@@ -361,6 +361,21 @@ async def check():
             outside = await client.call_tool("get_panorama_sample", {"source": str(panorama / "demo.mp4"),
                                                                     "source_seconds": 2})
             assert outside.isError
+            seeds = [{"id": name, "kind": "person", "tile": 0, "bbox": box}
+                     for name, box in [("A", [.2, .3, .4, .7]), ("B", [.6, .3, .8, .7])]]
+            tracked = await client.call_tool("track_interview_pair", {"source": str(panorama / "demo.mp4"),
+                "seeds": seeds, "output": str(root / "pair.json")})
+            assert not tracked.isError, tracked.content
+            observations_path = tracked.content[0].text
+            windows = json.loads(Path(observations_path).read_text())["windows"]
+            assert windows[0]["targets"][0]["id"] == "A" and windows[-1]["end"] == 2
+            portrait = root / "portrait"
+            paired = await client.call_tool("first_cut", {"source": str(panorama), "output": str(portrait),
+                "stitched": ["demo.mp4"], "observations": {"demo.mp4": observations_path},
+                "size": "180x320", "fps": 24})
+            assert not paired.isError, paired.content
+            measured = json.loads((portrait / "export-check.json").read_text())["measurements"]
+            assert measured["size"] == [180, 320] and measured["fps"] == 24
             bench = {"id": "bench", "kind": "area", "tile": 1, "x": .5, "y": .5,
                      "visibility": 1, "span": 60}
             observations = {"version": 1, "windows": [{"start": 0, "end": 2, "targets": [bench]}]}

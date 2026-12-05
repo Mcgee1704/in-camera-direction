@@ -106,3 +106,5 @@ python scripts/video_script_injection.py first-cut footage --stitched interview.
 ```
 
 Use the same original in both commands. The tracker samples eight pictures per second and outputs standard observation windows. It omits a person when too few textured patches agree. For up to one second it compares the new image to the last accepted picture. After a longer gap the track expires. Review the identities at reappearance, especially when people cross. For a new shot, substantial scale change or a move onto another tile, provide fresh observations. Speech, gaze and hand-contact cues need separate evidence.
+
+In an MCP client, call `get_panorama_sample` for the first frame of the approved source and choose a tile containing both people. Pass the two marked boxes as `seeds` to `track_interview_pair`, along with the source file and a new observations file path. Pass the returned server path to `first_cut` in the `observations` mapping keyed by the footage-relative filename. Include that filename in `stitched`. Set `size` to the delivery dimensions, such as `360x640`, and `fps` to the delivery frame rate.

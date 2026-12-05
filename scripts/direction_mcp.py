@@ -237,20 +237,35 @@ def get_panorama_sample(source: str, source_seconds: float, tile: int | None = N
 
 
 @server.tool()
+def track_interview_pair(source: str, seeds: list[dict], output: str) -> str:
+    """Track two people on a stitched panorama. On the first frame mark both on the same
+    110-degree tile with id, kind="person", tile and normalized bbox [left, top, right, bottom].
+    Return a new server-side observations file for first_cut. Requires NumPy and FFmpeg."""
+    from track_interview import write_observations
+    return write_observations(Path(source), seeds, Path(output))
+
+
+@server.tool()
 def first_cut(source: str, output: str, transcripts: str | dict[str, dict] | None = None,
               editorial_plan: str | dict | None = None, opening: str = "direction on",
               closing: str = "back to filming", expect_direction: list[str] | None = None,
               stitched: list[str] | None = None, observations: dict[str, str | dict] | None = None,
               vision_model: str | None = None, interview_pair: list[str] | None = None,
               eye_distance: float = 1, expect_direction_count: dict[str, int] | None = None,
-              framing_plans: dict[str, str] | None = None) -> str:
+              framing_plans: dict[str, str] | None = None, size: str | None = None,
+              fps: int | None = None) -> str:
     """Render a verified preview. Pass transcripts as a server directory or timed-word objects keyed by catalog clip ID.
     Pass editorial decisions and per-clip observations as JSON objects or server file paths.
     framing_plans maps source-relative names to existing auto-reframe plan paths on the server.
+    size (e.g. 360x640) and fps select delivery dimensions and frame rate.
     eye_distance is the assumed camera-to-eyes distance in metres for panorama framing.
     """
     args = ["first-cut", source, "--output", output, "--hash", "--opening", opening, "--closing", closing]
     args.extend(["--eye-distance", str(eye_distance)])
+    if size is not None:
+        args.extend(["--size", size])
+    if fps is not None:
+        args.extend(["--fps", str(fps)])
     for filename, path in (framing_plans or {}).items():
         args.extend(["--framing-plan", filename, path])
     inline = isinstance(editorial_plan, dict)
