@@ -499,15 +499,19 @@ class Framing:
         for window in windows:
             start, end = window["start"], window["end"]
             self.hold_previous = False
+            self.detail_onset = None
             choice = self.choose(window)
+            waiting = self.detail_onset if choice[0] == "detail" else None
             if self.hold_previous:
-                # Release on the first available frame at or after the hold deadline.
-                boundary = min(end, math.ceil(self.supported_until * fps - 1e-8) / fps)
+                old = self.previous
+                waiting = self.supported_until, (*old[:3], "holding through brief uncertainty", old[4] * .8)
+            if waiting is not None:
+                deadline, interim = waiting
+                boundary = min(end, math.ceil(deadline * fps - 1e-8) / fps)
                 if end - boundary < 1 / fps - 1e-8:
                     boundary = end
-                old = self.previous
                 if boundary > start:
-                    yield start, boundary, (*old[:3], "holding through brief uncertainty", old[4] * .8)
+                    yield start, boundary, interim
                     start = boundary
             if start < end:
                 yield start, end, choice
@@ -614,6 +618,9 @@ class Framing:
                             (start < self.supported_until and self.previous
                              and self.previous[0] == "detail" and self.previous[1] == [potential])):
             ident = potential
+            if not (self.previous and self.previous[0] == "detail" and self.previous[1] == [ident]):
+                self.detail_onset = (self.detail_candidate[1] + self.hold,
+                                     ("overview", area_ids, [wide], "waiting for sustained contact", .25))
             target, confidence = targets[ident], self.smoothed[ident]
             reason = "sustained support for the selected target"
         else:

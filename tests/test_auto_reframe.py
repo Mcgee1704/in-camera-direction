@@ -193,13 +193,26 @@ class ChoiceTests(unittest.TestCase):
         segments = plan(rows)
         entries = decisions(segments)
         self.assertEqual([item["layout"] for item in entries],
-                         ["overview", "overview", "detail", "detail", "detail", "overview"])
-        self.assertEqual(entries[4]["target_regions"], ["screw"])
-        self.assertEqual((segments[4]["start"], segments[4]["end"]), (4, 4.9))
-        self.assertEqual((segments[5]["start"], segments[5]["end"]), (4.9, 8))
-        self.assertIn("keyframes", segments[5]["reframe"])
+                         ["overview", "overview", "overview", "detail", "detail", "detail", "overview"])
+        self.assertEqual(segments[3]["start"], 2.5)
+        self.assertEqual(entries[5]["target_regions"], ["screw"])
+        self.assertEqual((segments[5]["start"], segments[5]["end"]), (4, 4.9))
+        self.assertEqual((segments[6]["start"], segments[6]["end"]), (4.9, 8))
+        self.assertIn("keyframes", segments[6]["reframe"])
         film = plan_segments(rows, hold=1.5, margin=.12, size=(640, 360), fps=24)
         self.assertEqual(film[-1]["start"], 118 / 24)
+
+    def test_one_long_observation_cannot_backdate_the_detail_shot(self):
+        row = {**window(0, [TABLE, SCREW]), "end": 3}
+        for hold, expected_frame in ((1.51, 37), (3, 72)):
+            film = plan_segments([row], hold=hold, margin=.12, size=(640, 360), fps=24)
+            self.assertEqual(film[0]["framing_diagnostics"]["layout"], "overview")
+            self.assertEqual(film[0]["end"], expected_frame / 24)
+            if expected_frame < 72:
+                self.assertEqual(film[1]["framing_diagnostics"]["layout"], "detail")
+                self.assertEqual(film[1]["start"], expected_frame / 24)
+            else:
+                self.assertEqual(len(film), 1)
 
     def test_hands_only_contact_requires_clear_persistent_and_unambiguous_evidence(self):
         site = target("bit", contact=.96, visibility=.96)
@@ -220,9 +233,9 @@ class ChoiceTests(unittest.TestCase):
                 {**window(3.5, [TABLE, SCREW]), "end": 4}, {**window(4, [TABLE]), "end": 8}]
         film = plan_segments(rows, hold=1.5, margin=.12, size=(640, 360), fps=24)
         self.assertEqual([s["framing_diagnostics"]["layout"] for s in film],
-                         ["overview", "detail", "detail", "detail", "detail", "detail", "overview"])
+                         ["overview", "overview", "detail", "detail", "detail", "detail", "detail", "overview"])
         self.assertEqual(film[-1]["start"], 118 / 24)
-        self.assertEqual(film[3]["reframe"], film[4]["reframe"])
+        self.assertEqual(film[4]["reframe"], film[5]["reframe"])
 
     def test_occluded_table_keeps_last_reliable_overview_until_motion_or_expiry(self):
         bench = {**TABLE, "tile": 1}
