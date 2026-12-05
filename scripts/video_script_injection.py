@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from decimal import Decimal
 
 if __package__:
@@ -747,6 +747,64 @@ def render(args):
         print(timeline)
 
 
+def restore_sources(args):
+    """Rebuild the original relative layout from authorized, content-matched files."""
+    rows = read_json(args.inventory)["sources"]
+    expected = {}
+    for row in rows:
+        name = row["file"]
+        path = Path(name)
+        if (not path.parts or path.is_absolute() or PureWindowsPath(name).drive
+                or '\\' in name or ".." in path.parts or path in expected):
+            raise ValueError("Invalid or duplicate relative source path")
+        size, digest = row.get("size_bytes"), row.get("sha256", "")
+        if type(size) is not int or size < 0 or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("Every inventory entry needs a size and SHA-256")
+        expected[path] = (size, digest)
+    if not expected or not args.candidates.is_dir():
+        raise ValueError("Supply a populated inventory and a candidate directory")
+    wanted = set(expected.values())
+    sizes = {size for size, _ in wanted}
+    matches = {}
+    for candidate in args.candidates.rglob("*"):
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        size = candidate.stat().st_size
+        if size in sizes:
+            key = (size, file_sha256(candidate))
+            if key in wanted:
+                matches[key] = candidate
+                if len(matches) == len(wanted):
+                    break
+    if matches.keys() != wanted:
+        raise ValueError("Some original media are missing or have different contents")
+    storage = RenderStorage(args.output.parent, args.reserve_mib)
+    storage.check(sum(size for size, _ in expected.values()))
+    args.output.mkdir()
+    try:
+        for path, key in expected.items():
+            size, digest = key
+            storage.check(size)
+            target = args.output / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with matches[key].open("rb") as source, target.open("xb") as destination:
+                remaining = size
+                while remaining:
+                    chunk = source.read(min(remaining, 1024 * 1024))
+                    if not chunk:
+                        break
+                    destination.write(chunk)
+                    remaining -= len(chunk)
+                if remaining or source.read(1):
+                    raise ValueError("Source size changed during transfer")
+            if file_sha256(target) != digest:
+                raise ValueError("Source contents changed during transfer")
+    except BaseException:
+        shutil.rmtree(args.output)
+        raise
+    print(args.output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
@@ -763,6 +821,13 @@ def main():
 
     def dispatch(*arguments):
         execute(parser.parse_args([str(value) for value in arguments]))
+
+    restore = commands.add_parser("restore-sources", help="Restore inventoried filenames from matching media")
+    restore.add_argument("inventory", type=Path)
+    restore.add_argument("candidates", type=Path, help="Authorized folder to search recursively")
+    restore.add_argument("--output", type=Path, required=True, help="New folder at the original relative location")
+    restore.add_argument("--reserve-mib", type=int, default=DEFAULT_RESERVE_MIB)
+    restore.set_defaults(handler=restore_sources)
 
     compare = commands.add_parser("compare-audio-protection", help="Compare withheld source audio across rendered versions")
     compare.add_argument("reference", type=Path)
