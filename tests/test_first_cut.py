@@ -322,6 +322,7 @@ class FirstCutTests(unittest.TestCase):
             change = root / "change.json"
             change.write_text(json.dumps({
                 "version": 1, "request": "Start with the panorama, then use the end of the first clip.",
+                "interpretation": "Use the selected panorama opening.",
                 "segments": [{"from": 2, "reframe": {"yaw": 40, "hfov": 70}},
                              {"from": 0, "start": .5, "end": 1.5}],
             }))
@@ -362,6 +363,7 @@ class FirstCutTests(unittest.TestCase):
             revised_report = json.loads((version / "review.json").read_text())
             selections = json.loads((version / revised_report["editorial_review"]).read_text())
             self.assertEqual(selections["summary"], revised_report["editorial_summary"])
+            self.assertEqual(selections["interpretation"], "Use the selected panorama opening.")
             self.assertEqual([(shot["file"], shot["start"], shot["end"])
                               for shot in selections["selected"]],
                              [(names[2], 0, 2.12), (names[0], .5, 1.5)])

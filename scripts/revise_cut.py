@@ -498,13 +498,17 @@ def protect_roll_audio(parent, preview, review, rows):
 def apply_changes(base, changes, rows=None):
     if not isinstance(changes, dict) or changes.get("version") != 1:
         raise ValueError("Expected a version 1 revision.")
-    if changes.keys() - {"version", "request", "segments", "roll_cut", "room_tone_gains", "picture_joins", "audio_joins", "parent_timeline_sha256", "parent_preview_sha256", "parent_film_sha256"}:
+    if changes.keys() - {"version", "request", "interpretation", "segments", "roll_cut", "room_tone_gains", "picture_joins", "audio_joins", "parent_timeline_sha256", "parent_preview_sha256", "parent_film_sha256"}:
         raise ValueError("Unexpected revision field.")
     entries = changes["segments"]
     if not isinstance(entries, list) or not entries:
         raise ValueError("Choose at least one source segment for the revision.")
     if not isinstance(changes["request"], str) or not changes["request"].strip():
         raise ValueError("Record the creator's requested change.")
+    if "interpretation" in changes:
+        note = changes["interpretation"]
+        if not isinstance(note, str) or not note.strip():
+            raise ValueError("Describe how the editor interpreted the request.")
     fps = base.get("delivery", {}).get("fps", 30)
     roll_edge, roll_frames = roll_boundary(changes, entries, fps)
     segments = []
@@ -725,8 +729,10 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                 for segment in revision["segments"]]
     summary = "Revised source order: " + ", ".join(
         f"{shot['file']} ({shot['start']}–{shot['end']} s)" for shot in selected)
-    save(output / "editorial.json", {"version": 1, "source": "creator_revision",
-                                     "summary": summary, "selected": selected})
+    editorial = {"version": 1, "source": "creator_revision", "summary": summary, "selected": selected}
+    if "interpretation" in changes:
+        editorial["interpretation"] = changes["interpretation"]
+    save(output / "editorial.json", editorial)
     report["editorial_review"] = "editorial.json"
     report["editorial_summary"] = summary
     report["default_forward_overviews"] = [clip for clip in review["default_forward_overviews"]
