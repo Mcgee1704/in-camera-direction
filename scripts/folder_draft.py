@@ -218,8 +218,6 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
                     notes.append(note)
             notes.sort(key=lambda note: note["start"])
             mutes = [list(bounds) for bounds in sorted(set(map(tuple, mutes + framed["mute"])))]
-            if notes:
-                review = [warning for warning in review if warning["code"] != "transcript_missing"]
             for note in notes:
                 if note["status"] in {"unclosed", "missing_open"}:
                     warning = {"clip": clip_id, "code": "direction_" + note["status"], "start": note["start"]}

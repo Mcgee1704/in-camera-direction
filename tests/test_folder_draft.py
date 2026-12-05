@@ -216,6 +216,17 @@ class FolderDraftCommandTests(unittest.TestCase):
             self.assertEqual([n["start"] for n in combined_clip["direction_notes"]], [0.25, 1.1])
             self.assertEqual([bounds[0] for bounds in combined_clip["mute"]], [0.25, 1.1])
 
+            first_cut = root / "first-cut-import"
+            run_cli("first-cut", footage, "--framing-plan", panorama.name, spherical_plan,
+                    "--output", first_cut, check=True)
+            preview = json.loads((first_cut / "preview-plan.json").read_text())
+            self.assertEqual(preview["delivery"], {"version": 1, "output_size": [160, 90], "fps": 24})
+            self.assertEqual(preview["clips"][second["clip"]]["mute"], [[0, 2]])
+            self.assertEqual(set(mono_samples(first_cut / "preview.mp4")), {0})
+            mismatch_size = run_cli("first-cut", footage, "--framing-plan", panorama.name, spherical_plan,
+                                    "--fps", "30", "--output", root / "bad-fps")
+            self.assertIn("same dimensions and frame rate", mismatch_size.stderr)
+
             original["clips"]["clip-1"]["source_hash"] = "0" * 64
             spherical_plan.write_text(json.dumps(original))
             mismatch = run_cli(*command, "--output", root / "mismatch.json")

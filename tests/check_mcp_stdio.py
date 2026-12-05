@@ -355,6 +355,11 @@ async def check():
             assert window["targets"][0]["id"] == "bench"
             shot, = json.loads((framed / "preview-plan.json").read_bytes())["segments"]
             assert shot["reframe"]["yaw"] == 90 and shot["start"] == .5 and shot["end"] == 1.5
+            reused = root / "reused-framing"
+            result = await client.call_tool("first_cut", {"source": str(panorama), "output": str(reused),
+                "framing_plans": {"demo.mp4": str(plan)}, "editorial_plan": decision})
+            assert not result.isError, result.content
+            assert json.loads((reused / "preview-plan.json").read_bytes())["segments"] == [shot]
             first = root / "first"
             alternate = footage / "alternate.mp4"
             alternate.write_bytes((footage / "demo.mp4").read_bytes())

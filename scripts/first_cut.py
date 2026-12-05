@@ -8,11 +8,13 @@ import shutil
 import sys
 
 if __package__:
+    from .folder_draft import reframe_settings
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from .dialogue_edges import review_dialogue_edges
     from .agent_edit import apply_agent_plan, check_pinned_sources
     from .editorial_cut import assemble_first_cut
 else:
+    from folder_draft import reframe_settings
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
     from dialogue_edges import review_dialogue_edges
     from agent_edit import apply_agent_plan, check_pinned_sources
@@ -167,6 +169,20 @@ def first_cut(args, dispatch, read, save, check_source):
         raise ValueError("Choose a directory of word-timed transcripts.")
     if args.transcribe_provider is not None and not args.transcribe_provider.is_file():
         raise ValueError("Choose an existing local transcription provider.")
+    imported = {}
+    for filename, path in args.framing_plan:
+        if filename in imported:
+            raise ValueError("Supply at most one framing plan per source.")
+        path = Path(path).resolve()
+        settings = reframe_settings(path, read(path))
+        dimensions = "x".join(map(str, settings["output_size"]))
+        if ((args.size and args.size.lower() != dimensions)
+                or (args.fps is not None and args.fps != settings["fps"])):
+            raise ValueError("Framing plans and preview must use the same dimensions and frame rate.")
+        args.size, args.fps = dimensions, settings["fps"]
+        imported[filename] = path
+    args.size = args.size if args.size is not None else "1920x1080"
+    args.fps = args.fps if args.fps is not None else 30
     size = args.size.lower().split("x")
     if len(size) != 2 or any(not axis.isascii() or not axis.isdigit() or
                              not 64 <= int(axis) <= 32766 or int(axis) % 2 for axis in size):
@@ -214,6 +230,12 @@ def first_cut(args, dispatch, read, save, check_source):
     paths = {row["clip"]: check_source(row, source)[0] for row in ready}
     panorama_ids = {row["clip"] for row in ready if row["projection_metadata"] == "equirectangular"}
     panorama_ids.update(by_file[path]["clip"] for path in args.stitched)
+    if imported.keys() - by_file.keys():
+        raise ValueError("Each framing plan must name a ready file relative to the footage folder.")
+    if imported.keys() & ({name for name, _ in args.observations} | set(args.interview_pair)):
+        raise ValueError("Choose one camera plan or one source of framing observations per panorama.")
+    imported_ids = {by_file[name]["clip"] for name in imported}
+    panorama_ids.update(imported_ids)
     supplied = {}
     for filename, observations in args.observations:
         row = by_file.get(filename)
@@ -228,9 +250,11 @@ def first_cut(args, dispatch, read, save, check_source):
         if by_file[filename]["clip"] in supplied:
             raise ValueError("Choose supplied observations or a live interview scan for each panorama.")
     transcripts = stage_transcripts(args, ready, workspace, dispatch, paths)
-    reframes, neutral = stage_framing(args, ready, panorama_ids, supplied, workspace, transcripts,
+    reframes, neutral = stage_framing(args, ready, panorama_ids - imported_ids, supplied, workspace, transcripts,
                                      dispatch, paths, save)
 
+    for filename, path in imported.items():
+        reframes.extend(("--reframe", by_file[filename]["clip"], path))
     edit_path = workspace / "edit.json"
     dispatch("draft", inventory, "--source", source, "--transcripts", transcripts, *reframes,
              "--opening", args.opening, "--closing", args.closing, "--output", edit_path)
@@ -301,6 +325,8 @@ def add_first_cut_command(commands, dispatch, read, save, check_source):
     parser.add_argument("--language", help="Language code for local transcription")
     parser.add_argument("--stitched", action="append", default=[], metavar="RELATIVE_FILE",
                         help="Declare a stitched panorama that lacks equirectangular metadata")
+    parser.add_argument("--framing-plan", action="append", nargs=2, default=[],
+                        metavar=("RELATIVE_FILE", "PLAN"), help="Reuse a matching auto-reframe plan and its delivery settings")
     parser.add_argument("--observations", action="append", nargs=2, default=[],
                         metavar=("RELATIVE_FILE", "JSON"), help="Agent observations for a stitched panorama")
     parser.add_argument("--eye-distance", type=float, default=1, help="Assumed camera-to-eyes distance in metres")
@@ -323,6 +349,6 @@ def add_first_cut_command(commands, dispatch, read, save, check_source):
                         help="Withhold this source's preview audio when fewer direction notes are found")
     parser.add_argument("--opening", default="direction on")
     parser.add_argument("--closing", default="back to filming")
-    parser.add_argument("--size", default="1920x1080")
-    parser.add_argument("--fps", type=int, default=30)
+    parser.add_argument("--size", help="Output dimensions (default 1920x1080 or imported framing size)")
+    parser.add_argument("--fps", type=int, help="Output frame rate (default 30 or imported framing rate)")
     parser.set_defaults(handler=lambda args: first_cut(args, dispatch, read, save, check_source))
