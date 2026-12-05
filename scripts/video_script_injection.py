@@ -414,7 +414,17 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
     clock = f"fps={fps}"
     picture_start = start
     seek_options = []
-    if frame_range:
+    origin = frame_range.origin if frame_range else start
+    late_picture = video_start is not None and origin < video_start
+    if late_picture:
+        # Preserve source audio before the camera starts. Seeking the container
+        # here can skip those packets up to its first video keyframe.
+        black_frames = math.ceil((video_start - origin) * fps - 1e-9)
+        clock += f",setpts=PTS-STARTPTS,tpad=start={black_frames}:start_mode=add"
+        if frame_range:
+            clock += (f",trim=start_frame={frame_range.first_frame}:end_frame={frame_range.end_frame}"
+                      ",setpts=PTS-STARTPTS")
+    elif frame_range:
         # Normalize before trimming so every piece selects from the same frame sequence.
         # Seek whole seconds along that clock. Keep decoder preroll so VFR
         # holds that started before the seek survive the fps filter.
@@ -430,9 +440,13 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
         # Negative preroll frames are discarded after resampling the picture clock.
         seek_options.append("-noaccurate_seek")
         clock += ",trim=start_pts=0"
-    command = ["ffmpeg", "-v", "error", "-nostdin", *seek_options, "-ss", f"{picture_start:.6f}",
+    if not late_picture:
+        seek_options.extend(["-ss", f"{picture_start:.6f}"])
+    command = ["ffmpeg", "-v", "error", "-nostdin", *seek_options,
                "-protocol_whitelist", "file", "-i", str(source)]
-    separate_audio = repaired is not None or (has_audio and (picture_start != start or bool(seek_options)))
+    separate_audio = repaired is not None or (
+        has_audio and not late_picture and (picture_start != start or "-noaccurate_seek" in seek_options)
+    )
     if separate_audio:
         command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired or source)]
     elif not has_audio:
@@ -444,6 +458,8 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
     else:
         command += ["-map", f"0:{stream}", "-vf", ",".join([clock, *(projection or fit), *video_effects])]
     audio_filter = segment_audio_filters(start, end, mutes, audio_effects)
+    if late_picture and has_audio and not separate_audio:
+        audio_filter = source_audio_trim(start) + audio_filter
     if frame_range:
         # Sound changes keep their sample-time boundaries even between picture frames.
         audio_filter += f",atrim=end_sample={round(end * SAMPLE_RATE) - round(start * SAMPLE_RATE)}"
@@ -484,7 +500,12 @@ def count_video_frames(path):
     return count
 
 
-def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, align=False):
+def source_audio_trim(start):
+    # Restore the container clock before selecting samples from an unseeked input.
+    return f"aresample={SAMPLE_RATE}:first_pts=0,atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
+
+
+def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, align=False):
     """Reuse one uninterrupted audio decode across successive virtual-camera views."""
     groups = []
     for index, (clip_id, _, start, _, _, has_audio, _, _, sound, projection) in enumerate(jobs):
@@ -505,13 +526,18 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *,
         if first == last:
             audio_sources.append(pieces[first])
         else:
-            _, source, start, _, _, _, mutes, _, _, _ = jobs[first]
+            clip_id, source, start, _, _, _, mutes, _, _, _ = jobs[first]
             end = jobs[last][3]
             audio = folder / f"camera-audio-{first}.wav"
+            late_picture = video_starts[clip_id] is not None and start < video_starts[clip_id]
+            seek = [] if late_picture else ["-ss", f"{start:.6f}"]
+            audio_filter = segment_audio_filters(start, end, mutes, [])
+            if late_picture:
+                audio_filter = source_audio_trim(start) + audio_filter
             storage.run([
-                "ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
+                "ffmpeg", "-v", "error", "-nostdin", *seek,
                 "-protocol_whitelist", "file", "-i", str(source), "-map", "0:a:0",
-                "-af", segment_audio_filters(start, end, mutes, []),
+                "-af", audio_filter,
                 "-t", f"{end - start:.6f}", "-c:a", "pcm_s16le", audio,
             ])
             audio_sources.append(audio)
@@ -651,7 +677,7 @@ def render(args):
             elif planned_size or fractional_splits:
                 continuous = continuous_camera_audio(
                     jobs, pieces, audio_lengths, repaired, folder, storage,
-                    align=bool(delivery) or fractional_splits)
+                    video_starts=video_starts, align=bool(delivery) or fractional_splits)
                 if continuous is not None:
                     mux += ["-i", continuous, "-map", "0:v:0", "-map", "1:a:0"]
             if not joins and (planned_fps or fractional_splits):

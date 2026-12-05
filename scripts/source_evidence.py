@@ -50,6 +50,8 @@ def probe_media(source):
     duration = video.get("duration")
     if duration in (None, "N/A"):
         duration = document["format"].get("duration", 0)
+    else:
+        duration = float(duration) + video.get("start_offset_seconds", 0)
     duration = float(duration)
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("The video duration is missing or invalid.")

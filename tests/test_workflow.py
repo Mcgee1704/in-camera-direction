@@ -1,4 +1,6 @@
+from array import array
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -108,6 +110,39 @@ class DirectionTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class RenderTests(unittest.TestCase):
+    def test_audio_before_first_picture_survives_trim_and_fractional_split(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "late.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1",
+                            "-f", "lavfi", "-i", "sine=r=48000:d=1.5", "-vf", "setpts=PTS+0.5/TB",
+                            "-fps_mode", "passthrough", "-c:v", "libx264", "-c:a", "aac", source], check=True)
+            def samples(path):
+                return array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", path,
+                             "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"]))
+
+            original = samples(source)
+            for label, edges in [("single", [.13, 1.38]), ("split", [.13, .342, 1.38])]:
+                with self.subTest(label=label):
+                    plan, movie = folder / f"{label}.json", folder / f"{label}.mp4"
+                    plan.write_text(json.dumps({"version": 1, "delivery": {"output_size": [160, 90], "fps": 24},
+                        "clips": {"a": {"file": source.name, "mute": [[.33, .43]]}}, "segments": [
+                            {"clip": "a", "start": a, "end": b} for a, b in zip(edges, edges[1:])]}))
+                    subprocess.run([sys.executable, CLI, "render", plan, "--output", movie], check=True)
+                    pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-an",
+                                                       "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+                    frame = 160 * 90
+                    self.assertEqual(len(pixels), 30 * frame)
+                    self.assertLessEqual(max(pixels[:9 * frame]), 3)
+                    self.assertGreater(max(pixels[9 * frame:10 * frame]), 128)
+                    rendered = samples(movie)
+                    self.assertLessEqual(max(map(abs, rendered[11040:12960])), 8)
+                    for i in (2400, 28800):
+                        a = original[6240 + i:6240 + i + 4800]
+                        b = rendered[i:i + 4800]
+                        norm = math.sqrt(sum(v * v for v in a) * sum(v * v for v in b))
+                        self.assertGreater(sum(v * w for v, w in zip(a, b)) / norm, .99)
+
     def test_off_grid_tail_starts_on_cut_and_reaches_end_of_file(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
