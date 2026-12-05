@@ -292,6 +292,22 @@ class ChoiceTests(unittest.TestCase):
                     first = next(s for s in film if s["framing_diagnostics"]["layout"] == "detail")
                     self.assertEqual(round(first["start"] * 24), expected_frame)
 
+    def test_competing_contacts_wait_for_a_stable_lead_at_any_observation_rate(self):
+        left = target("left", x=.4, contact=1)
+        for step in (48, 24, 12, 6, 1):
+            rows = []
+            for begin, end, contact in ((0, 48, 1), (48, 144, 0)):
+                right = target("right", x=.6, contact=contact)
+                for frame in range(begin, end, step):
+                    rows.append({**window(frame / 24, [TABLE, left, right]),
+                                 "end": min(frame + step, end) / 24})
+            with self.subTest(step=step):
+                film = plan_segments(rows, hold=1.5, margin=.12, size=(480, 270), fps=24)
+                details = [s for s in film if s["framing_diagnostics"]["layout"] == "detail"]
+                # The .12 lead is reached .187 seconds after the tie ends.
+                self.assertEqual(details[0]["start"], 89 / 24)
+                self.assertTrue(all(s["framing_diagnostics"]["target_regions"] == ["left"] for s in details))
+
     def test_hands_only_contact_requires_clear_persistent_and_unambiguous_evidence(self):
         site = target("bit", contact=.96, visibility=.96)
         for candidates, expected in (([site], "detail"), ([{**site, "contact": .75}], "overview"),

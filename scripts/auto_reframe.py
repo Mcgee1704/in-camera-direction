@@ -595,6 +595,15 @@ def fit_recorded_interview(source, stream, window, aspect, fps, size=None):
 
 
 
+def threshold_delay(initial, steady, threshold):
+    """Time at which a rising exponentially smoothed score reaches a threshold."""
+    if initial >= threshold:
+        return 0
+    if steady <= threshold:
+        return math.inf
+    return SMOOTHING_SECONDS * math.log((steady - initial) / (steady - threshold))
+
+
 class Framing:
     def __init__(self, *, hold, margin, aspect, sigma, eye_distance):
         self.hold, self.margin = hold, margin
@@ -653,7 +662,8 @@ class Framing:
         self.worksite_evidence = None
         targets = observed_targets(window, self.sigma, self.eye_distance)
         self.last.update({ident: target for ident, target in targets.items() if target["visibility"] >= .45})
-        support_crossings = {}
+        initial_scores = self.smoothed.copy()
+        steady_scores = {}
         for ident in self.smoothed.keys() | targets.keys():
             target = targets.get(ident, defaultdict(float))
             instant = target["visibility"] * (.35 * target["contact"] + .18 * target["tool_motion"]
@@ -662,10 +672,7 @@ class Framing:
             # Keep moderate contact and competing sites subject to the normal support gates.
             if not window.get("gaze"):
                 instant = max(instant, target["visibility"] * .48 * target["contact"] ** 2)
-            previous_score = self.smoothed[ident]
-            if instant > SUPPORT_THRESHOLD and previous_score < SUPPORT_THRESHOLD:
-                support_crossings[ident] = start + SMOOTHING_SECONDS * math.log(
-                    (instant - previous_score) / (instant - SUPPORT_THRESHOLD))
+            steady_scores[ident] = instant
             weight = 1 - math.exp(-dt / SMOOTHING_SECONDS)
             self.smoothed[ident] += weight * (instant - self.smoothed[ident])
         selectable = [ident for ident, t in targets.items()
@@ -779,12 +786,22 @@ class Framing:
         # Strong continuous contact already supports a candidate from its first
         # observation; both the hold and the filtered threshold must be met.
         strong_site = (len(best) == 1 and targets[best[0]]["contact"] > 0
-                       and (best[0] in support_crossings or supported))
+                       and (steady_scores[best[0]] > SUPPORT_THRESHOLD or supported))
         candidate = best[0] if strong_site else potential
-        self.detail_candidate = candidate, since if prior == candidate else start
-        confirmed_at = self.detail_candidate[1] + self.hold
+        onset = since if prior == candidate else start
+        if potential is not None and len(best) > 1 and prior != potential:
+            # The lead over each rival follows the same exponential as the
+            # individual scores. Start the hold once every required lead exists.
+            delays = [threshold_delay(initial_scores[potential], steady_scores[potential], SUPPORT_THRESHOLD)]
+            for rival in best[1:]:
+                delays.append(threshold_delay(initial_scores[potential] - initial_scores[rival],
+                                              steady_scores[potential] - steady_scores[rival], self.margin))
+            onset = start + max(delays)
+        self.detail_candidate = candidate, onset
+        confirmed_at = onset + self.hold
         if strong_site:
-            confirmed_at = max(confirmed_at, support_crossings.get(candidate, start))
+            confirmed_at = max(confirmed_at, start + threshold_delay(
+                initial_scores[candidate], steady_scores[candidate], SUPPORT_THRESHOLD))
         continuing = (potential is not None and start < self.supported_until and self.previous
                       and self.previous[0] in ("detail", "split", "inset")
                       and (self.previous[1] == [potential]
