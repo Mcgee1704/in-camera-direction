@@ -205,6 +205,26 @@ async def check():
             dimensions = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
                 "stream=width,height", "-of", "csv=p=0", "pipe:0"], input=encoded)
             assert picture.mimeType == "image/jpeg" and dimensions.strip() == b"640,640"
+            sample = {"source": str(panorama / "demo.mp4"), "source_seconds": 1.25}
+            def gray_image(image):
+                return subprocess.check_output(["ffmpeg", "-v", "error", "-i", "pipe:0", "-pix_fmt", "gray",
+                                                "-f", "rawvideo", "pipe:1"], input=base64.b64decode(image.data))
+            full = await client.call_tool("get_panorama_sample", {**sample, "tile": 3})
+            detail = await client.call_tool("get_panorama_sample", {**sample, "tile": 3,
+                                                                     "bbox": [.211, .403, .432, .568]})
+            assert not full.isError and not detail.isError
+            label, image = detail.content
+            meta = json.loads(label.text)
+            assert meta["tile_yaw"] == -90 and meta["tile_size_pixels"] == 1024
+            left, top, right, bottom = meta["crop_pixels"]
+            assert (left, top, right, bottom) == (216, 412, 443, 582)
+            full_gray, crop_gray = gray_image(full.content[1]), gray_image(image)
+            expected = b"".join(full_gray[y * 1024 + left:y * 1024 + right] for y in range(top, bottom))
+            assert len(crop_gray) == len(expected) == 227 * 170
+            assert sum(abs(a - b) for a, b in zip(crop_gray, expected)) / len(expected) < 2
+            for options in ({"tile": -1}, {"bbox": [0, 0, 1, 1]}, {"tile": 0, "bbox": [.4, .3, .2, .5]}):
+                invalid = await client.call_tool("get_panorama_sample", {**sample, **options})
+                assert invalid.isError
             outside = await client.call_tool("get_panorama_sample", {"source": str(panorama / "demo.mp4"),
                                                                     "source_seconds": 2})
             assert outside.isError

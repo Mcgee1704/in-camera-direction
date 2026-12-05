@@ -27,6 +27,7 @@ from first_cut import withheld_in_segments
 from folder_draft import check_source, load_json
 from revise_cut import rebase_sources, revision_context
 from source_evidence import NATIVE_360_EXTENSIONS, probe_media
+from sphere_reframe import compile_reframe
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,8 +137,10 @@ def get_source_audio(source: str, inventory: str, clip: str, start_seconds: floa
 
 
 @server.tool(structured_output=False)
-def get_panorama_sample(source: str, source_seconds: float) -> list[TextContent | ImageContent]:
-    """Inspect four simultaneous perspective views of an approved, confirmed stitched panorama."""
+def get_panorama_sample(source: str, source_seconds: float, tile: int | None = None,
+                        bbox: list[float] | None = None) -> list[TextContent | ImageContent]:
+    """Inspect an approved stitched panorama. Omit tile for a four-view sheet, or select a tile
+    (0–3) and optional normalized [left, top, right, bottom] for a closer look at source details."""
     path = Path(source).resolve(strict=True)
     if path.suffix.lower() in NATIVE_360_EXTENSIONS:
         raise ValueError("Stitch native 360 footage before sampling it.")
@@ -146,9 +149,34 @@ def get_panorama_sample(source: str, source_seconds: float) -> list[TextContent 
         raise ValueError("Choose a confirmed stitched 2:1 panorama.")
     if not 0 <= source_seconds < duration:
         raise ValueError("Choose a source time within the clip.")
-    sheet = visual_sample(path, stream["index"], source_seconds)
-    label = {"seek_seconds": source_seconds, "tile_order": "row-major",
-             "tile_yaws": TILE_YAWS, "tile_hfov": TILE_FOV}
+    if tile is None:
+        if bbox is not None:
+            raise ValueError("Choose a tile when requesting a region.")
+        sheet = visual_sample(path, stream["index"], source_seconds)
+        label = {"seek_seconds": source_seconds, "tile_order": "row-major",
+                 "tile_yaws": TILE_YAWS, "tile_hfov": TILE_FOV}
+    else:
+        if not 0 <= tile < len(TILE_YAWS):
+            raise ValueError("Choose a perspective tile from 0 to 3.")
+        box = [0, 0, 1, 1] if bbox is None else bbox
+        if len(box) != 4 or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+            raise ValueError("Choose a normalized tile bbox [left, top, right, bottom].")
+        side = 1024
+        left, top = (math.floor(value * side) for value in box[:2])
+        right, bottom = (math.ceil(value * side) for value in box[2:])
+        filters = compile_reframe({"projection": "equirectangular", "yaw": TILE_YAWS[tile], "hfov": TILE_FOV},
+                                  width=side, height=side, fps=1, duration=1)
+        filters.extend(["format=yuv444p", f"crop={right-left}:{bottom-top}:{left}:{top}:exact=1"])
+        data = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-nostdin", "-ss", f"{source_seconds:.6f}", "-protocol_whitelist", "file",
+            "-i", str(path), "-map", f"0:{stream['index']}", "-vf", ",".join(filters), "-frames:v", "1",
+            "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "2", "pipe:1",
+        ])
+        if not data:
+            raise ValueError("No usable panorama frame at the selected time.")
+        sheet = base64.b64encode(data).decode("ascii")
+        label = {"seek_seconds": source_seconds, "tile": tile, "tile_yaw": TILE_YAWS[tile],
+                 "tile_hfov": TILE_FOV, "tile_size_pixels": side, "crop_pixels": [left, top, right, bottom]}
     return [TextContent(type="text", text=json.dumps(label)),
             ImageContent(type="image", mimeType="image/jpeg", data=sheet)]
 
