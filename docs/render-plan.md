@@ -41,6 +41,7 @@ Segment `effects` is an optional ordered list of at most eight operations. Each 
 | --- | --- |
 | `grade` | Any subset of `brightness` (-0.15–0.15), `contrast` (0.7–1.3), `saturation` (0–1.5), `lift` (-0.10–0.10) |
 | `look` | `preset`: `warm` or `mono` |
+| `crop` | Fixed framing from the first frame. `zoom` (1.02–1.25), optional `x` and `y` (0–1, default 0.5) anchor the point held in place. |
 | `push_in` | `zoom` (1.02–1.25, required), `x` and `y` (each 0–1, default 0.5); at most one per segment |
 | `blur` | `radius`: integer 1–8 |
 | `directional_blur` | `radius`: integer 1–8; `direction`: `horizontal` or `vertical` |
