@@ -89,3 +89,20 @@ In an established interview, a continuously visible speaker can retain the detai
 When an interview window supplies a tile-local bounding box for each of two people, the planner checks all four edges of the proposed shared view at two source times. If both samples show a near-black strip across the frame, it tries a tighter lens around the projected corners of both boxes, allowing 8% padding. It applies that lens when both new samples clear the strip. The decision is recorded as `shared interview inside sampled picture edges`. In portrait, tall person boxes can have bounding cones too large for the usual shared shot. The planner can use the eight observed corners to retain both people when that crop fits and clears both samples. Check moving gestures and partial or slanted borders in the export.
 
 For portrait interviews, if the tighter shared view still shows a near-black strip at both samples, the planner also tries one simultaneous view per person, stacked vertically. Both individual crops must clear both samples. Each pane uses the marked person bounds and its own aspect ratio. Check moving hands near the pane edges.
+
+### Follow an interview pair from a marked frame
+
+For a continuous shot, the optional NumPy tracker follows the displacement of two marked upper bodies on one perspective tile. It uses FFmpeg and image patch correlation. Supply a JSON array with the two people marked on the first frame, using the same tile-local coordinates as the planner:
+
+```json
+[{"id":"left","kind":"person","tile":0,"bbox":[0.31,0.37,0.47,0.57]},
+ {"id":"right","kind":"person","tile":0,"bbox":[0.52,0.38,0.69,0.56]}]
+```
+
+```bash
+python scripts/track_interview.py footage/interview.mp4 seeds.json --output observations.json
+python scripts/video_script_injection.py first-cut footage --stitched interview.mp4 \
+  --observations interview.mp4 observations.json --output work/first
+```
+
+Use the same original in both commands. The tracker samples eight pictures per second and outputs standard observation windows. It omits a person when too few textured patches agree. For up to one second it compares the new image to the last accepted picture. After a longer gap the track expires. Review the identities at reappearance, especially when people cross. For a new shot, substantial scale change or a move onto another tile, provide fresh observations. Speech, gaze and hand-contact cues need separate evidence.
