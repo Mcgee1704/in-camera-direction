@@ -135,6 +135,7 @@ def find_notes(document, opening, closing):
     notes = []
     opened = None
     content = 0
+    last_close = 0.0
     index = 0
     while index < len(words):
         if marker_at(words, index, start_marker):
@@ -143,10 +144,15 @@ def find_notes(document, opening, closing):
             opened = words[index][1]
             index += len(start_marker)
             content = index
-        elif opened is not None and marker_at(words, index, end_marker):
+        elif marker_at(words, index, end_marker):
             end = words[index + len(end_marker) - 1][2]
-            notes.append({"start": opened, "end": end,
-                          "text": note_text(words[content:index]), "status": "closed"})
+            if opened is not None:
+                notes.append({"start": opened, "end": end,
+                              "text": note_text(words[content:index]), "status": "closed"})
+            elif end > last_close:
+                # The opening might be absent from the recording or its transcript.
+                notes.append({"start": last_close, "end": end, "text": "", "status": "missing_open"})
+            last_close = max(last_close, end)
             opened = None
             index += len(end_marker)
         else:

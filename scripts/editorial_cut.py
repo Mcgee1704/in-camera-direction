@@ -132,13 +132,13 @@ def scene_evidence(clip, words, start, end):
     hidden = [tuple(bounds) for bounds in clip.get("mute", [])]
     notes = []
     for note in clip["direction_notes"]:
-        last = note["end"] if note["status"] == "closed" else math.inf
+        last = note["end"] if note["status"] in {"closed", "missing_open"} else math.inf
         notes.append((note, last))
         hidden.append((note["start"], last))
     audience = [word for word in words if not any(
         word["start"] < last and first < word["end"] for first, last in hidden)]
     direction = [{"time": note["start"], "text": note["text"][:240]}
-                 for note, last in notes if note["start"] < end and start < last]
+                 for note, last in notes if note["status"] != "missing_open" and note["start"] < end and start < last]
     return text_excerpt(audience, start, end), direction[:4]
 
 

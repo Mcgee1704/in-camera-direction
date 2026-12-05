@@ -90,6 +90,8 @@ def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pau
     pauses = audio_pauses(source, duration) if has_audio and resolved else []
     mutes, warnings = [], []
     for note in notes:
+        if note["status"] == "missing_open":
+            warnings.append({"clip": clip_id, "code": "direction_missing_open", "start": note["start"]})
         if note["end"] is None:
             warnings.append({"clip": clip_id, "code": "direction_unclosed", "start": note["start"]})
             continue
@@ -208,8 +210,8 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
             if args.transcripts is None or any(w["code"] == "transcript_missing" for w in review):
                 notes, mutes = framed["direction_notes"], framed["mute"]
                 if notes:
-                    review = [{"clip": clip_id, "code": "direction_unclosed", "start": note["start"]}
-                              for note in notes if note["end"] is None]
+                    review = [{"clip": clip_id, "code": "direction_" + note["status"], "start": note["start"]}
+                              for note in notes if note["status"] in {"unclosed", "missing_open"}]
         after = source.stat()
         if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
             raise ValueError(f"Inventory source changed while drafting: {row['file']}. Run inspect again.")
@@ -228,6 +230,7 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
     warning_text = {
         "transcript_missing": "no transcript supplied. Recorded direction may still be audible.",
         "direction_unclosed": "an unresolved direction note remains audible in the editable draft",
+        "direction_missing_open": "a closing marker has no matching opening; review the preceding audio",
         "wide_frame_review": "check framing before export",
     }
     plan = {"version": 1, "clips": clips, "segments": segments,

@@ -97,8 +97,8 @@ def _note_ranges(notes, decisions, duration, approved, rendered):
     private = []
     for index, note in enumerate(notes):
         label = f"Direction note {index}"
-        if not isinstance(note, dict) or note.get("status") not in ("closed", "inferred", "unclosed"):
-            raise ValueError(f"{label} needs a closed, inferred, or unclosed status.")
+        if not isinstance(note, dict) or note.get("status") not in ("closed", "inferred", "unclosed", "missing_open"):
+            raise ValueError(f"{label} needs a closed, inferred, unclosed, or missing_open status.")
         status = note["status"]
         start = _time(note.get("start"), f"{label} start")
         if start >= duration:
@@ -115,7 +115,7 @@ def _note_ranges(notes, decisions, duration, approved, rendered):
 
         review = decisions.get(index)
         if status != "closed" and review is None:
-            unresolved = _frames(start, duration)
+            unresolved = _frames(start, evidence_end if status == "missing_open" else duration)
             if _intersects(rendered, unresolved):
                 raise ValueError(f"Unresolved direction note {index} intersects a rendered range. Review it or cut it out.")
             private.append((label, unresolved))

@@ -36,6 +36,13 @@ class DirectionTests(unittest.TestCase):
         self.assertEqual([(n["status"], n["end"]) for n in notes],
                          [("unclosed", None), ("closed", 3.0)])
 
+    def test_unmatched_closing_marker_bounds_the_uncertain_prefix(self):
+        notes = vsi.find_notes(transcript("earlier", "end", "cue", "left", "end",
+                                          "maybe", "private", "end", "public"), "cue", "end")
+        self.assertEqual([(n["status"], n["start"], n["end"]) for n in notes],
+                         [("missing_open", 0, .5), ("closed", .5, 1.25), ("missing_open", 1.25, 2)])
+        self.assertEqual(notes[-1]["text"], "")
+
     def test_plain_vlog_has_no_direction_spans(self):
         self.assertEqual(vsi.find_notes(transcript("Welcome", "to", "town."),
                                        "direction on", "back to filming"), [])

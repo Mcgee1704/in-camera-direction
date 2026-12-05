@@ -97,6 +97,8 @@ Run `render --check-direction-audio` to require explicit reviewed audio ranges f
 | `mixed` | Supply `private` timestamp pairs for the production speech. The remainder of the note must be covered by approved ranges. Narrow the clip's original mute and repair ranges to match the private words. |
 | `keep` | The entire note must be covered by approved ranges. Use `"approval": "creator"` after the creator has explicitly agreed to include the production speech. |
 
+When a closing marker has no matching opening, the draft withholds audio from the preceding closing marker (or clip start) through the newly detected close. Review this uncertain interval before using it in a checked export. A mixed decision can restore public speech inside it. A closing marker alone does not satisfy an expected opening count.
+
 For a private span, `suggest-ambience` can rank source windows you have already listened to and identified as speech-free location sound. Provide those ranges with repeatable `--room-tone START END`. They must be inside approved source audio, with space for the full replacement and crossfade handles.
 
 ```bash

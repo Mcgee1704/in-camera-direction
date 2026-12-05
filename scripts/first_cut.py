@@ -239,7 +239,7 @@ def first_cut(args, dispatch, read, save, check_source):
     if editorial:
         save(workspace / "editorial.json", editorial)
     for clip_id in sorted(expected_direction.keys() & edit["clips"].keys()):
-        found = len(edit["clips"][clip_id]["direction_notes"])
+        found = sum(note["status"] != "missing_open" for note in edit["clips"][clip_id]["direction_notes"])
         if found < expected_direction[clip_id]:
             warning = {"clip": clip_id, "code": "expected_direction_not_found"}
             if expected_direction[clip_id] > 1:
