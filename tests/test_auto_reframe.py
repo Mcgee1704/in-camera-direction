@@ -156,6 +156,19 @@ class ChoiceTests(unittest.TestCase):
         film = plan_segments(rows, hold=1.5, margin=.12, size=(640, 360), fps=24)
         self.assertEqual(film[-1]["start"], 118 / 24)
 
+    def test_hands_only_contact_requires_clear_persistent_and_unambiguous_evidence(self):
+        site = target("bit", contact=.96, visibility=.96)
+        for candidates, expected in (([site], "detail"), ([{**site, "contact": .75}], "overview"),
+                                     ([{**site, "visibility": .7}], "overview"),
+                                     ([site, {**site, "id": "other"}], "overview")):
+            with self.subTest(candidates=candidates):
+                chosen = decisions(plan([window(i, [TABLE, *candidates]) for i in range(4)]))
+                self.assertEqual(chosen[0]["layout"], "overview")
+                self.assertEqual(chosen[-1]["layout"], expected)
+        away = {"head": [1, 0, 0]}
+        chosen = decisions(plan([window(i, [TABLE, site], gaze=away) for i in range(4)]))
+        self.assertEqual(chosen[-1]["layout"], "overview")
+
     def test_same_worksite_resumes_during_hold_before_prolonged_occlusion(self):
         rows = [window(0, [TABLE, SCREW]), window(1, [TABLE, SCREW]),
                 window(2, [TABLE, SCREW]), {**window(3, [TABLE]), "end": 3.5},

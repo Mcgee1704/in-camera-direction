@@ -477,6 +477,10 @@ class Framing:
             target = targets.get(ident, defaultdict(float))
             instant = target["visibility"] * (.35 * target["contact"] + .18 * target["tool_motion"]
                                              + .24 * target["gaze"] + .23 * target["speech"])
+            # A visible seated tool can establish the worksite in a hands-only shot.
+            # Keep moderate contact and competing sites subject to the normal support gates.
+            if not window.get("gaze"):
+                instant = max(instant, target["visibility"] * .48 * target["contact"] ** 2)
             weight = 1 - math.exp(-dt / .65)
             self.smoothed[ident] += weight * (instant - self.smoothed[ident])
         selectable = [ident for ident, t in targets.items()
