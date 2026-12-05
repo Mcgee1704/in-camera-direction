@@ -393,7 +393,7 @@ def contiguous_frame_ranges(jobs, fps):
 
 
 def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
-                   video_effects, audio_effects, repaired, projection, storage, frame_range=None):
+                   video_effects, audio_effects, repaired, projection, storage, frame_range=None, disable_reordering=False):
     width, height = size
     length = end - start
     fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
@@ -431,6 +431,8 @@ def render_segment(source, output, start, end, stream, has_audio, mutes, size, f
         audio_filter += f",atrim=end_sample={round(end * SAMPLE_RATE) - round(start * SAMPLE_RATE)}"
     else:
         command += ["-t", f"{length:.6f}"]
+    if disable_reordering:
+        command += ["-bf", "0"]
     command += [
         "-map", "0:a:0" if has_audio and not separate_audio else "1:a:0", "-af", audio_filter,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
@@ -587,12 +589,16 @@ def render(args):
         # FFmpeg 6 rounds Matroska packet times to milliseconds before concatenation.
         frame_ranges = contiguous_frame_ranges(jobs, args.fps)
         fractional_splits = any(frame_ranges)
+        # A one-frame piece has no B-frame delay. Use the same decode clock across
+        # the splice so the concat demuxer does not clamp the following DTS.
+        disable_reordering = (len(jobs) > 1 and not picture_joins
+                              and any((job[3] - job[2]) * args.fps < 3 for job in jobs))
         extension = "mov" if planned_fps or fractional_splits else "mkv"
         for index, (clip_id, source, start, end, stream, audio, mutes, picture, sound, projection) in enumerate(jobs):
             target = folder / f"{index}.{extension}"
             render_segment(source, target, start, end, stream, audio,
                            mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage,
-                           frame_ranges[index])
+                           frame_ranges[index], disable_reordering)
             pieces.append(target)
         manifest = folder / "concat.txt"
         entries = [f"file '{piece.name}'" for piece in pieces]

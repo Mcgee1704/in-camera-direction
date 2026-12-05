@@ -123,7 +123,21 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
     context = {"version": 1, "parent_timeline_sha256": hashlib.sha256(raw).hexdigest(),
                "segments": shots}
     if include_sync:
-        context["fps"] = timeline["fps"]
+        fps = timeline["fps"]
+        context["fps"] = fps
+        if "inventory" in review:
+            inventory = json.loads((base / review["inventory"]).read_bytes())
+            durations = {row["clip"]: row["duration_seconds"] for row in inventory["sources"]
+                         if row["status"] == "ready"}
+            for previous, incoming, shot in zip(timeline["segments"], timeline["segments"][1:], shots[1:]):
+                # Move both camera boundaries together, leaving at least one frame per shot.
+                a, b = (Decimal(str(n)) for n in previous["source_range"])
+                c, d = (Decimal(str(n)) for n in incoming["source_range"])
+                source_end = Decimal(str(durations[previous["clip"]]))
+                rate = Decimal(str(fps))
+                earlier = min(int((b - a) * rate) - 1, int(c * rate))
+                later = min(int((d - c) * rate) - 1, int((source_end - b) * rate))
+                shot["source_roll_range_frames"] = [-max(0, earlier), max(0, later)]
     if include_camera or include_sound or include_sync:
         plan_bytes = (base / "preview-plan.json").read_bytes()
         plan = json.loads(plan_bytes)

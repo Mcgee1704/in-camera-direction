@@ -38,7 +38,17 @@ class AgentPlanTests(unittest.TestCase):
                 self.assertNotIn("private", json.dumps(context))
                 mark = context["segments"][1].get("sync_with_previous")
                 self.assertEqual(mark, {"previous_source_seconds": 7.8, "source_seconds": 7.3} if aligned else None)
-            self.assertNotIn("sync_with_previous", revision_context(root)["segments"][1])
+            self.assertNotIn("source_roll_range_frames", context["segments"][1])
+            (root / "inventory.json").write_text(json.dumps({"sources": [
+                {"clip": key, "status": "ready", "duration_seconds": 8 if key == "A" else 9}
+                for key in rows]}))
+            (root / "review.json").write_text(json.dumps({"status": "preview_ready", "timeline": "t.json",
+                                                         "inventory": "inventory.json"}))
+            context = revision_context(root, include_sync=True)
+            self.assertEqual(context["segments"][1]["source_roll_range_frames"], [-407, 12])
+            basic = revision_context(root)["segments"][1]
+            self.assertNotIn("source_roll_range_frames", basic)
+            self.assertNotIn("sync_with_previous", basic)
 
     def test_rejects_source_paths_outside_the_inventory(self):
         plan = {"version": 1, "summary": "Cut", "choices": [

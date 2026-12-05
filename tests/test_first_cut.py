@@ -376,6 +376,19 @@ class FirstCutTests(unittest.TestCase):
             self.assertLess(peak(samples, 1.74, 2.4), 20)
             self.assertGreater(peak(samples, 2.95, 3.08), 1000)
 
+            # A one-frame opener followed by a longer piece must keep a regular decode clock.
+            short = root / "one-frame-opener"
+            change.write_text(json.dumps({"version": 1, "request": "Keep one opening frame",
+                                          "segments": [{"from": 0, "end": 1 / 24}, {"from": 1}]}))
+            result = run_cli("revise-cut", version, "--changes", change, "--output", short)
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+            one_frame = json.loads((short / "preview.timeline.json").read_text())
+            self.assertEqual(one_frame["segments"][1]["start_frame"], 1)
+            rate = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                                            "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0",
+                                            short / "preview.mp4"], text=True)
+            self.assertEqual(rate.strip(), "24/1")
+
             # An audio-only request with no recognized words must stop before model selection.
             voice = root / "feedback.wav"
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc",
