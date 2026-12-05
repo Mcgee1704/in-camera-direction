@@ -82,4 +82,6 @@ In the simulated bridge panorama, the wide view used during the hesitation reach
 
 For a contact-driven detail, sustained tool motion can establish a site when the head is out of view. When gaze is available, the planner excludes a contact site if even its best angular fit over the plausible depth interval is more than three configured gaze standard deviations off-axis. This is a framing heuristic. A brief glance away uses the existing hold time. The repository example `examples/workbench/replay.py` compares identical contact observations with two different gaze directions.
 
+For a shared interview view, the planner fits the observed extent of both people inside the output frame using its actual width and height. When that would exceed the 120-degree horizontal lens limit, a wide-format delivery can show the two people in separate panes.
+
 In an established interview, a continuously visible speaker can retain the detail shot when the listener leaves view. With an explicit interview observation and only one visible participant, the camera uses a wider view of that person until visible speech is confirmed. Overlapping speech or a missing mouth cue resets the speaker timer.

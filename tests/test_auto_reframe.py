@@ -344,6 +344,20 @@ class ChoiceTests(unittest.TestCase):
         shared = decisions(plan([window(0, [HOST, nearby], speaker="host", interview=True)]))
         self.assertEqual(shared[0]["layout"], "overview")
 
+    def test_shared_interview_view_fits_vertical_extent_for_delivery_aspect(self):
+        tile_scale = math.tan(math.radians(55))
+        shift = math.tan(math.radians(23)) / (2 * tile_scale)
+        high = target("high", "person", y=.5 - shift, span=18)
+        low = target("low", "person", y=.5 + shift, span=18)
+        rows = [window(0, [high, low], interview=True)]
+        shared, = decisions(plan(rows, (480, 270)))
+        self.assertEqual(shared["layout"], "overview")
+        self.assertGreaterEqual(shared["views"][0]["vfov"], 64)
+        cinema, = decisions(plan(rows, (960, 270)))
+        self.assertEqual(cinema["layout"], "split")
+        horizontal = [window(0, [dict(high, x=.5-shift, y=.5), dict(low, x=.5+shift, y=.5)], interview=True)]
+        self.assertEqual(decisions(plan(horizontal, (480, 270)))[0]["views"][0]["hfov"], 85)
+
     def test_interview_keeps_the_visible_speaker_when_listener_is_lost(self):
         host = target("host", "person", tile=1, mouth=.9)
         guest = target("guest", "person", tile=3, mouth=.9)

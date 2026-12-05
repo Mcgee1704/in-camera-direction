@@ -483,6 +483,33 @@ def view(target=None, *, wide=False, motion=0, aspect=1):
             "hfov": max(25, min(120, fov))}
 
 
+def shared_interview_view(one, two, aspect):
+    coverage = angle(one["ray"], two["ray"]) + max(one["span"], two["span"])
+    if coverage > 85:
+        return None
+    center = unit(tuple(a + b for a, b in zip(one["ray"], two["ray"])))
+    camera = view({"ray": center, "span": coverage}, wide=True)
+    yaw, pitch = camera["yaw"], camera["pitch"]
+    forward = direction(yaw, pitch)
+    right, up = direction(yaw + 90, 0), direction(yaw, pitch + 90)
+    required = camera["hfov"]
+    for person in (one, two):
+        ray = person["ray"]
+        depth = sum(a*b for a, b in zip(ray, forward))
+        radius_sine = math.sin(math.radians(person["span"] / 2))
+        for axis, scale in ((right, 1), (up, aspect)):
+            offset = abs(sum(a*b for a, b in zip(ray, axis)))
+            # Project the person's bounding cone onto the corresponding camera plane.
+            projected = math.hypot(depth, offset)
+            if projected <= radius_sine or depth <= 0:
+                return None
+            extent = math.atan2(offset, depth) + math.asin(radius_sine / projected)
+            if extent >= math.pi / 2:
+                return None
+            required = max(required, math.degrees(2 * math.atan(scale * math.tan(extent))))
+    return {**camera, "hfov": required} if required <= 120 else None
+
+
 class Framing:
     def __init__(self, *, hold, margin, aspect, sigma, eye_distance):
         self.hold, self.margin = hold, margin
@@ -760,9 +787,6 @@ class Framing:
                 self.speaker_since = window["start"]
             self.people = list(people)
         one, two = (targets[ident] for ident in self.people)
-        separation = angle(one["ray"], two["ray"])
-        both = unit(tuple(a + b for a, b in zip(one["ray"], two["ray"])))
-        coverage = separation + max(one["span"], two["span"])
         deadline = self.speaker_since + .9
         if window["start"] < deadline or speaker is None:
             if window.get("backchannel") and self.previous:
@@ -770,8 +794,8 @@ class Framing:
             if (speaker is not None and self.previous and self.previous[0] == "detail"
                     and self.previous[1] and self.previous[1][0] in people):
                 interim = (*self.previous[:3], "waiting for sustained visible speech", self.previous[4])
-            elif coverage <= 85:
-                interim = "overview", self.people[:], [view({"ray": both, "span": coverage}, wide=True)], "shared interview view", .8
+            elif (shared := shared_interview_view(one, two, self.aspect)) is not None:
+                interim = "overview", self.people[:], [shared], "shared interview view", .8
             elif self.split:
                 views = [view(person, aspect=self.aspect / 2) for person in (one, two)]
                 interim = "split", self.people[:], views, "fixed interview sides", .8
