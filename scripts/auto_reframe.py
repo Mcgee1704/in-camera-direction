@@ -500,6 +500,7 @@ class Framing:
         self.speaker_since = 0
         self.speaker_until = None
         self.previous = None
+        self.comparison_key = None
         self.comparison_started = None
         self.inset_corner = None
         self.detail_candidate = (None, 0)
@@ -510,6 +511,7 @@ class Framing:
             start, end = window["start"], window["end"]
             self.hold_previous = False
             self.selection_onset = None
+            self.comparison_switch = None
             previous_corner = self.inset_corner
             choice = self.choose(window)
             chosen_corner = self.inset_corner
@@ -517,8 +519,10 @@ class Framing:
             if self.hold_previous:
                 old = self.previous
                 waiting = self.supported_until, (*old[:3], "holding through brief uncertainty", old[4] * .8)
-            if waiting is not None:
-                deadline, interim = waiting
+            for transition in (waiting, self.comparison_switch):
+                if transition is None:
+                    continue
+                deadline, interim = transition
                 boundary = min(end, math.ceil(deadline * fps - 1e-8) / fps)
                 if end - boundary < 1 / fps - 1e-8:
                     boundary = end
@@ -604,14 +608,22 @@ class Framing:
             if all(ident in targets and targets[ident]["visibility"] >= .55 for ident in entries):
                 self.selection_onset = wait_for_gesture(self.points[-1][1])
                 if self.split and all(targets[ident]["span"] <= 45 for ident in entries):
+                    self.comparison_key = None
                     views = [view(targets[ident], aspect=self.aspect / 2) for ident in entries]
                     return "split", entries, views, "two pointed targets in explanation order", .8
                 views = [view(targets[ident], aspect=self.aspect) for ident in entries]
-                if self.comparison_started is None:
+                pair = tuple(self.points)
+                if self.comparison_key != pair:
+                    self.comparison_key = pair
                     self.comparison_started = max(start, self.points[-1][1])
-                index = int(start - self.comparison_started >= 1.5)
-                return "detail", [entries[index]], [views[index]], "sequential comparison", .8
-        self.comparison_started = None
+                switch = self.comparison_started + 1.5
+                first = "detail", [entries[0]], [views[0]], "sequential comparison", .8
+                if end <= switch:
+                    return first
+                if start < switch:
+                    self.comparison_switch = switch, first
+                return "detail", [entries[1]], [views[1]], "sequential comparison", .8
+        self.comparison_key = None
 
         interview = self.interview_choice(window, targets)
         if interview:

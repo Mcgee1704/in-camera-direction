@@ -401,6 +401,19 @@ class ChoiceTests(unittest.TestCase):
         rows[5]["compare"] = False
         self.assertEqual(next(s for s in plan(rows) if s["start"] == 5)["framing_diagnostics"]["target_regions"], ["two"])
 
+    def test_portrait_comparison_switches_within_one_long_observation(self):
+        one, two = target("one"), target("two", tile=1)
+        initial = {**window(0, [{**one, "point": 1}, two]), "end": 2}
+        for parts in ((2, 6), (2, 3.5, 4, 4.5, 5, 6)):
+            rows = [initial] + [{**window(a, [one, {**two, "point": 1}], compare=True), "end": b}
+                                for a, b in zip(parts, parts[1:])]
+            shots = plan_segments(rows, hold=1.51, margin=.12, size=(270, 480), fps=24)
+            comparisons = [s for s in shots if s["framing_diagnostics"]["reason"] == "sequential comparison"]
+            first, second = [next(s for s in comparisons if s["framing_diagnostics"]["target_regions"] == [name])
+                             for name in ("one", "two")]
+            self.assertEqual(first["start"], 85 / 24)
+            self.assertEqual(second["start"], 121 / 24)
+
     def test_presentation_requires_hold_and_label_requires_a_sharp_source(self):
         ordinary = target("ordinary", present=.95)
         present = target("part", present=.95)
