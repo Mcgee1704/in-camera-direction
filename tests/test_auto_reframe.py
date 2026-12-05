@@ -285,6 +285,21 @@ class ChoiceTests(unittest.TestCase):
         self.assertLess(final_view(3)["hfov"], final_view(0)["hfov"])
         self.assertEqual(final_view(4)["hfov"], final_view(0)["hfov"])
 
+    def test_worksite_acquisition_and_brief_occlusion_in_two_pane_layouts(self):
+        for kind, item, extra in (
+            ("split", SCREW, {"host": "host", "explanation": True}),
+            ("inset", {**SCREW, "kind": "label", "sharp": 1}, {"inset_corner": "top-left"}),
+        ):
+            with self.subTest(kind=kind):
+                visible = [TABLE, item, HOST]
+                rows = [{**window(0, visible, **extra), "end": 3},
+                        {**window(3, [TABLE, HOST], **extra), "end": 3.25},
+                        {**window(3.25, visible, **extra), "end": 4}]
+                film = plan_segments(rows, hold=1.51, margin=.12, size=(640, 360), fps=24)
+                self.assertEqual([(s["start"], s["framing_diagnostics"]["layout"]) for s in film],
+                                 [(0, "overview"), (37 / 24, kind), (3, kind), (3.25, kind)])
+                self.assertNotIn("holding", film[-1]["framing_diagnostics"]["reason"])
+
     def test_explanation_and_interview_share_source_time(self):
         rows = [window(i, [TABLE, SCREW, HOST], host="host", explanation=True) for i in range(4)]
         self.assertEqual(decisions(plan(rows))[-1]["layout"], "split")

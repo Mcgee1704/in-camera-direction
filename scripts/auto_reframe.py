@@ -499,9 +499,9 @@ class Framing:
         for window in windows:
             start, end = window["start"], window["end"]
             self.hold_previous = False
-            self.detail_onset = None
+            self.worksite_onset = None
             choice = self.choose(window)
-            waiting = self.detail_onset if choice[0] == "detail" else None
+            waiting = self.worksite_onset if choice[0] in ("detail", "split", "inset") else None
             if self.hold_previous:
                 old = self.previous
                 waiting = self.supported_until, (*old[:3], "holding through brief uncertainty", old[4] * .8)
@@ -609,17 +609,19 @@ class Framing:
                      self.smoothed[best[0]] - self.smoothed[best[1]] >= self.margin) else None
         prior, since = self.detail_candidate
         self.detail_candidate = potential, since if prior == potential else start
+        continuing = (potential is not None and start < self.supported_until and self.previous
+                      and self.previous[0] in ("detail", "split", "inset")
+                      and (self.previous[1] == [potential]
+                           or self.previous[1] == [window.get("host"), potential]))
         if self.lock:
             ident, gesture = self.lock
             target = self.last[ident]
             confidence = max(.65, target[gesture])
             reason = "held pointing selection" if gesture == "point" else "presented object"
-        elif potential and (end - self.detail_candidate[1] >= self.hold or
-                            (start < self.supported_until and self.previous
-                             and self.previous[0] == "detail" and self.previous[1] == [potential])):
+        elif potential and (end - self.detail_candidate[1] >= self.hold or continuing):
             ident = potential
-            if not (self.previous and self.previous[0] == "detail" and self.previous[1] == [ident]):
-                self.detail_onset = (self.detail_candidate[1] + self.hold,
+            if not continuing:
+                self.worksite_onset = (self.detail_candidate[1] + self.hold,
                                      ("overview", area_ids, [wide], "waiting for sustained contact", .25))
             target, confidence = targets[ident], self.smoothed[ident]
             reason = "sustained support for the selected target"
