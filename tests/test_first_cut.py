@@ -138,6 +138,22 @@ class SoundRevisionTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 apply_changes({"segments": [shot]}, {**change, "segments": [{"from": 0, "gain_ranges": invalid}]})
 
+    def test_trimmed_gain_ranges_round_trip_through_legacy_handoff(self):
+        from scripts.revise_cut import sound_context
+
+        ranges = [{"start": 0.1, "end": 0.5, "gain_db": -6},
+                  {"start": 1, "end": 2.000001, "gain_db": -3},
+                  {"start": 2.5, "end": 3.5, "gain_db": -2}]
+        original = {"clip": "A", "start": 0, "end": 4, "audio": {"gain_ranges": ranges}}
+        change = {"version": 1, "request": "Trim the opening", "segments": [
+            {"from": 0, "start": 2, "end": 3, "gain_db_delta": -1}]}
+        result = apply_changes({"segments": [original]}, change)["segments"][0]
+        expected = [{**ranges[-1], "end": 3}]
+        self.assertEqual(result["audio"], {"gain_db": -1, "gain_ranges": expected})
+        # Older revisions can contain source ranges outside their trimmed boundaries.
+        self.assertEqual(sound_context(original, {}, [2, 3])["gain_ranges"], expected)
+        self.assertEqual(original["audio"]["gain_ranges"][-1]["end"], 3.5)
+
     def test_relative_gain_preserves_other_sound_controls(self):
         original = {"clip": "A", "start": 0, "end": 4, "audio": {"gain_db": -2, "highpass_hz": 80}}
         base = {"segments": [original]}

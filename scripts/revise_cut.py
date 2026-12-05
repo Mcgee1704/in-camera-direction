@@ -12,7 +12,7 @@ if __package__:
     from .source_evidence import file_sha256
     from .audio_transitions import validate_audio_joins
     from .picture_transitions import validate_picture_joins
-    from .audio_finish import tone_filters
+    from .audio_finish import SAMPLE_RATE, tone_filters
     from .visual_effects import compile_effects
     from .sphere_reframe import compile_layout, field_of_view_shift_range, shift_field_of_view
     from .render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
@@ -22,7 +22,7 @@ else:
     from source_evidence import file_sha256
     from audio_transitions import validate_audio_joins
     from picture_transitions import validate_picture_joins
-    from audio_finish import tone_filters
+    from audio_finish import SAMPLE_RATE, tone_filters
     from visual_effects import compile_effects
     from sphere_reframe import compile_layout, field_of_view_shift_range, shift_field_of_view
     from render_storage import DEFAULT_RESERVE_MIB, check_workspace_space
@@ -153,9 +153,20 @@ def camera_context(segment):
     return output
 
 
+def audible_gain_ranges(tone, start, end):
+    """Intersect source-time automation with the selected samples of this shot."""
+    tone_filters(tone)
+    ranges = []
+    for item in tone.get("gain_ranges", []):
+        first, last = max(start, item["start"]), min(end, item["end"])
+        if round(Decimal(str(first)) * SAMPLE_RATE) < round(Decimal(str(last)) * SAMPLE_RATE):
+            ranges.append({**item, "start": first, "end": last})
+    return ranges
+
+
 def sound_context(segment, clip, bounds):
     tone = segment.get("audio", {})
-    tone_filters(tone)
+    ranges = audible_gain_ranges(tone, *bounds)
     replacements = []
     for repair in clip.get("ambience", []):
         first = max(bounds[0], repair["start"])
@@ -165,7 +176,7 @@ def sound_context(segment, clip, bounds):
             tone_filters({"gain_db": gain})
             replacements.append({"source_seconds": [first, last], "donor_gain_db": gain})
     return {"gain_db": tone.get("gain_db", 0), "room_tone": replacements,
-            **({"gain_ranges": tone["gain_ranges"]} if tone.get("gain_ranges") else {})}
+            **({"gain_ranges": ranges} if ranges else {})}
 
 
 def timeline_context(base):
@@ -787,6 +798,9 @@ def apply_changes(base, changes, rows=None):
             if any(not start <= item["start"] < item["end"] <= end for item in entry["gain_ranges"]):
                 raise ValueError("Requested gain ranges must stay inside the revised segment")
             revised["audio"] = adjusted
+        elif trimmed and revised.get("audio", {}).get("gain_ranges"):
+            audio = revised["audio"]
+            revised["audio"] = {**audio, "gain_ranges": audible_gain_ranges(audio, start, end)}
         if "effects" in entry:
             if not isinstance(entry["effects"], list):
                 raise ValueError("Provide a list of supported picture effects.")
