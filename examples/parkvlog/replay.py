@@ -36,7 +36,10 @@ def sound(path):
 def correlation(a, b):
     if len(a) != len(b) or not a:
         raise ValueError("Missing dialogue samples")
-    return sum(x * y for x, y in zip(a, b)) / math.sqrt(sum(x*x for x in a) * sum(y*y for y in b))
+    energy = math.sqrt(sum(x*x for x in a) * sum(y*y for y in b))
+    if energy == 0:
+        raise ValueError("Expected audible dialogue in both sample ranges")
+    return sum(x * y for x, y in zip(a, b)) / energy
 
 
 def pictures(path):
@@ -56,6 +59,26 @@ def opening_similarity(first, revised):
     if len(scores) != 67 or min(scores) < 0.98:
         raise ValueError("The opening pictures differ from frames 76 through 142 of the reviewed cut")
     return min(scores)
+
+
+def dialogue_scores(version, material, *, opening_frame):
+    movie = sound(version / "preview.mp4")
+    samples_per_frame = 48000 // 24
+    offset = 0
+    scores = []
+    for filename, first, end in (("C001.mp4", opening_frame, 143), ("C003.mp4", 0, 59)):
+        source = sound(material / filename)
+        length = (end - first) * samples_per_frame
+        original = source[first * samples_per_frame:end * samples_per_frame]
+        actual = movie[offset:offset + length]
+        if len(original) != length or len(actual) != length:
+            raise ValueError(f"{version.name}: missing audio samples for {filename}")
+        score = correlation(original, actual)
+        if score < .99:
+            raise ValueError(f"{version.name}: dialogue differs from {filename} (correlation {score:.4f})")
+        scores.append(score)
+        offset += length
+    return scores
 
 
 def replay(work):
@@ -92,20 +115,11 @@ def replay(work):
             raise ValueError(f"Technical export check failed in {version.name}")
         if any(read(version / "review.json")["dialogue_review"].values()):
             raise ValueError(f"Dialogue boundary check requires review in {version.name}")
-    movie = sound(final / "preview.mp4")
-    scores = []
-    for filename, source_frame, film_frame, length in [("C001.mp4", 76, 0, 67), ("C003.mp4", 0, 67, 59)]:
-        # Compare the decoded dialogue against its own take away from the AAC join edges.
-        original = sound(material / filename)
-        start = source_frame * 2000
-        offset = film_frame * 2000
-        end = length * 2000 - 2400
-        scores.append(correlation(original[start+2400:start+end], movie[offset+2400:offset+end]))
-    if min(scores) < .99:
-        raise ValueError(f"Revised dialogue differs from its source intervals: {scores}")
+    first_scores = dialogue_scores(first, material, opening_frame=0)
+    scores = dialogue_scores(final, material, opening_frame=76)
     report = {"first_frames": len(a), "revised_frames": len(b), "matching_return_frames": 59,
               "opening_frames_compared": 67, "minimum_opening_ssim": opening_ssim,
-              "dialogue_correlations": scores, "editor": "Google Gemini (archived decision)"}
+              "first_dialogue_correlations": first_scores, "dialogue_correlations": scores, "editor": "Google Gemini (archived decision)"}
     (work / "Pruefung.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))
 
