@@ -388,6 +388,11 @@ class CommandTests(unittest.TestCase):
             evidence.write_text(json.dumps({"version": 1, "windows": rows}))
             subprocess.run([*cli, "auto-reframe", source, "--stitched", "--observations", evidence,
                             "--size", "192x108", "--fps", "24", "--output", edit], check=True, capture_output=True)
+            # Transfer only the source and plan, preserving their relative locations.
+            received = root / "received"
+            received.mkdir()
+            source.rename(received / source.name)
+            edit = edit.rename(received / edit.name)
             subprocess.run([*cli, "render", edit, "--timeline", "--output", movie], check=True, capture_output=True)
             data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-vf", "scale=64:36,format=gray",
                                             "-f", "rawvideo", "-"])

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import math
+import os
 import re
 import subprocess
 from collections import defaultdict
@@ -901,7 +902,10 @@ def add_auto_reframe_command(commands, probe, read, save, timed_words, notes_for
         if any(not 0 <= n["start"] < n["end"] <= duration + .1 for n in resolved):
             raise ValueError("Direction notes fall outside the source")
         pauses = pauses_for(source, duration) if audio and resolved else []
-        clip = {"file": str(source), "direction_notes": notes, "mute": [
+        plan_dir = args.output.resolve().parent
+        # Windows cannot express a relative path across different drives.
+        reference = Path(os.path.relpath(source, plan_dir)) if source.drive == plan_dir.drive else source
+        clip = {"file": reference.as_posix(), "direction_notes": notes, "mute": [
             [n["start"], mute_end(n["end"], pauses, duration, n.get("resumes_at"))]
             for n in resolved]}
         if args.observations:
