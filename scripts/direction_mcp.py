@@ -20,6 +20,7 @@ import wave
 
 from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
+from audio_comparison import compare_audio_protection as compare_protection
 from auto_reframe import TILE_FOV, TILE_YAWS, visual_sample
 from dialogue_edges import review_dialogue_edges
 from direction_audio_review import validate_direction_audio_review
@@ -270,6 +271,12 @@ def reviewed_preview(base: str):
         raise ValueError("The rendered preview must be present in its review workspace.")
     timeline = json.loads((workspace / review["timeline"]).read_bytes())
     return preview, timeline
+
+
+@server.tool()
+def compare_audio_protection(reference: str, candidate: str) -> dict:
+    """Find previously muted or replaced source ranges used as original audio or room tone in another cut."""
+    return compare_protection(Path(reference), Path(candidate))
 
 
 @server.tool()

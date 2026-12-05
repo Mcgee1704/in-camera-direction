@@ -303,6 +303,9 @@ async def check():
             assert mapping["parent"] == {"base": str(first), "omitted": [],
                                          "fingerprints_checked": ["parent_timeline_sha256", "parent_preview_sha256"]}
             assert mapping["segments"][0]["parent_segment"] == 0
+            compared = await client.call_tool("compare_audio_protection", {"reference": str(first), "candidate": str(revised)})
+            assert not compared.isError, compared.content
+            assert json.loads(compared.content[0].text)["potential_exposures"] == []
             lineage = await client.call_tool("get_shot_history", {"base": str(revised), "segment": 0})
             assert not lineage.isError, lineage.content
             history = json.loads(lineage.content[0].text)["history"]

@@ -15,6 +15,7 @@ from pathlib import Path
 from decimal import Decimal
 
 if __package__:
+    from .audio_comparison import compare_audio_protection
     from .ambience_candidates import add_ambience_candidates_command
     from .auto_reframe import add_auto_reframe_command
     from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
@@ -33,6 +34,7 @@ if __package__:
     from .sphere_reframe import compile_layout, compile_reframe
     from .visual_effects import compile_effects
 else:
+    from audio_comparison import compare_audio_protection
     from ambience_candidates import add_ambience_candidates_command
     from auto_reframe import add_auto_reframe_command
     from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
@@ -679,6 +681,12 @@ def main():
 
     def dispatch(*arguments):
         execute(parser.parse_args([str(value) for value in arguments]))
+
+    compare = commands.add_parser("compare-audio-protection", help="Compare withheld source audio across rendered versions")
+    compare.add_argument("reference", type=Path)
+    compare.add_argument("candidate", type=Path)
+    compare.set_defaults(handler=lambda args: print(json.dumps(
+        compare_audio_protection(args.reference, args.candidate), indent=2)))
 
     add_first_cut_command(commands, dispatch, read_json, save_new, check_source)
     add_revise_cut_command(commands, dispatch, read_json, save_new, check_source, transcribe_words)
