@@ -31,7 +31,7 @@ Camera movement can also give the agent a clue. Lifting a 360° camera can sugge
 
 ![A broad riverbank view places a stone tower off to the right. A tighter view centers the tower.](assets/example-360-framing.webp)
 
-**360° reframing.** Say “Keep the tower in the center” while walking past it. The editing agent can use that direction to plan where the virtual camera should point in the final shot. *Illustrative example.*
+**360° reframing.** Say “Keep the tower in the center” while walking past it. The editing agent can use that direction to plan where the virtual camera should point in the final shot. *Illustrative example.* [German workshop storyboard](assets/vom-blick-zum-bildausschnitt.png)
 
 When a spoken instruction is removed, the agent can look towards another subject in the 360° take while keeping the scene sound. A conventional camera can cover the same edit with a cutaway or a deliberate cut. Check close-ups at the intended delivery size and widen the view if the source cannot hold the detail.
 

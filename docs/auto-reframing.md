@@ -1,5 +1,9 @@
 # Automatic 360 framing
 
+![Vom Blick zum Bildausschnitt. Der Blickkegel geht von den Augen zur Werkbank. Bei unklarem Ziel bleibt der Tisch im Bild. Bestätigter Werkzeugkontakt erlaubt die Detailaufnahme. Beim Erklären können Gesicht und Hände gleichzeitig zu sehen sein.](../assets/vom-blick-zum-bildausschnitt.png)
+
+The German storyboard illustrates three possible outputs from the same workshop scene. The amber cone represents an estimated gaze region.
+
 Use a stitched mono 2:1 equirectangular video. Start with a word-timed transcript when the clip has speech. Reuse an existing transcript or run the skill's `transcribe` command. Use the actual cue phrases from the recording. The example uses German cues and time-aligned observations from an approved assistant or tracker. The CLI turns the observations into a framing plan and renders it with FFmpeg.
 
 ```bash

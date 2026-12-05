@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = "in-camera-direction"
 DOCUMENTS = (
-    "agents/direction-editor.md", "SKILL.md", "CREATOR-WORKFLOW.md", "EDITORIAL-WORKFLOW.md", "FIELD-TEST.md",
+    "assets/vom-blick-zum-bildausschnitt.png", "agents/direction-editor.md", "SKILL.md", "CREATOR-WORKFLOW.md", "EDITORIAL-WORKFLOW.md", "FIELD-TEST.md",
     "FRAMING-RESEARCH.md", "docs/agent-handoff.md", "docs/skill-installation.md",
     "docs/model-switch.md", "docs/first-cut.md", "docs/auto-reframing.md", "docs/render-plan.md", "docs/local-review.md",
 )
