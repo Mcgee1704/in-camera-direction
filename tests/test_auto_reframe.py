@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from scripts.auto_reframe import align_windows, camera_angles, direction, fit_recorded_interview, gaze_evidence, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
+from scripts.auto_reframe import align_windows, camera_angles, direction, fit_recorded_interview, gaze_evidence, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, sampled_border, tile_box_target, tile_ray, window_observation
 
 
 def target(ident, kind="object", **updates):
@@ -116,6 +116,29 @@ class ChoiceTests(unittest.TestCase):
                     self.assertAlmostEqual(camera["hfov"], 61.63, places=1)
                 else:
                     self.assertIsNone(camera)
+
+    def test_interview_probe_checks_each_picture_edge(self):
+        camera = {"yaw": 0, "pitch": 0, "hfov": 85}
+        for edge in ("left", "right", "top", "bottom", "clear"):
+            frame = bytes(0 if ((edge == "left" and x < 3) or (edge == "right" and x >= 125)
+                                or (edge == "top" and y < 3) or (edge == "bottom" and y >= 69))
+                          else 160 for y in range(72) for x in range(128))
+            with self.subTest(edge=edge), patch("scripts.auto_reframe.subprocess.run",
+                                               return_value=SimpleNamespace(returncode=0, stdout=frame)):
+                self.assertEqual(sampled_border("clip.mp4", 0, .25, camera, 9/16), edge != "clear")
+
+    def test_portrait_interview_fits_tall_boxes_when_bounding_cones_would_split(self):
+        people = [{"id": ident, "kind": "person", "tile": 0, "bbox": [x, .236, x + .085, .711],
+                   "visibility": 1} for ident, x in [("left", .336), ("right", .579)]]
+        row = window(0, people, interview=True)
+        with patch("scripts.auto_reframe.sampled_border", side_effect=[False, False]):
+            fitted = fit_recorded_interview("clip.mp4", 0, row, 9/16, 24)
+        normalized = {**row, "targets": [tile_box_target(p) for p in people]}
+        original, = decisions(plan([normalized], (360, 640)))
+        result, = decisions(plan([{**normalized, "_recorded_interview": fitted}], (360, 640)))
+        self.assertEqual(original["target_regions"], ["left"])
+        self.assertEqual(result["target_regions"], ["left", "right"])
+        self.assertAlmostEqual(result["views"][0]["hfov"], 56, delta=.2)
 
     def test_tile_box_converts_to_angular_coverage(self):
         item = {"id": "person", "kind": "person", "tile": 3, "visibility": 1}

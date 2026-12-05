@@ -524,8 +524,11 @@ def sampled_border(source, stream, at, camera, aspect):
     # A missing projection edge is black across several rows beside exposed content.
     if max(frame) < 48:
         return None
-    return any(all(sum(v <= 12 for v in frame[y * 128:(y + 1) * 128]) >= 124 for y in rows)
-               for rows in ((0, 1, 2), (69, 70, 71)))
+    edges = ((frame[:384], 128), (frame[-384:], 128),
+             (b"".join(frame[x::128] for x in range(3)), 72),
+             (b"".join(frame[x::128] for x in range(125, 128)), 72))
+    return any(all(sum(v <= 12 for v in edge[i:i + length]) >= .965 * length
+                   for i in range(0, len(edge), length)) for edge, length in edges)
 
 
 def fit_recorded_interview(source, stream, window, aspect, fps):
@@ -533,9 +536,16 @@ def fit_recorded_interview(source, stream, window, aspect, fps):
     if not window.get("interview") or len(people) != 2 or not all("bbox" in p for p in people):
         return None
     bounds = [tile_box_target(p) for p in people]
-    camera = shared_interview_view(*[{"ray": tile_ray(p), "span": p["span"]} for p in bounds], aspect)
-    if camera is None:
-        return None
+    targets = [{"ray": tile_ray(p), "span": p["span"]} for p in bounds]
+    shared = shared_interview_view(*targets, aspect)
+    if shared is None:
+        if aspect >= 1:
+            return None
+        # Tall boxes can enclose a wide cone even when the actual pair fits in portrait.
+        center = unit(tuple(a + b for a, b in zip(targets[0]["ray"], targets[1]["ray"])))
+        camera = view({"ray": center, "span": 0}, wide=True)
+    else:
+        camera = shared
     yaw, pitch = camera["yaw"], camera["pitch"]
     forward, right, up = direction(yaw, pitch), direction(yaw + 90, 0), direction(yaw, pitch + 90)
     extent = 0
@@ -556,8 +566,9 @@ def fit_recorded_interview(source, stream, window, aspect, fps):
     times = [min(start + (end - start) * fraction, max(start, end - 1 / fps)) for fraction in (.25, .75)]
     if times[1] - times[0] < 1 / fps:
         return None
-    if all(sampled_border(source, stream, t, camera, aspect) is True for t in times) and all(
-            sampled_border(source, stream, t, fitted, aspect) is False for t in times):
+    if shared and not all(sampled_border(source, stream, t, shared, aspect) is True for t in times):
+        return None
+    if all(sampled_border(source, stream, t, fitted, aspect) is False for t in times):
         return fitted
     return None
 
@@ -846,10 +857,10 @@ class Framing:
             if (speaker is not None and self.previous and self.previous[0] == "detail"
                     and self.previous[1] and self.previous[1][0] in people):
                 interim = (*self.previous[:3], "waiting for sustained visible speech", self.previous[4])
+            elif (fitted := window.get("_recorded_interview")) is not None:
+                interim = "overview", self.people[:], [fitted], "shared interview inside sampled picture edges", .8
             elif (shared := shared_interview_view(one, two, self.aspect)) is not None:
-                fitted = window.get("_recorded_interview")
-                reason = "shared interview inside sampled picture edges" if fitted else "shared interview view"
-                interim = "overview", self.people[:], [fitted or shared], reason, .8
+                interim = "overview", self.people[:], [shared], "shared interview view", .8
             elif self.split:
                 views = [view(person, aspect=self.aspect / 2) for person in (one, two)]
                 interim = "split", self.people[:], views, "fixed interview sides", .8
