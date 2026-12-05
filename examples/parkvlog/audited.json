@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "summary": "Ein kurzer Ausflug vom Weg zum Aussichtspunkt, dann der Blick auf den Rückweg. Der vollständige Einstieg erscheint einmal.",
+  "choices": [
+    {
+      "file": "C001.mp4",
+      "start": 0,
+      "end": 5.958333,
+      "source_hash": "44f13935467b40029fbecc2caf764d589dc14d80e050414d2c0d8665749384ce",
+      "reason": "Der vollständige Take verbindet den Weg zum Aussichtspunkt mit dem Blick über den Park. Die Pause zwischen Ankündigung und Aussicht bleibt erhalten. C002 wiederholt den Einstieg, bricht bei „Aus…“ ab und endet mit „Ach, noch einmal“."
+    },
+    {
+      "file": "C003.mp4",
+      "start": 0,
+      "end": 2.458333,
+      "source_hash": "8582594630b2dc9dd2cc64f6f5047e5d5fde5d72132cc1685d5735fce62e6c3a",
+      "reason": "Das Bild kehrt zum Weg zurück. „Da unten beginnt der Rückweg“ gibt dem Ausflug einen eigenen Schluss. Die kurze Pause hinter dem letzten Wort bleibt stehen."
+    }
+  ],
+  "unused_takes": [
+    {
+      "file": "C002.mp4",
+      "reason": "Wiederholung des Einstiegs mit Satzabbruch und Ansage für einen neuen Versuch."
+    }
+  ]
+}

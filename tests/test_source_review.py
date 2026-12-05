@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+from scripts.editorial_cut import scene_frames
 from scripts.review_context import build_packet
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.py"
@@ -70,3 +71,44 @@ class InspectCommandTests(unittest.TestCase):
             self.assertEqual([frame["seek_seconds"] for frame in first["frames"]], [0.25, 0.75])
             for frame in first["frames"]:
                 self.assertEqual((evidence / frame["file"]).read_bytes()[:2], b"\xff\xd8")
+
+    def test_delayed_picture_samples_report_decoded_frame_times(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            footage, evidence = root / "media", root / "evidence"
+            footage.mkdir()
+            source = footage / "interview.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=4:d=1.5",
+                            "-f", "lavfi", "-i", "sine=d=2.5", "-vf", "setpts=PTS+1/TB",
+                            "-fps_mode", "passthrough", "-c:v", "libx264", "-c:a", "pcm_s16le", source], check=True)
+            subprocess.run([sys.executable, CLI, "inspect", footage, "--output", evidence, "--frames-per-clip", "2"],
+                           check=True, capture_output=True)
+            inventory = evidence / "inventory.json"
+            row, = json.loads(inventory.read_bytes())["sources"]
+            self.assertEqual(row["picture_start_seconds"], 1)
+            self.assertEqual([f["requested_seconds"] for f in row["frames"]], [1.375, 2.125])
+            self.assertEqual([f["seek_seconds"] for f in row["frames"]], [1.5, 2.25])
+            for frame, index in zip(row["frames"], (2, 5)):
+                reference = subprocess.check_output(["ffmpeg", "-v", "error", "-i", source, "-map", "0:v:0",
+                    "-vf", f"select=eq(n\\,{index}),scale=384:384:force_original_aspect_ratio=decrease",
+                    "-frames:v", "1", "-q:v", "4", "-c:v", "mjpeg", "-f", "image2pipe", "-"])
+                self.assertEqual((evidence / frame["file"]).read_bytes(), reference)
+            self.assertEqual(build_packet(inventory, row["clip"], 0, 1, "describe-shot")["frames"], [])
+            self.assertEqual(scene_frames(root, row, source, 1.1, 1.2), [])
+            frames = scene_frames(root, row, source, 1.1, 1.45)
+            self.assertEqual([f["seek_seconds"] for f in frames], [1.25])
+
+    def test_transport_stream_with_nonzero_origin_and_frame_gap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media, evidence = root / "media", root / "evidence"
+            media.mkdir()
+            source = media / "vlog.mts"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=25:d=2",
+                            "-vf", "select='lt(n,12)+gte(n,32)'", "-fps_mode", "vfr", "-c:v", "libx264",
+                            "-output_ts_offset", "10", "-f", "mpegts", source], check=True)
+            subprocess.run([sys.executable, CLI, "inspect", media, "--output", evidence, "--frames-per-clip", "5"],
+                           check=True, capture_output=True)
+            row, = json.loads((evidence / "inventory.json").read_bytes())["sources"]
+            self.assertEqual([f["seek_seconds"] for f in row["frames"]], [.2, 1.28, 1.4, 1.8])
+            self.assertNotIn("missing_frame_seeks", row)

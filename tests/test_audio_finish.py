@@ -23,6 +23,10 @@ def ambience(frame):
 class ReplacementValidationTests(unittest.TestCase):
     def test_conflicting_donor_or_repair_intervals_are_rejected(self):
         examples = [
+            # The first donor encloses the shorter second donor and reaches the third repair.
+            [{"start": .1, "end": .6, "donor_start": 1.0},
+             {"start": .7, "end": .8, "donor_start": 1.1},
+             {"start": 1.4, "end": 1.5, "donor_start": 1.8}],
             [{"start": .2, "end": .4, "donor_start": .3}],
             [{"start": .2, "end": .4, "donor_start": .5, "fade": .06}],
             [
@@ -43,7 +47,7 @@ class ReplacementValidationTests(unittest.TestCase):
         for changes in (
             {"start": False}, {"end": float("nan")}, {"start": .6},
             {"donor_start": -.1}, {"donor_start": 1.9}, {"fade": -.1},
-            {"fade": .3}, {"gain": 4}, {"end": "0.5"}, {"end": 10 ** 400},
+            {"fade": .3}, {"donor_gain_db": True}, {"donor_gain_db": 13}, {"gain": 4}, {"end": "0.5"}, {"end": 10 ** 400},
         ):
             with self.subTest(changes=changes):
                 with self.assertRaises(ValueError):
@@ -105,6 +109,33 @@ class RepairTrackTests(unittest.TestCase):
         self.assertNotEqual(repaired[end:end + fade], frames[end:end + fade])
         self.assertEqual(repaired[start:end], frames[donor:donor + end - start])
         self.assertGreater(sum(abs(left) for left, _ in repaired[start:end]) / (end - start), 500)
+
+    def test_two_repairs_read_the_same_original_room_tone(self):
+        frames = [ambience(i) for i in range(RATE * 2)]
+        self.write_source(frames)
+        repairs = [{"start": start, "end": start + .25, "donor_start": 1, "fade": .025}
+                   for start in (.25, .625)]
+        repair_track(self.source, 2, repairs, self.output)
+        repaired = self.read_output()
+        donor = frames[RATE:RATE + RATE // 4]
+        for repair in repairs:
+            pos = round(repair["start"] * RATE)
+            self.assertEqual(repaired[pos:pos + len(donor)], donor)
+        self.assertEqual(repaired[RATE:RATE + len(donor)], donor)
+
+    def test_donor_gain_also_scales_fades_and_leaves_original_level_intact(self):
+        frames = [(1600, -800)] * RATE
+        self.write_source(frames)
+        repair_track(self.source, 1, [
+            {"start": .25, "end": .5, "donor_start": .65, "fade": .01, "donor_gain_db": -6},
+        ], self.output)
+        output = self.read_output()
+        scaled = tuple(round(x * 10 ** (-6 / 20)) for x in frames[0])
+        self.assertEqual(output[RATE // 4:RATE // 2], [scaled] * (RATE // 4))
+        self.assertEqual(output[:11520], frames[:11520])
+        self.assertEqual(output[24480:], frames[24480:])
+        for i in (11760, 24240):
+            self.assertAlmostEqual(output[i][0], (1600 + scaled[0]) / 2, delta=2)
 
     def test_fractional_bounds_widen_to_contain_the_full_marked_span(self):
         frames = [ambience(frame) for frame in range(RATE)]

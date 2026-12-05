@@ -31,7 +31,7 @@ This describes the version 1 local render plan fields currently consumed by `scr
 }
 ```
 
-`mute` is a list of `[start, end]` source-time ranges on the clip. Those ranges are muted on each rendered use of that clip. An `ambience` replacement is also clip-level, and takes `start`, `end`, `donor_start`, plus optional `fade`, all in seconds. The donor range is taken from the **same clip's first audio stream**, has the same duration as the removed interval, and is aligned by sample frames at 48 kHz. A fade is applied around the replacement and consumes source and donor audio on each side; those ranges must fit in the clip and must not overlap any other destination or donor/fade range. Replacements cannot overlap each other. A replacement needs source audio. If it fully covers a mute range, that mute is omitted for that interval; a partial overlap is rejected. This is audio repair in the source timeline, not a second clip or external donor source.
+`mute` is a list of `[start, end]` source-time ranges on the clip. Those ranges are muted on each rendered use of that clip. An `ambience` replacement is also clip-level, and takes `start`, `end`, `donor_start`, plus optional `fade`, all in seconds. Set optional `donor_gain_db` (−30 to +12 dB, default 0) to adjust just the replacement and its contribution to both fades. This keeps the picture timing and surrounding original audio intact. The donor range is taken from the **same clip's first audio stream**, has the same duration as the removed interval, and is aligned by sample frames at 48 kHz. A fade is applied around the replacement and consumes source and donor audio on each side; those ranges must fit in the clip. Each destination including its fades must stay clear of every other destination and every donor, including their fades. Several replacements can read the same reviewed room tone with independent gains. A replacement needs source audio. If it fully covers a mute range, that mute is omitted for that interval; a partial overlap is rejected. This is audio repair in the source timeline, not a second clip or external donor source.
 
 Segment `audio` is optional and accepts only `highpass_hz` (20–20,000), `lowpass_hz` (20–20,000), and `gain_db` (-30–12). If both cutoffs are set, high pass must be below low pass; also, high pass must remain below the default low-pass Nyquist cutoff when the low pass is omitted. Each rendered segment gets its own tone filters.
 
@@ -41,6 +41,7 @@ Segment `effects` is an optional ordered list of at most eight operations. Each 
 | --- | --- |
 | `grade` | Any subset of `brightness` (-0.15–0.15), `contrast` (0.7–1.3), `saturation` (0–1.5), `lift` (-0.10–0.10) |
 | `look` | `preset`: `warm` or `mono` |
+| `crop` | Fixed framing from the first frame. `zoom` (1.02–1.25), optional `x` and `y` (0–1, default 0.5) anchor the point held in place. |
 | `push_in` | `zoom` (1.02–1.25, required), `x` and `y` (each 0–1, default 0.5); at most one per segment |
 | `blur` | `radius`: integer 1–8 |
 | `directional_blur` | `radius`: integer 1–8; `direction`: `horizontal` or `vertical` |
@@ -62,7 +63,7 @@ See [Automatic 360 framing](auto-reframing.md) for automatic plans, decision dia
 
 Set top-level `audio_joins` to entries such as `{"after_segment": 0, "fade": 0.02}` for short linear fades on both sides of hard picture cuts. Indexes are zero-based, and fade lengths are source-independent seconds per side up to 0.5. The fades dip to silence around that boundary and keep the output duration.
 
-Alternatively, set top-level `picture_joins` to entries such as `{"after_segment": 0, "type": "dissolve", "duration": 0.3}`. Supported types are `dissolve`, `wipe_left`, `wipe_right`, `wipe_up` and `wipe_down`. Adjacent segments overlap in whole output frames with a synchronized audio crossfade. Each overlap shortens the output. Unlisted joins are cuts. Each plan uses at most one join type of configuration.
+Set top-level `picture_joins` to entries such as `{"after_segment": 0, "type": "dissolve", "duration": 0.3}`. Supported types are `dissolve`, `wipe_left`, `wipe_right`, `wipe_up` and `wipe_down`. Adjacent segments overlap in whole output frames with a synchronized audio crossfade. Each overlap shortens the output. Unlisted joins are cuts. One plan can use audio edge fades at hard cuts and picture overlaps at other cuts. Leave enough room in each shot for the fades and overlaps on both ends.
 
 ## Inspection and review packet
 
@@ -85,7 +86,7 @@ Pass the packet to `review-model PACKET --evidence-root INVENTORY_FOLDER --outpu
 
 Use `draft INVENTORY --source FOOTAGE --output PLAN` to put ready full clips into a version 1 technical draft. Repeat `--clip ID` to choose their order and add `--transcripts DIR` to read word-timed files named by clip ID. Repeat `--reframe ID PLAN` to import the virtual cameras from a matching single-source automatic plan at the same delivery size and frame rate. A supplied folder transcript takes precedence over the imported direction cues. Successive virtual views of the same continuous source keep a single audio decode in the default hard-cut render, including inside a mixed folder draft. Unsupported clips and incomplete direction cues are flagged for review. Review the story, cues and spherical settings before treating the plan as a finished edit.
 
-Use `verify-export OUTPUT --size 480x270 --fps 24 --duration 5.5` after rendering. The check fully decodes the video and audio, reports technical mismatches and records observations such as very dark frames, a sustained still image, digital silence and sample levels. Intentional stillness and quiet can produce observations. Review creative framing, intelligibility and ambience by watching the result.
+Use `verify-export OUTPUT --size 480x270 --fps 24 --duration 5.5` after rendering. The check fully decodes the video and audio, reports technical mismatches and records observations such as very dark frames, a sustained still image, digital silence and sample levels. Intentional stillness and quiet can produce observations. Panorama previews and reviewed panorama exports also sample up to eight frames for a slanted near-black boundary along the top or bottom. For a standalone render, add `--check-borders`. A `slanted_black_border` warning lists the sample times to inspect. Straight letterbox bars do not trigger this check. A dark diagonal object can trigger it, and a brief framing fault can fall between samples. Review creative framing, intelligibility and ambience by watching the result.
 
 ## Review spoken direction before rendering
 
@@ -96,6 +97,10 @@ Run `render --check-direction-audio` to require explicit reviewed audio ranges f
 | `remove` | Treat the full note as private. Give the reviewed `end` when the note was unclosed. |
 | `mixed` | Supply `private` timestamp pairs for the production speech. The remainder of the note must be covered by approved ranges. Narrow the clip's original mute and repair ranges to match the private words. |
 | `keep` | The entire note must be covered by approved ranges. Use `"approval": "creator"` after the creator has explicitly agreed to include the production speech. |
+
+For MCP sound review, call `get_preview_review(include_direction_notes=true)` with the preview workspace. Its `direction_notes` map gives each used clip’s note indices, detection status and original source boundaries, including a null end for an unclosed note. Use the returned plan fingerprint and note indices for `export_reviewed_cut`. The boundary list omits the spoken words.
+
+When a closing marker has no matching opening, the draft withholds audio from the preceding closing marker (or clip start) through the newly detected close. Review this uncertain interval before using it in a checked export. A mixed decision can restore public speech inside it. A closing marker alone does not satisfy an expected opening count.
 
 For a private span, `suggest-ambience` can rank source windows you have already listened to and identified as speech-free location sound. Provide those ranges with repeatable `--room-tone START END`. They must be inside approved source audio, with space for the full replacement and crossfade handles.
 
@@ -108,6 +113,8 @@ python3 scripts/video_script_injection.py suggest-ambience work/edit.json \
 The report compares level, short-term texture and distance from the edit. Listen to the candidates before putting a suggested `replacement` in the clip's `ambience` list. Keep the existing approval and export checks.
 
 An audible private span needs an ambience repair covering the complete private range. Its donor and crossfade handles must lie inside approved source audio. Unresolved open or inferred notes block intersecting output. You can cut around private material when you have no suitable donor. This check validates the plan's classifications and ranges. It cannot determine what the recording says or authenticate who approved it.
+
+From an MCP client, call `export_reviewed_cut` with the verified workspace, a fresh output directory and the `parent_preview_sha256` returned by `get_revision_context(include_camera=true)`. In `sound_reviews`, map each audible clip ID to its reviewed `direction_review`, and supply `ambience` or adjusted `mute` intervals when needed. The export starts from the preview's picture and audio restrictions, verifies the sources against the inventory and applies the same direction-audio checks as the CLI. The response identifies the movie, editable plan, measured timeline and verification report. Use this export directory as the base for subsequent revisions to preserve the reviewed soundtrack. A new picture edit rechecks audio approval against the intervals it uses.
 
 Use `render --timeline` for a companion `.timeline.json` with measured frame counts, source time ranges, overlap ownership and audio treatments. Output seconds use the nominal frame rate and source seconds follow the segment seek. The table excludes original paths and transcript words. The renderer monitors free disk space on the output filesystem, where it also stages temporary media. The default reserve is 1024 MiB and can be set with `--reserve-mib`.
 

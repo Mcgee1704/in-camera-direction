@@ -1,6 +1,5 @@
 """Build a local first edit in inventory order or an explicitly supplied order."""
 
-import hashlib
 import json
 import math
 import os
@@ -12,10 +11,10 @@ import sys
 
 if __package__:
     from .sphere_reframe import compile_layout, compile_reframe
-    from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
+    from .source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, file_sha256, read_source_transcript
 else:
     from sphere_reframe import compile_layout, compile_reframe
-    from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS
+    from source_evidence import NATIVE_360_EXTENSIONS, VIDEO_EXTENSIONS, file_sha256, read_source_transcript
 
 
 CLIP_ID = re.compile(r"clip-[0-9a-f]{16}\Z")
@@ -41,9 +40,7 @@ def check_source(row, root):
             "sha256" not in row and row.get("modified_ns") != current.st_mtime_ns):
         raise ValueError(f"Inventory source changed: {relative}. Run inspect again.")
     if "sha256" in row:
-        with source.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != row["sha256"]:
+        if file_sha256(source) != row["sha256"]:
             raise ValueError(f"Inventory source hash changed: {relative}. Run inspect again.")
     return source, current
 
@@ -74,7 +71,7 @@ def ready_rows(inventory, reframes):
     return ready, excluded
 
 
-def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pauses, mute_end):
+def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pauses, mute_end, verified_sha256):
     transcript = args.transcripts / f"{clip_id}.json" if args.transcripts is not None else None
     if transcript is None or not (transcript.exists() or transcript.is_symlink()):
         warnings = [{"clip": clip_id, "code": "transcript_missing"}] if has_audio else []
@@ -82,7 +79,8 @@ def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pau
     if transcript.is_symlink() or not transcript.is_file():
         raise ValueError(f"Expected a regular transcript file: {transcript}")
     try:
-        notes = find_notes(load_json(transcript), args.opening, args.closing)
+        document = read_source_transcript(transcript, source, verified_sha256)
+        notes = find_notes(document, args.opening, args.closing)
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise ValueError(f"Invalid transcript {transcript}: {error}") from error
     for note in notes:
@@ -92,6 +90,8 @@ def clip_notes(source, clip_id, args, duration, has_audio, find_notes, audio_pau
     pauses = audio_pauses(source, duration) if has_audio and resolved else []
     mutes, warnings = [], []
     for note in notes:
+        if note["status"] == "missing_open":
+            warnings.append({"clip": clip_id, "code": "direction_missing_open", "start": note["start"]})
         if note["end"] is None:
             warnings.append({"clip": clip_id, "code": "direction_unclosed", "start": note["start"]})
             continue
@@ -115,7 +115,7 @@ def reframe_settings(path, document):
     return {"output_size": size, "fps": fps}
 
 
-def import_reframe(path, source, information, clip_id):
+def import_reframe(path, source, information, clip_id, verified_sha256):
     document = load_json(path)
     settings = reframe_settings(path, document)
     width, height = settings["output_size"]
@@ -127,7 +127,10 @@ def import_reframe(path, source, information, clip_id):
     if (path.parent / original["file"]).resolve() != source:
         raise ValueError(f"Auto-reframe plan refers to a different source: {path}")
     identity = document["framing_analysis"].get("source_identity")
-    if identity is not None:
+    if "source_hash" in original:
+        if original["source_hash"] != (verified_sha256 or file_sha256(source)):
+            raise ValueError(f"Source changed since automatic framing: {source}")
+    elif identity is not None:
         current = source.stat()
         if identity != {"size_bytes": current.st_size, "modified_ns": current.st_mtime_ns}:
             raise ValueError(f"Source changed since automatic framing: {source}")
@@ -198,24 +201,34 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
             excluded.append({"clip": clip_id, "file": row["file"], "status": "needs_reframing"})
             continue
         notes, mutes, review = clip_notes(
-            source, clip_id, args, duration, bool(audio), find_notes, audio_pauses, mute_end,
+            source, clip_id, args, duration, bool(audio), find_notes, audio_pauses, mute_end, row.get("sha256"),
         )
         clip_segments = [{"clip": clip_id, "start": 0.0, "end": duration}]
+        source_hash = row.get("sha256")
         if framing_path is not None:
             framed, clip_segments, settings = import_reframe(
-                framing_path, source, (duration, video), clip_id)
+                framing_path, source, (duration, video), clip_id, source_hash)
+            source_hash = framed.get("source_hash", source_hash)
             if delivery is not None and delivery != settings:
                 raise ValueError("Use the same output dimensions and frame rate for all framing plans.")
             delivery = settings
-            if args.transcripts is None or any(w["code"] == "transcript_missing" for w in review):
-                notes, mutes = framed["direction_notes"], framed["mute"]
-                if notes:
-                    review = [{"clip": clip_id, "code": "direction_unclosed", "start": note["start"]}
-                              for note in notes if note["end"] is None]
+            # A second transcript may cover only part of the same recording.
+            for note in framed["direction_notes"]:
+                if note not in notes:
+                    notes.append(note)
+            notes.sort(key=lambda note: note["start"])
+            mutes = [list(bounds) for bounds in sorted(set(map(tuple, mutes + framed["mute"])))]
+            for note in notes:
+                if note["status"] in {"unclosed", "missing_open"}:
+                    warning = {"clip": clip_id, "code": "direction_" + note["status"], "start": note["start"]}
+                    if warning not in review:
+                        review.append(warning)
         after = source.stat()
         if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
             raise ValueError(f"Inventory source changed while drafting: {row['file']}. Run inspect again.")
         clips[clip_id] = {"file": os.path.relpath(source, plan_directory), "direction_notes": notes, "mute": mutes}
+        if source_hash is not None:
+            clips[clip_id]["source_hash"] = source_hash
         segments.extend(clip_segments)
         warnings.extend(review)
         if row.get("wide_frame_review") and framing_path is None:
@@ -228,6 +241,7 @@ def draft_folder(args, find_notes, probe_media, audio_pauses, mute_end):
     warning_text = {
         "transcript_missing": "no transcript supplied. Recorded direction may still be audible.",
         "direction_unclosed": "an unresolved direction note remains audible in the editable draft",
+        "direction_missing_open": "a closing marker has no matching opening; review the preceding audio",
         "wide_frame_review": "check framing before export",
     }
     plan = {"version": 1, "clips": clips, "segments": segments,

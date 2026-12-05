@@ -1,4 +1,6 @@
+from array import array
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -35,6 +37,13 @@ class DirectionTests(unittest.TestCase):
         ), "direction on", "back to filming")
         self.assertEqual([(n["status"], n["end"]) for n in notes],
                          [("unclosed", None), ("closed", 3.0)])
+
+    def test_unmatched_closing_marker_bounds_the_uncertain_prefix(self):
+        notes = vsi.find_notes(transcript("earlier", "end", "cue", "left", "end",
+                                          "maybe", "private", "end", "public"), "cue", "end")
+        self.assertEqual([(n["status"], n["start"], n["end"]) for n in notes],
+                         [("missing_open", 0, .5), ("closed", .5, 1.25), ("missing_open", 1.25, 2)])
+        self.assertEqual(notes[-1]["text"], "")
 
     def test_plain_vlog_has_no_direction_spans(self):
         self.assertEqual(vsi.find_notes(transcript("Welcome", "to", "town."),
@@ -101,6 +110,88 @@ class DirectionTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class RenderTests(unittest.TestCase):
+    def test_long_microphone_preroll_uses_first_matroska_video_packet(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "interview.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1",
+                            "-f", "lavfi", "-i", "sine=r=48000:d=7", "-vf", "setpts=PTS+6/TB",
+                            "-fps_mode", "passthrough", "-c:v", "libx264", "-c:a", "pcm_s16le", source], check=True)
+            duration, video, _ = vsi.probe_media(source)
+            self.assertAlmostEqual(duration, 7, places=2)
+            self.assertAlmostEqual(video["start_offset_seconds"], 6, places=2)
+            plan, movie = folder / "plan.json", folder / "cut.mp4"
+            plan.write_text(json.dumps({"version": 1, "delivery": {"output_size": [160, 90], "fps": 24},
+                "clips": {"a": {"file": source.name, "mute": [[5.25, 6]]}},
+                "segments": [{"clip": "a", "start": 5.5, "end": 6.5}]}))
+            subprocess.run([sys.executable, CLI, "render", plan, "--output", movie], check=True)
+            frames = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-an", "-pix_fmt", "gray",
+                                              "-f", "rawvideo", "-"])
+            pixels = 160 * 90
+            self.assertEqual(len(frames), 24 * pixels)
+            self.assertLessEqual(max(frames[:12 * pixels]), 3)
+            self.assertGreater(max(frames[12 * pixels:13 * pixels]), 128)
+            samples = array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-vn",
+                            "-ac", "1", "-ar", "48000", "-f", "s16le", "-"]))
+            self.assertEqual(max(map(abs, samples[2400:21600])), 0)
+            self.assertGreater(max(map(abs, samples[26400:45600])), 1000)
+
+    def test_audio_before_first_picture_survives_trim_and_fractional_split(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "late.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=1",
+                            "-f", "lavfi", "-i", "sine=r=48000:d=1.5", "-vf", "setpts=PTS+0.5/TB",
+                            "-fps_mode", "passthrough", "-c:v", "libx264", "-c:a", "aac", source], check=True)
+            def samples(path):
+                return array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", path,
+                             "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"]))
+
+            original = samples(source)
+            for label, edges in [("single", [.13, 1.38]), ("split", [.13, .342, 1.38])]:
+                with self.subTest(label=label):
+                    plan, movie = folder / f"{label}.json", folder / f"{label}.mp4"
+                    plan.write_text(json.dumps({"version": 1, "delivery": {"output_size": [160, 90], "fps": 24},
+                        "clips": {"a": {"file": source.name, "mute": [[.33, .43]]}}, "segments": [
+                            {"clip": "a", "start": a, "end": b} for a, b in zip(edges, edges[1:])]}))
+                    subprocess.run([sys.executable, CLI, "render", plan, "--output", movie], check=True)
+                    pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-an",
+                                                       "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+                    frame = 160 * 90
+                    self.assertEqual(len(pixels), 30 * frame)
+                    self.assertLessEqual(max(pixels[:9 * frame]), 3)
+                    self.assertGreater(max(pixels[9 * frame:10 * frame]), 128)
+                    rendered = samples(movie)
+                    self.assertLessEqual(max(map(abs, rendered[11040:12960])), 8)
+                    for i in (2400, 28800):
+                        a = original[6240 + i:6240 + i + 4800]
+                        b = rendered[i:i + 4800]
+                        norm = math.sqrt(sum(v * v for v in a) * sum(v * v for v in b))
+                        self.assertGreater(sum(v * w for v, w in zip(a, b)) / norm, .99)
+
+    def test_off_grid_tail_starts_on_cut_and_reaches_end_of_file(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "take.mkv"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=24:d=2",
+                            "-f", "lavfi", "-i", "sine=r=48000:d=2", "-c:v", "libx264",
+                            "-c:a", "pcm_s16le", source], check=True)
+            plan = folder / "edit.json"
+            plan.write_text(json.dumps({"version": 1, "delivery": {"output_size": [160, 90], "fps": 24},
+                                        "clips": {"a": {"file": source.name, "mute": []}}, "segments": [
+                                            {"clip": "a", "start": 0, "end": 1},
+                                            {"clip": "a", "start": 1.8, "end": 2}]}))
+            movie = folder / "film.mp4"
+            subprocess.run([sys.executable, CLI, "render", plan, "--output", movie], check=True)
+            info = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
+                "-show_entries", "stream=time_base,avg_frame_rate:frame=pts", "-of", "json", movie]))
+            stream, = info["streams"]
+            self.assertEqual(stream["avg_frame_rate"], "24/1")
+            numerator, denominator = map(int, stream["time_base"].split("/"))
+            self.assertEqual([frame["pts"] * numerator * 24 for frame in info["frames"]],
+                             [i * denominator for i in range(29)])
+
     def test_cli_mutes_direction_audio_and_retains_picture(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)

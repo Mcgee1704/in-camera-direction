@@ -10,10 +10,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from decimal import Decimal
 
 if __package__:
+    from .audio_comparison import compare_audio_protection
     from .ambience_candidates import add_ambience_candidates_command
     from .auto_reframe import add_auto_reframe_command
     from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
@@ -26,12 +28,13 @@ if __package__:
     from .local_model_review import add_review_model_command
     from .picture_transitions import render_picture_joins, validate_picture_joins
     from .render_storage import DEFAULT_RESERVE_MIB, RenderStorage
-    from .review_context import add_review_command
+    from .review_context import add_review_command, local_ai_disabled
     from .revise_cut import add_revise_cut_command
-    from .source_evidence import add_inspect_command, probe_media
+    from .source_evidence import add_inspect_command, file_sha256, probe_media, read_source_transcript
     from .sphere_reframe import compile_layout, compile_reframe
     from .visual_effects import compile_effects
 else:
+    from audio_comparison import compare_audio_protection
     from ambience_candidates import add_ambience_candidates_command
     from auto_reframe import add_auto_reframe_command
     from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
@@ -44,9 +47,9 @@ else:
     from local_model_review import add_review_model_command
     from picture_transitions import render_picture_joins, validate_picture_joins
     from render_storage import DEFAULT_RESERVE_MIB, RenderStorage
-    from review_context import add_review_command
+    from review_context import add_review_command, local_ai_disabled
     from revise_cut import add_revise_cut_command
-    from source_evidence import add_inspect_command, probe_media
+    from source_evidence import add_inspect_command, file_sha256, probe_media, read_source_transcript
     from sphere_reframe import compile_layout, compile_reframe
     from visual_effects import compile_effects
 
@@ -68,7 +71,7 @@ def tokens(text):
     return re.findall(r"[^\W_]+", text.casefold())
 
 
-def timed_words(document):
+def word_entries(document):
     words = document["words"]
     if not isinstance(words, list):
         raise ValueError("Transcript needs a list of timed words")
@@ -78,8 +81,13 @@ def timed_words(document):
         if not (math.isfinite(start) and math.isfinite(end) and last_start <= start <= end):
             raise ValueError("Transcript word times must be finite and ordered")
         last_start = start
-        for token in tokens(word["word"]):
-            yield token, start, end, word["word"].strip()
+        yield start, end, word["word"].strip()
+
+
+def timed_words(document):
+    for start, end, label in word_entries(document):
+        for token in tokens(label):
+            yield token, start, end, label
 
 
 def marker_at(words, index, marker):
@@ -132,6 +140,7 @@ def find_notes(document, opening, closing):
     notes = []
     opened = None
     content = 0
+    last_close = 0.0
     index = 0
     while index < len(words):
         if marker_at(words, index, start_marker):
@@ -140,10 +149,15 @@ def find_notes(document, opening, closing):
             opened = words[index][1]
             index += len(start_marker)
             content = index
-        elif opened is not None and marker_at(words, index, end_marker):
+        elif marker_at(words, index, end_marker):
             end = words[index + len(end_marker) - 1][2]
-            notes.append({"start": opened, "end": end,
-                          "text": note_text(words[content:index]), "status": "closed"})
+            if opened is not None:
+                notes.append({"start": opened, "end": end,
+                              "text": note_text(words[content:index]), "status": "closed"})
+            elif end > last_close:
+                # The opening might be absent from the recording or its transcript.
+                notes.append({"start": last_close, "end": end, "text": "", "status": "missing_open"})
+            last_close = max(last_close, end)
             opened = None
             index += len(end_marker)
         else:
@@ -199,7 +213,7 @@ def prepare(args):
         source = Path(source).resolve()
         duration, _, has_audio = media_info(source)
         notes = [] if transcript == "-" else find_notes(
-            read_json(Path(transcript)), args.opening, args.closing
+            read_source_transcript(Path(transcript), source), args.opening, args.closing
         )
         clip_id = f"clip-{index}"
         for note in notes:
@@ -360,28 +374,101 @@ def segment_audio_filters(start, end, mutes, audio_effects):
     return ",".join(audio)
 
 
+@dataclass(frozen=True)
+class SplitTiming:
+    origin: float
+    first_frame: int
+    end_frame: int
+    audio_seconds: float
+
+
+def contiguous_frame_ranges(jobs, fps):
+    """Assign both sides of fractional source splits to one CFR frame clock."""
+    ranges = [None] * len(jobs)
+    first = 0
+    while first < len(jobs):
+        stop = first + 1
+        while stop < len(jobs) and jobs[stop][0] == jobs[first][0] and jobs[stop][2] == jobs[stop - 1][3]:
+            stop += 1
+        origin = jobs[first][2]
+        edges = [(jobs[i][3] - origin) * fps for i in range(first, stop)]
+        if any(abs(edge - round(edge)) > 1e-7 for edge in edges[:-1]):
+            previous = 0
+            for i, edge in enumerate(edges, first):
+                last = math.floor(edge + 0.5)
+                # Keep interior audio edits sample-timed. The end of the run is
+                # padded/trimmed to its final picture boundary during audio assembly.
+                audio_end = origin + last / fps if i == stop - 1 else jobs[i][3]
+                ranges[i] = SplitTiming(origin, previous, last, audio_end - jobs[i][2])
+                previous = last
+        first = stop
+    return ranges
+
+
 def render_segment(source, output, start, end, stream, has_audio, mutes, size, fps,
-                   video_effects, audio_effects, repaired, projection, storage):
+                   video_effects, audio_effects, repaired, projection, storage, frame_range=None, disable_reordering=False, video_start=None):
     width, height = size
     length = end - start
     fit = [f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2", "setsar=1"]
-    video = [f"fps={fps}", *(projection or fit), *video_effects] if not isinstance(projection, str) else None
-    command = ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
+    clock = f"fps={fps}"
+    picture_start = start
+    seek_options = []
+    origin = frame_range.origin if frame_range else start
+    late_picture = video_start is not None and origin < video_start
+    if late_picture:
+        # Preserve source audio before the camera starts. Seeking the container
+        # here can skip those packets up to its first video keyframe.
+        black_frames = math.ceil((video_start - origin) * fps - 1e-9)
+        clock += f",setpts=PTS-STARTPTS,tpad=start={black_frames}:start_mode=add"
+        if frame_range:
+            clock += (f",trim=start_frame={frame_range.first_frame}:end_frame={frame_range.end_frame}"
+                      ",setpts=PTS-STARTPTS")
+    elif frame_range:
+        # Normalize before trimming so every piece selects from the same frame sequence.
+        # Seek whole seconds along that clock. Keep decoder preroll so VFR
+        # holds that started before the seek survive the fps filter.
+        skip_seconds = max(0, frame_range.first_frame // fps - 1)
+        if skip_seconds:
+            seek_options.append("-noaccurate_seek")
+        picture_start = frame_range.origin + skip_seconds
+        first = frame_range.first_frame - skip_seconds * fps
+        last = frame_range.end_frame - skip_seconds * fps
+        clock += f":start_time=0,trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS"
+    elif video_start is not None and start > video_start and abs(start * fps - round(start * fps)) > 1e-7:
+        # Keep the preceding source picture available to fps at an off-grid cut.
+        # Negative preroll frames are discarded after resampling the picture clock.
+        seek_options.append("-noaccurate_seek")
+        clock += ",trim=start_pts=0"
+    if not late_picture:
+        seek_options.extend(["-ss", f"{picture_start:.6f}"])
+    command = ["ffmpeg", "-v", "error", "-nostdin", *seek_options,
                "-protocol_whitelist", "file", "-i", str(source)]
-    if repaired is not None:
-        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired)]
+    separate_audio = repaired is not None or (
+        has_audio and not late_picture and (picture_start != start or "-noaccurate_seek" in seek_options)
+    )
+    if separate_audio:
+        command += ["-ss", f"{start:.6f}", "-protocol_whitelist", "file", "-i", str(repaired or source)]
     elif not has_audio:
         command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-    if video is None:
+    if isinstance(projection, str):
         effects = ",".join(video_effects or ["null"])
         command += ["-filter_complex_threads", "1", "-filter_complex",
-                    f"[0:{stream}]{projection},{effects}[picture]", "-map", "[picture]"]
+                    f"[0:{stream}]{clock},{projection},{effects}[picture]", "-map", "[picture]"]
     else:
-        command += ["-map", f"0:{stream}", "-vf", ",".join(video)]
+        command += ["-map", f"0:{stream}", "-vf", ",".join([clock, *(projection or fit), *video_effects])]
+    audio_filter = segment_audio_filters(start, end, mutes, audio_effects)
+    if late_picture and has_audio and not separate_audio:
+        audio_filter = source_audio_trim(start) + audio_filter
+    if frame_range:
+        # Sound changes keep their sample-time boundaries even between picture frames.
+        audio_filter += f",atrim=end_sample={round(end * SAMPLE_RATE) - round(start * SAMPLE_RATE)}"
+    else:
+        command += ["-t", f"{length:.6f}"]
+    if disable_reordering:
+        command += ["-bf", "0"]
     command += [
-        "-map", "0:a:0" if has_audio and repaired is None else "1:a:0",
-        "-af", segment_audio_filters(start, end, mutes, audio_effects), "-t", f"{length:.6f}",
+        "-map", "0:a:0" if has_audio and not separate_audio else "1:a:0", "-af", audio_filter,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
         "-c:a", "pcm_s16le", str(output),
     ]
@@ -413,7 +500,12 @@ def count_video_frames(path):
     return count
 
 
-def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, align=False):
+def source_audio_trim(start):
+    # Restore the container clock before selecting samples from an unseeked input.
+    return f"aresample={SAMPLE_RATE}:first_pts=0,atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
+
+
+def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, align=False):
     """Reuse one uninterrupted audio decode across successive virtual-camera views."""
     groups = []
     for index, (clip_id, _, start, _, _, has_audio, _, _, sound, projection) in enumerate(jobs):
@@ -434,13 +526,18 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *,
         if first == last:
             audio_sources.append(pieces[first])
         else:
-            _, source, start, _, _, _, mutes, _, _, _ = jobs[first]
+            clip_id, source, start, _, _, _, mutes, _, _, _ = jobs[first]
             end = jobs[last][3]
             audio = folder / f"camera-audio-{first}.wav"
+            late_picture = video_starts[clip_id] is not None and start < video_starts[clip_id]
+            seek = [] if late_picture else ["-ss", f"{start:.6f}"]
+            audio_filter = segment_audio_filters(start, end, mutes, [])
+            if late_picture:
+                audio_filter = source_audio_trim(start) + audio_filter
             storage.run([
-                "ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}",
+                "ffmpeg", "-v", "error", "-nostdin", *seek,
                 "-protocol_whitelist", "file", "-i", str(source), "-map", "0:a:0",
-                "-af", segment_audio_filters(start, end, mutes, []),
+                "-af", audio_filter,
                 "-t", f"{end - start:.6f}", "-c:a", "pcm_s16le", audio,
             ])
             audio_sources.append(audio)
@@ -475,17 +572,24 @@ def render(args):
     if plan["version"] != 1 or not plan["segments"]:
         raise ValueError("Expected a version 1 plan with at least one segment")
     clips = {}
+    checked_sources = {}
+    video_starts = {}
     jobs = []
     joins = plan.get("audio_joins", [])
     picture_joins = plan.get("picture_joins", [])
-    if joins and picture_joins:
-        raise ValueError("Choose audio_joins for hard cuts or picture_joins for overlapping transitions.")
     for segment in plan["segments"]:
         clip_id = segment["clip"]
         if clip_id not in clips:
             clip = plan["clips"][clip_id]
             source = (args.plan.resolve().parent / clip["file"]).resolve()
-            duration, stream, audio = media_info(source)
+            if "source_hash" in clip:
+                before = source.stat()
+                if file_sha256(source) != clip["source_hash"]:
+                    raise ValueError(f"Edit plan source_hash does not match the footage: {source.name}")
+                checked_sources[source] = before
+            duration, video, audio_tracks = probe_media(source)
+            stream, audio = video["index"], bool(audio_tracks)
+            video_starts[clip_id] = video.get("start_offset_seconds")
             mutes = [interval(bounds, duration) for bounds in clip["mute"]]
             ambience = clip.get("ambience", [])
             repairs = validate_replacements(duration, ambience) if ambience != [] else ()
@@ -507,7 +611,7 @@ def render(args):
             if "reframe" in segment:
                 raise ValueError("Choose one spherical layout per segment")
             projection = compile_layout(segment["spherical_layout"], width=size[0],
-                                        height=size[1], fps=args.fps, duration=end - start)
+                                        height=size[1], fps=args.fps, duration=end - start, normalized=True)
         jobs.append((clip_id, source, start, end, stream, audio, mutes, picture, sound, projection))
     if args.check_direction_audio:
         validate_direction_audio_review(
@@ -534,43 +638,63 @@ def render(args):
         pieces = []
         # MOV keeps an exact frame grid for planned rates such as 24 fps.
         # FFmpeg 6 rounds Matroska packet times to milliseconds before concatenation.
-        extension = "mov" if planned_fps else "mkv"
+        frame_ranges = contiguous_frame_ranges(jobs, args.fps)
+        fractional_splits = any(frame_ranges)
+        # A one-frame piece has no B-frame delay. Use the same decode clock across
+        # the splice so the concat demuxer does not clamp the following DTS.
+        disable_reordering = (len(jobs) > 1 and not picture_joins
+                              and any((job[3] - job[2]) * args.fps < 3 for job in jobs))
+        extension = "mov" if planned_fps or fractional_splits else "mkv"
         for index, (clip_id, source, start, end, stream, audio, mutes, picture, sound, projection) in enumerate(jobs):
             target = folder / f"{index}.{extension}"
             render_segment(source, target, start, end, stream, audio,
-                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage)
+                           mutes, size, args.fps, picture, sound, repaired.get(clip_id), projection, storage,
+                           frame_ranges[index], disable_reordering, video_starts[clip_id])
             pieces.append(target)
         manifest = folder / "concat.txt"
         entries = [f"file '{piece.name}'" for piece in pieces]
         final = folder / "final.mp4"
-        if joins or picture_joins or timeline or planned_fps:
+        if joins or picture_joins or timeline or planned_fps or fractional_splits:
             frame_counts = [count_video_frames(piece) for piece in pieces]
             durations = [count / args.fps for count in frame_counts]
+        if fractional_splits:
+            for timing, count in zip(frame_ranges, frame_counts):
+                if timing and count != timing.end_frame - timing.first_frame:
+                    raise ValueError("A contiguous source split did not produce its assigned picture frames.")
         if picture_joins:
-            render_picture_joins(pieces, durations, args.fps, picture_joins, final, storage=storage)
+            render_picture_joins(pieces, durations, args.fps, picture_joins, final, storage=storage, audio_joins=joins)
         else:
             mux = ["ffmpeg", "-v", "error", "-nostdin", "-f", "concat", "-safe", "1", "-i", manifest]
+            if joins or planned_size or fractional_splits:
+                lengths = durations if (joins or planned_fps or fractional_splits) else planned_lengths
+                audio_lengths = [timing.audio_seconds if timing else length
+                                 for timing, length in zip(frame_ranges, lengths)]
             if joins:
                 joined = folder / "joined.wav"
-                join_audio(pieces, durations, joins, joined, storage=storage)
+                join_audio(pieces, audio_lengths, joins, joined, storage=storage)
                 entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
                 mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
-            elif planned_size:
+            elif planned_size or fractional_splits:
                 continuous = continuous_camera_audio(
-                    jobs, pieces, durations if planned_fps else planned_lengths, repaired, folder, storage,
-                    align=bool(delivery))
+                    jobs, pieces, audio_lengths, repaired, folder, storage,
+                    video_starts=video_starts, align=bool(delivery) or fractional_splits)
                 if continuous is not None:
                     mux += ["-i", continuous, "-map", "0:v:0", "-map", "1:a:0"]
-            if not joins and planned_fps:
+            if not joins and (planned_fps or fractional_splits):
                 entries = [f"{entry}\nduration {duration:.9f}"
                            for entry, duration in zip(entries, durations)]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
             storage.run([*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final])
         media_info(final)
+        for source, before in checked_sources.items():
+            after = source.stat()
+            if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
+                raise ValueError(f"Source changed while rendering: {source.name}")
         if timeline:
             timeline_data = build_edit_timeline(
                 plan, frame_counts, args.fps, final_frame_count=count_video_frames(final),
                 source_ranges=[(job[2], job[3]) for job in jobs], source_has_audio=[job[5] for job in jobs],
+                audio_lengths=audio_lengths if fractional_splits and not picture_joins else None,
             )
             staged_timeline = folder / "timeline.json"
             save_new(staged_timeline, timeline_data)
@@ -588,11 +712,26 @@ def render(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(required=True)
+    commands = parser.add_subparsers(required=True, dest="command")
+
+    def execute(args):
+        if local_ai_disabled():
+            model_options = ("vision_model", "editorial_model", "scene_model", "local_model",
+                             "transcribe_provider", "model")
+            if args.command == "sphere-plan" or any(
+                    getattr(args, option, None) for option in model_options):
+                raise ValueError("Local AI is disabled on this editing computer. Supply timed words, "
+                                 "framing observations or revision decisions from an authorized assistant.")
+        args.handler(args)
 
     def dispatch(*arguments):
-        execution = parser.parse_args([str(value) for value in arguments])
-        execution.handler(execution)
+        execute(parser.parse_args([str(value) for value in arguments]))
+
+    compare = commands.add_parser("compare-audio-protection", help="Compare withheld source audio across rendered versions")
+    compare.add_argument("reference", type=Path)
+    compare.add_argument("candidate", type=Path)
+    compare.set_defaults(handler=lambda args: print(json.dumps(
+        compare_audio_protection(args.reference, args.candidate), indent=2)))
 
     add_first_cut_command(commands, dispatch, read_json, save_new, check_source)
     add_revise_cut_command(commands, dispatch, read_json, save_new, check_source, transcribe_words)
@@ -664,7 +803,7 @@ def main():
 
     args = parser.parse_args()
     try:
-        args.handler(args)
+        execute(args)
     except subprocess.CalledProcessError as error:
         parser.exit(1, f"Media command failed: {error.cmd[0]} (exit {error.returncode})\n"
                        + (error.stderr or ""))

@@ -3,19 +3,33 @@
 import math
 
 
+def check_pinned_sources(plan, rows_by_file):
+    choices = plan.get("choices")
+    if not isinstance(choices, list):
+        raise ValueError("Expected a list of editorial choices.")
+    for index, choice in enumerate(choices, 1):
+        if not isinstance(choice, dict) or "source_hash" not in choice:
+            continue
+        filename = choice.get("file")
+        row = rows_by_file.get(filename) if isinstance(filename, str) else None
+        if not row or not isinstance(row.get("sha256"), str) or choice["source_hash"] != row["sha256"]:
+            raise ValueError(f"Editorial choice {index} source_hash does not match the footage: {filename}")
+
+
 def apply_agent_plan(edit, rows, plan, fps):
     if (not isinstance(plan, dict) or type(plan.get("version")) is not int or plan["version"] != 1
-            or plan.keys() - {"version", "summary", "choices"}):
+            or plan.keys() - {"version", "summary", "choices", "unused_takes"}):
         raise ValueError("Expected a version 1 agent editorial plan.")
     summary, choices = plan.get("summary"), plan.get("choices")
     if not isinstance(summary, str) or not summary.strip() or not isinstance(choices, list) or not choices:
         raise ValueError("An agent editorial plan needs a summary and at least one choice.")
 
+    check_pinned_sources(plan, {row["file"]: row for row in rows.values()})
     by_file = {row["file"]: ident for ident, row in rows.items() if ident in edit["clips"]}
     output, audit = [], []
     for index, choice in enumerate(choices, 1):
         if (not isinstance(choice, dict) or not {"file", "start", "end", "reason"} <= choice.keys()
-                or choice.keys() - {"file", "start", "end", "reason", "reframe"}):
+                or choice.keys() - {"file", "start", "end", "reason", "source_hash", "reframe", "match_action"}):
             raise ValueError(f"Editorial choice {index} needs a file, source times and reason.")
         filename, first, last, reason = (choice[key] for key in ("file", "start", "end", "reason"))
         if not isinstance(filename, str) or filename not in by_file:
@@ -32,6 +46,13 @@ def apply_agent_plan(edit, rows, plan, fps):
         if "reframe" in choice and (not isinstance(camera, dict)
                                     or camera.keys() - {"yaw", "pitch", "roll", "hfov"}):
             raise ValueError(f"Editorial choice {index} needs static virtual-camera settings.")
+        sync = None
+        if "match_action" in choice:
+            cue = choice["match_action"]
+            if not output or output[-1]["clip"] == ident or not isinstance(cue, str) or not cue.strip():
+                raise ValueError("Describe the same observed action at the cut between two camera sources.")
+            sync = {"previous_clip": output[-1]["clip"], "previous_source_seconds": output[-1]["end"],
+                    "source_seconds": first, "cue": cue.strip()}
         for source in sources:
             if source["end"] <= first or last <= source["start"]:
                 continue
@@ -44,6 +65,9 @@ def apply_agent_plan(edit, rows, plan, fps):
                 raise ValueError(f"Editorial choice {index} cuts an animated view. Use its existing bounds or a static view.")
             segment = {**source, "start": start, "end": end,
                        "editorial": {"choice": index, "reason": reason.strip()}}
+            if sync is not None:
+                segment["editorial"]["sync"] = sync
+                sync = None
             if camera is not None:
                 if "reframe" not in source and "spherical_layout" not in source:
                     raise ValueError(f"Editorial choice {index} needs stitched 360 footage for a virtual camera.")
@@ -56,6 +80,26 @@ def apply_agent_plan(edit, rows, plan, fps):
 
     active = {segment["clip"] for segment in output}
     clips = {ident: clip for ident, clip in edit["clips"].items() if ident in active}
-    return {**edit, "clips": clips, "segments": output}, {
+    editorial = {
         "version": 1, "source": "agent_plan", "summary": summary.strip(), "selected": audit,
     }
+    if "unused_takes" in plan:
+        unused = plan["unused_takes"]
+        if not isinstance(unused, list):
+            raise ValueError("Supply unused takes as a list of files and reasons.")
+        available = {name: ident for name, ident in by_file.items() if ident not in active}
+        editorial["unused_takes"] = []
+        for entry in unused:
+            if not isinstance(entry, dict) or entry.keys() != {"file", "reason"}:
+                raise ValueError("An unused take needs its file and editorial reason.")
+            name, reason = entry["file"], entry["reason"]
+            if not isinstance(name, str) or name not in available:
+                raise ValueError("Identify each unused take once, using a source omitted from the cut.")
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError("Explain why the take was omitted.")
+            ident = available.pop(name)
+            item = {"file": name, "clip": ident, "reason": reason.strip()}
+            if "sha256" in rows[ident]:
+                item["source_hash"] = rows[ident]["sha256"]
+            editorial["unused_takes"].append(item)
+    return {**edit, "clips": clips, "segments": output}, editorial

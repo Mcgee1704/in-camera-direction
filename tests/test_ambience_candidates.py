@@ -53,3 +53,15 @@ class LocationSoundTests(unittest.TestCase):
             result = run(*command, "--room-tone", "2.5", "3.2", "--output", short)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(short.read_text())["status"], "no_candidate")
+
+            # A second private cue has only the already-reviewed donor available.
+            clip["mute"].append([4, 5])
+            clip["direction_review"]["approved"] = [[0, 1], [2, 4], [5, 7]]
+            donor = clip["ambience"][0]["donor_start"]
+            plan.write_text(json.dumps(document))
+            shared = root / "shared.json"
+            result = run("suggest-ambience", plan, "--clip", "clip", "--replace", "4", "5",
+                         "--room-tone", str(donor - .03), str(donor + 1.03), "--output", shared)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            candidate = json.loads(shared.read_text())["candidates"][0]["replacement"]
+            self.assertAlmostEqual(candidate["donor_start"], donor)

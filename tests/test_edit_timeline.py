@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from scripts.edit_timeline import build_edit_timeline
+from scripts.edit_timeline import build_edit_timeline, frame_sources
 
 
 def plan_for(*segments, **options):
@@ -17,6 +17,23 @@ def plan_for(*segments, **options):
 
 
 class EditTimelineTests(unittest.TestCase):
+    def test_rendered_frame_sources_on_both_sides_of_a_dissolve(self):
+        plan = {"version": 1, "clips": {"sensitive-name": {"mute": []}}, "segments": [
+            {"clip": "sensitive-name", "start": 2, "end": 3},
+            {"clip": "sensitive-name", "start": 5, "end": 6}],
+            "picture_joins": [{"after_segment": 0, "type": "dissolve", "duration": .5}]}
+        timeline = build_edit_timeline(plan, [24, 24], 24)
+        for frame, owners in [(11, [0]), (12, [0, 1]), (23, [0, 1]), (24, [1])]:
+            result = frame_sources(timeline, frame)
+            self.assertEqual([s["from"] for s in result["contributors"]], owners)
+            self.assertNotIn("sensitive-name", json.dumps(result))
+        middle = frame_sources(timeline, 18)
+        self.assertEqual(middle["picture"], "dissolve")
+        self.assertEqual(middle["contributors"], [
+            {"from": 0, "piece_frame": 18, "nominal_source_seconds": [2.75, 2+19/24]},
+            {"from": 1, "piece_frame": 6, "nominal_source_seconds": [5.25, 5+7/24]}])
+        self.assertIsNone(frame_sources({}, 0))
+
     def test_hard_cuts_and_repeated_clip_keep_distinct_source_spans(self):
         plan = plan_for(("A", 2, 3), ("B", 5, 6), ("A", 7, 8))
         timeline = build_edit_timeline(plan, [10, 10, 10], 10, final_frame_count=30)
@@ -68,6 +85,15 @@ class EditTimelineTests(unittest.TestCase):
             "ambience_source_ranges": [[1.3, 1.8]], "tone": {"gain_db": 2},
         })
         self.assertEqual(timeline["segments"][1]["audio"]["source"], "synthetic_silence")
+
+    def test_fractional_audio_boundary_can_precede_or_follow_the_picture_cut(self):
+        plan = {"version": 1, "clips": {"A": {}}, "segments": [
+            {"clip": "A", "start": 0, "end": .8}, {"clip": "A", "start": .8, "end": 1}]}
+        timeline = build_edit_timeline(plan, [19, 5], 24, audio_lengths=[.8, .2])
+        self.assertEqual(timeline["segments"][0]["audio"]["film_samples"], [0, 38400])
+        self.assertEqual(timeline["segments"][1]["audio"]["film_samples"], [38400, 48000])
+        self.assertEqual(timeline["joins"][0]["audio"]["at_sample"], 38400)
+        self.assertEqual(timeline["joins"][0]["at_seconds"], 19 / 24)
 
     def test_effective_source_ranges_match_renderer_trim(self):
         plan = plan_for(("A", 4.0, 5.0001))

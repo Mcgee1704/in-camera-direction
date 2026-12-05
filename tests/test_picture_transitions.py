@@ -94,6 +94,26 @@ class RenderTests(unittest.TestCase):
         self.assertAlmostEqual(self.sample(pcm, 30.5), 1638, delta=16)
         self.assertAlmostEqual(self.sample(pcm, 32), 9830, delta=16)
 
+    def test_hard_cut_fades_between_overlaps_dip_to_silence_at_the_correct_sample(self):
+        output = self.folder / "mixed.mkv"
+        joins = [join(0), join(2)]
+        picture_transitions.render_picture_joins(
+            self.pieces, [1] * 4, FPS, joins, output,
+            audio_joins=[{"after_segment": 1, "fade": 0.1}],
+        )
+        pcm = self.read_audio(output)
+        boundary = 84_000  # two full seconds minus the first three-frame overlap
+        for sample, expected in [(boundary - 4800, 6554), (boundary - 2400, 3277),
+                                 (boundary - 1, 0), (boundary, 0), (boundary + 2400, -3277)]:
+            self.assertAlmostEqual(struct.unpack_from("<h", pcm, sample * 4)[0], expected, delta=8)
+        self.assertEqual(len(pcm) // 4, 168_000)
+        for fades in ([{"after_segment": 0, "fade": 0.1}], [{"after_segment": 1, "fade": 0.5}]):
+            with self.assertRaisesRegex(ValueError, "overlap"):
+                picture_transitions.render_picture_joins(
+                    self.pieces, [1, 0.6, 1, 1], FPS, joins, self.folder / "conflict.mkv",
+                    audio_joins=fades,
+                )
+
     def test_adjacent_joins_shorten_by_the_sum_of_their_overlaps(self):
         output = self.folder / "adjacent.mkv"
         picture_transitions.render_picture_joins(

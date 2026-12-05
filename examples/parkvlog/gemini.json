@@ -1,0 +1,13 @@
+{
+  "request": "Fang direkt mit dem Blick über den Park an. Der Rückweg soll bleiben.",
+  "interpretation": "Segment 0 ab dem Satz 'Von hier sehen wir den ganzen Park.' (Wort 'Von' ab 3.207891 s, letzter ganzer Quellframe davor bei 24 fps: Frame 76 = 76 / 24 = 3.166667 s) beginnen; Segment 1 unverändert beibehalten.",
+  "segments": [
+    {
+      "from": 0,
+      "start": 3.166667
+    },
+    {
+      "from": 1
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import subprocess
 from collections import deque
@@ -161,7 +162,46 @@ def _check_specs(actual, expected, report):
                                      "expected": wanted, "actual": measured})
 
 
-def verify_export(source, *, size=None, fps=None, duration=None, duration_tolerance=0.1):
+def slanted_border(frame):
+    """Look for a straight, sloping near-black boundary across half the picture width."""
+    for rows in (range(36), range(71, 35, -1)):
+        depths = []
+        for x in range(8, 121, 8):
+            depth = next((i for i, y in enumerate(rows) if frame[y * 128 + x] > 12), 36)
+            depths.append(depth)
+        for i in range(len(depths) - 7):
+            section = depths[i:i + 8]
+            delta = section[-1] - section[0]
+            if min(section) < 1 or max(section) == 36 or abs(delta) < 3:
+                continue
+            if all(abs(depth - section[0] - delta * j / 7) <= 1 for j, depth in enumerate(section)):
+                return True
+    return False
+
+
+def check_picture_borders(source, video, duration, fps, report):
+    hits, sampled = [], []
+    count = min(8, max(1, round(duration * fps)))
+    for i in range(count):
+        at = min(duration * (i + .5) / count, max(0, duration - 1 / fps))
+        result = subprocess.run([
+            "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-ss", str(at),
+            "-i", str(source), "-map", f"0:{video['index']}", "-frames:v", "1",
+            "-vf", "scale=128:72", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
+        ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if result.returncode == 0 and len(result.stdout) == 128 * 72:
+            sampled.append(at)
+            if slanted_border(result.stdout):
+                hits.append(at)
+    report["thresholds"]["slanted_black_border"] = {
+        "status": "active" if sampled else "unavailable", "requested_samples": count,
+        "sampled_seconds": sampled, "sample_size": [128, 72], "maximum_black_level": 12,
+    }
+    if hits:
+        report["warnings"].append({"code": "slanted_black_border", "count": len(hits), "sample_seconds": hits})
+
+
+def verify_export(source, *, size=None, fps=None, duration=None, duration_tolerance=0.1, check_borders=False):
     """Decode all audio/video streams and measure the first playable video and audio track."""
     source = Path(source).resolve()
     expected = _expectations(size, fps, duration, duration_tolerance)
@@ -225,6 +265,12 @@ def verify_export(source, *, size=None, fps=None, duration=None, duration_tolera
         report["errors"].append({"code": "decode_failed", "diagnostics": diagnostics})
         return report
 
+    if check_borders:
+        if video and actual["duration"] and actual["fps"]:
+            check_picture_borders(source, video, actual["duration"], actual["fps"], report)
+        else:
+            report["thresholds"]["slanted_black_border"] = {"status": "unavailable" if video else "no_stream"}
+
     peak, rms = levels.get("peak"), levels.get("rms")
     report["measurements"]["audio"] = {
         "stream": audio["index"] if audio else None,
@@ -250,8 +296,12 @@ def _run_verify(args):
             size = tuple(int(axis) for axis in args.size.lower().split("x"))
         except ValueError as error:
             raise ValueError("size must be WIDTHxHEIGHT") from error
+    if args.relative_source and args.output is None:
+        raise ValueError("--relative-source requires an output report path.")
     report = verify_export(args.source, size=size, fps=args.fps, duration=args.duration,
-                           duration_tolerance=args.duration_tolerance)
+                           duration_tolerance=args.duration_tolerance, check_borders=args.check_borders)
+    if args.relative_source:
+        report["source"] = os.path.relpath(report["source"], args.output.parent.resolve())
     result = json.dumps(report, indent=2, allow_nan=False)
     if args.output is None:
         print(result)
@@ -271,5 +321,8 @@ def add_verify_command(commands):
     verify.add_argument("--fps", help="Expected average frame rate as a number or fraction")
     verify.add_argument("--duration", type=float, help="Expected container duration in seconds")
     verify.add_argument("--duration-tolerance", type=float, default=0.1, help="Tolerance in seconds")
+    verify.add_argument("--check-borders", action="store_true", help="Sample the picture for slanted black borders")
     verify.add_argument("--output", type=Path, help="Write a new JSON report to this path")
+    verify.add_argument("--relative-source", action="store_true",
+                        help="Record the film path relative to the saved report for workspace transfer")
     verify.set_defaults(handler=_run_verify)
