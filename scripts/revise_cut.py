@@ -394,6 +394,21 @@ def camera_moves(segment):
     return any(view.get("keyframes") for view in layout.get("views", []))
 
 
+def trimmed_camera(view, offset, duration, fps):
+    frames = view.get("keyframes", [])
+    if not frames:
+        return view
+    final_frame = math.ceil(frames[-1]["time"] * fps - 1e-9)
+    if offset == 0 and duration * fps > final_frame + 1e-8:
+        return view
+    if offset * fps < final_frame - 1e-8:
+        raise ValueError("Supply updated virtual camera settings when trimming a moving view.")
+    settled = {key: value for key, value in view.items() if key != "keyframes"}
+    for frame in frames:
+        settled.update((key, value) for key, value in frame.items() if key != "time")
+    return settled
+
+
 def revised_room_tone(base, segments, adjustments):
     """Change existing clip-level repairs identified by a parent shot and a source time."""
     if not isinstance(adjustments, list) or not adjustments:
@@ -549,19 +564,26 @@ def apply_changes(base, changes, rows=None):
         if len(camera_fields) > 1:
             raise ValueError("Choose one virtual camera adjustment per segment.")
         if trimmed and not camera_fields & {"reframe", "spherical_layout"} and camera_moves(original):
-            raise ValueError("Supply updated virtual camera settings when trimming a moving view.")
+            offset = start - original["start"]
+            if "spherical_layout" in original:
+                layout = original["spherical_layout"]
+                revised["spherical_layout"] = {**layout, "views": [
+                    trimmed_camera(view, offset, end - start, fps) for view in layout["views"]]}
+            else:
+                revised["reframe"] = trimmed_camera(original["reframe"], offset, end - start, fps)
+            revised.pop("framing_diagnostics", None)
         if trimmed and "effects" not in entry and any(
                 effect.get("type") == "push_in" for effect in original.get("effects", [])):
             raise ValueError("Supply updated effects when trimming an animated crop.")
         if "hfov_delta" in entry:
             delta = entry["hfov_delta"]
             if "spherical_layout" in original:
-                layout = original["spherical_layout"]
+                layout = revised["spherical_layout"]
                 revised["spherical_layout"] = {**layout, "views": [
                     shift_field_of_view(view, delta) for view in layout["views"]]}
                 kind = layout["kind"]
             elif "reframe" in original:
-                revised["reframe"] = shift_field_of_view(original["reframe"], delta)
+                revised["reframe"] = shift_field_of_view(revised["reframe"], delta)
                 kind = "single"
             else:
                 raise ValueError("A field-of-view adjustment requires a stitched panorama segment.")

@@ -141,6 +141,20 @@ class SoundRevisionTests(unittest.TestCase):
 
 
 class LensRevisionTests(unittest.TestCase):
+    def test_trim_after_camera_move_preserves_inherited_final_pose(self):
+        view = {"projection": "equirectangular", "yaw": 20, "hfov": 85,
+                "keyframes": [{"time": .2, "pitch": 8}, {"time": .51, "yaw": 24}]}
+        base = {"segments": [{"clip": "A", "start": 3, "end": 5, "reframe": view}],
+                "delivery": {"fps": 24}}
+        changes = {"version": 1, "request": "Keep the settled camera", "segments": [
+            {"from": 0, "start": 3 + 13 / 24, "hfov_delta": -5}]}
+        shot = apply_changes(base, changes)["segments"][0]
+        self.assertEqual(shot["reframe"], {"projection": "equirectangular", "yaw": 24,
+                                           "pitch": 8, "hfov": 80})
+        changes["segments"][0]["start"] = 3.5
+        with self.assertRaisesRegex(ValueError, "moving view"):
+            apply_changes(base, changes)
+
     def test_replace_single_view_with_simultaneous_split(self):
         shot = {"clip": "A", "start": 2, "end": 4, "reframe": {"yaw": 20}}
         layout = {"kind": "split", "views": [{"yaw": 10}, {"pitch": -20}]}
