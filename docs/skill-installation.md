@@ -17,6 +17,8 @@ Open the project root in the client. In Gemini CLI, run `gemini skills list` and
 
 Project discovery of the packaged skill was verified with Codex CLI 0.174.0, Claude Code 2.1.335 and Gemini CLI 0.72.0. This check covers each client's skill registry. Web upload and provider-hosted execution require separate checks.
 
+To test the packaged integration with an installed Claude Code client, run `uv run --with 'mcp>=1.12,<2' python tests/check_claude_client.py` from the repository. The check uses a temporary project and user configuration. It verifies skill and agent discovery and asks the client which editing tools it received over MCP. It finishes before submitting a provider request.
+
 Render in an execution workspace where the footage is available and Python 3.11, FFmpeg and ffprobe can run. When a host only offers media interpretation and file generation, use the [editorial handoff](agent-handoff.md#hand-off-from-planning-only-environments) and render in a compatible workspace. Keep source media separate from the skill installation package.
 
 ## Editing agent and MCP tools
