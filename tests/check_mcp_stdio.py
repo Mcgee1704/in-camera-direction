@@ -75,7 +75,7 @@ async def check():
                 {"yaw": -130, "pitch": 0, "roll": 0, "hfov": 90, "keyframes": [{"time": .5, "hfov": 70}]}]}
             camera_plan["segments"][0]["framing_diagnostics"] = {"reason": "sustained support for the selected target",
                 "target_regions": ["private filename"], "worksite_evidence": {
-                    "contact": 1, "target": "private direction", "visibility": "private filename",
+                    "contact": 1, "target": "private filename", "visibility": "private filename",
                     "gaze_fit_bounds": [0.8, 1]}}
             (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
             result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
@@ -83,6 +83,12 @@ async def check():
             shot, = json.loads(result.content[0].text)["segments"]
             assert shot["camera_decision"] == {"reason": "sustained support for the selected target",
                                                "contact": 1, "gaze_fit_bounds": [.8, 1]}
+            camera_plan["segments"][0]["framing_diagnostics"]["worksite_evidence"]["target"] = "other private object"
+            (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
+            assert not result.isError
+            shot, = json.loads(result.content[0].text)["segments"]
+            assert shot["camera_decision"] == {"reason": "sustained support for the selected target"}
             camera_plan["segments"][0]["framing_diagnostics"]["reason"] = "private narrative"
             (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
             result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})

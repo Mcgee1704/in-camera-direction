@@ -95,7 +95,13 @@ def camera_decision(segment):
     decision = {"reason": reason}
     evidence = diagnostics.get("worksite_evidence")
     if isinstance(evidence, dict):
-        for key in ("contact", "visibility"):
+        # Earlier plans could pair a pointed view with observations from another object.
+        # Wide views may legitimately explain a candidate which was considered and rejected.
+        regions = diagnostics.get("target_regions")
+        if (diagnostics.get("layout") != "overview"
+                and (not isinstance(regions, list) or evidence.get("target") not in regions)):
+            return decision
+        for key in ("contact", "visibility", "point", "present"):
             value = evidence.get(key)
             if type(value) in (int, float) and 0 <= value <= 1:
                 decision[key] = value

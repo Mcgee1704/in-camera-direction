@@ -356,6 +356,21 @@ class ChoiceTests(unittest.TestCase):
                                            (78, ["host"]), (96, ["host", "guest"]),
                                            (108, ["host", "guest"]), (130, ["guest"])])
 
+    def test_gesture_evidence_follows_framed_object_and_expires_when_hidden(self):
+        screw = target("screw", contact=1, tool_motion=1)
+        for gesture in ("point", "present"):
+            with self.subTest(gesture=gesture):
+                guide = target("guide", tile=1, **{gesture: 1})
+                rows = [window(i, [screw, guide], gaze={"head": [0, 0, 1]}) for i in range(3)]
+                rows.append(window(3, [screw], gaze={"head": [0, 0, 1]}))
+                selected, hidden = decisions(plan(rows))[-2:]
+                self.assertEqual(selected["target_regions"], ["guide"])
+                evidence = selected["worksite_evidence"]
+                self.assertEqual((evidence["target"], evidence["contact"], evidence[gesture]), ("guide", 0, 1))
+                self.assertLess(evidence["gaze_fit_bounds"][1], .01)
+                self.assertEqual(hidden["target_regions"], ["guide"])
+                self.assertNotIn("worksite_evidence", hidden)
+
     def test_two_held_points_compare_and_weak_gesture_does_not_switch(self):
         one, two = target("one", point=.95), target("two", tile=1, point=.95)
         neither = [target("one"), target("two", tile=1)]

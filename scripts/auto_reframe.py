@@ -610,13 +610,21 @@ class Framing:
                            if not (window.get("gaze") and targets[ident]["contact"] > 0
                                    and targets[ident]["gaze_bounds"][1] < math.exp(-4.5))]
         best = sorted(work_candidates, key=lambda ident: self.smoothed[ident], reverse=True)
-        if selectable and window.get("gaze"):
-            evidence_id = best[0] if best else max(selectable, key=self.smoothed.get)
+        if self.lock:
+            evidence_id = self.lock[0]
+        elif best:
+            evidence_id = best[0]
+        else:
+            evidence_id = max(selectable, key=self.smoothed.get, default=None)
+        if evidence_id in selectable and window.get("gaze"):
             leading = targets[evidence_id]
             self.worksite_evidence = {"target": evidence_id, "contact": leading["contact"],
                                       "visibility": leading["visibility"],
                                       "gaze_fit": [round(value, 4) for value in leading["gaze_samples"]],
                                       "gaze_fit_bounds": [round(value, 4) for value in leading["gaze_bounds"]]}
+            if self.lock:
+                gesture = self.lock[1]
+                self.worksite_evidence[gesture] = leading[gesture]
             if leading["depth"]:
                 low, high = leading["depth"]
                 self.worksite_evidence["depth_metres"] = [low, (low + high) / 2, high]
@@ -773,7 +781,8 @@ def plan_segments(windows, *, hold, margin, size, sigma=20, eye_distance=1, fps=
                    "framing_diagnostics": {"layout": layout, "target_regions": ids,
                                            "relative_confidence": round(confidence, 3),
                                            "reason": reason, "views": diagnostics}}
-        if framing.worksite_evidence is not None:
+        if framing.worksite_evidence is not None and (
+                layout == "overview" or framing.worksite_evidence["target"] in ids):
             segment["framing_diagnostics"]["worksite_evidence"] = framing.worksite_evidence
         if layout in ("split", "inset"):
             segment["spherical_layout"] = {"kind": layout, "views": cameras}
