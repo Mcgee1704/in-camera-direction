@@ -85,5 +85,16 @@ def compile_visual_mask(
     strength = _number(effect.get("strength", 0.4), "strength", 0, 1)
     x = _number(effect.get("x", 0.5), "x", 0, 1)
     y = _number(effect.get("y", 0.5), "y", 0, 1)
-    return (f"vignette=angle={0.85 * strength:.8f}:x0=w*{x:.8f}:"
-            f"y0=h*{y:.8f}:dither=0")
+    if strength == 0:
+        return "null"
+    vignette = f"vignette=angle={0.85 * strength:.8f}:dither=0"
+    if x == y == 0.5:
+        return vignette
+    # FFmpeg blacks out points beyond its centered radius. Extend the canvas
+    # so the requested focus is centered and the whole source is inside that radius.
+    extra_width = 2 * math.ceil(abs(0.5 - x) * width)
+    extra_height = 2 * math.ceil(abs(0.5 - y) * height)
+    left = extra_width if x < 0.5 else 0
+    top = extra_height if y < 0.5 else 0
+    return (f"pad={width + extra_width}:{height + extra_height}:{left}:{top},"
+            f"{vignette},crop={width}:{height}:{left}:{top}")

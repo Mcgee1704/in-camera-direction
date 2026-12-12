@@ -41,7 +41,7 @@ See [How 360° reframing works](docs/360-framing.md) for diagrams, animated exam
 
 ## Use the prototype
 
-Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. The [creator workflow and copyable profile](CREATOR-WORKFLOW.md) show how to choose an audience and format, review visual samples and carry your own style forward. Python 3.11 or newer, FFmpeg and ffprobe are required for planning and rendering. Choose the optional tools for the footage you have.
+Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. The [creator workflow and copyable profile](CREATOR-WORKFLOW.md) show how to choose an audience and format, review visual samples and carry your own style forward. Planning and rendering require Python 3.11 or newer, FFmpeg with the `libx264` encoder, and ffprobe. Rendering stitched 360° footage also requires the `v360` filter. Choose the optional tools for the footage you have.
 
 | Tool | Role |
 | --- | --- |

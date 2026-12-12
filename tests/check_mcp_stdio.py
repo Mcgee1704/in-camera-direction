@@ -230,6 +230,21 @@ async def check():
             assert missing.isError and "full ambience replacement" in missing.content[0].text
             assert not sound_output.exists()
             selection["ambience"] = [{"start": .5, "end": .75, "donor_start": .8}]
+            preview_review = json.loads((sound_cut / "review.json").read_bytes())
+            parent_timeline = sound_cut / preview_review["timeline"]
+            original_timeline = parent_timeline.read_bytes()
+            wrong_duration = json.loads(original_timeline)
+            wrong_duration["duration_seconds"] += 1
+            parent_timeline.write_text(json.dumps(wrong_duration), encoding="utf-8")
+            try:
+                failed_check = await client.call_tool(
+                    "export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}},
+                )
+                assert failed_check.isError, failed_check.content
+                assert not sound_output.exists()
+                assert not list(root.glob(".reviewed-cut-*"))
+            finally:
+                parent_timeline.write_bytes(original_timeline)
             retried = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
             assert not retried.isError and (sound_output / "film.mp4").is_file(), retried.content
             unchecked = await client.call_tool("get_reviewed_dialogue", {"base": str(sound_cut)})

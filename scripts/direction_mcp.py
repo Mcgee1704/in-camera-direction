@@ -6,6 +6,7 @@
 
 from array import array
 import base64
+from contextlib import ExitStack
 import hashlib
 import io
 import json
@@ -624,31 +625,19 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
     validate_direction_audio_review(plan,
                                     {clip: rows[clip]["duration_seconds"] for clip in plan["clips"]},
                                     {clip: bool(rows[clip]["audio"]) for clip in plan["clips"]})
-    destination.mkdir(parents=True, exist_ok=False)
-    edit = destination / "edit.json"
-    edit.write_text(json.dumps(plan, indent=2), encoding="utf-8")
-    movie = destination / "film.mp4"
-    run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
-    report = destination / "export-check.json"
-    size = "x".join(map(str, plan["delivery"]["output_size"]))
-    run_edit("verify-export", str(movie), *framing_check_flags(plan), "--relative-source", "--size", size, "--fps", str(timeline["fps"]),
-             "--duration", str(timeline["duration_seconds"]), "--output", str(report))
-    verification = json.loads(report.read_bytes())
-    # Keep a revision-ready workspace around the same media export.
-    (destination / "preview-plan.json").write_bytes(edit.read_bytes())
-    mapping = load_json(movie.with_suffix(".timeline.json"))
+    if destination.exists():
+        raise FileExistsError(f"Export folder already exists: {destination}")
     repairs = {clip: [{"start": r["start"], "end": r["end"], "reason": "ambience_replacement"}
                       for r in data.get("ambience", [])] for clip, data in plan["clips"].items()}
     inventory_path = (workspace / review["inventory"]).resolve()
     transcripts = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
                    else inventory_path.parent.parent / "transcripts")
-    final_review = {**review, "direction_audio_checked": True, "preview": movie.name,
-                    "timeline": movie.with_suffix(".timeline.json").name, "technical_review": report.name,
+    final_review = {**review, "direction_audio_checked": True, "preview": "film.mp4",
+                    "timeline": "film.timeline.json", "technical_review": "export-check.json",
                     "parent": os.path.relpath(workspace, destination),
                     "inventory": os.path.relpath(inventory_path, destination),
                     "source_root": os.path.relpath(source_root, destination),
                     "transcripts": os.path.relpath(transcripts, destination),
-                    "dialogue_review": review_dialogue_edges(mapping, transcripts, load_json),
                     "audio_withheld_in_preview": withheld_in_segments(repairs, plan["segments"])}
     for key in ("editorial_review", "request_transcript"):
         if key in review:
@@ -658,10 +647,38 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
                "parent_timeline_sha256": revision_context(workspace)["parent_timeline_sha256"],
                "segments": [{"from": i} for i in range(len(plan["segments"]))]}
     final_review["parent_fingerprints"] = {key: changes[key] for key in ("parent_timeline_sha256", "parent_preview_sha256")}
-    (destination / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
-    (destination / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
-    return {"movie": str(movie), "plan": str(edit), "timeline": str(movie.with_suffix(".timeline.json")),
-            "verification": str(report), "status": verification["status"], "warnings": verification["warnings"]}
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # Stage beside the destination so plan paths resolve the same way after publication.
+    with tempfile.TemporaryDirectory(prefix=".reviewed-cut-", dir=destination.parent) as directory:
+        staged = Path(directory)
+        edit = staged / "edit.json"
+        movie = staged / final_review["preview"]
+        report = staged / final_review["technical_review"]
+        mapping = staged / final_review["timeline"]
+        plan_bytes = json.dumps(plan, indent=2).encode("utf-8")
+        edit.write_bytes(plan_bytes)
+        run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
+        size = "x".join(map(str, plan["delivery"]["output_size"]))
+        run_edit("verify-export", str(movie), *framing_check_flags(plan), "--relative-source",
+                 "--size", size, "--fps", str(timeline["fps"]),
+                 "--duration", str(timeline["duration_seconds"]), "--output", str(report))
+        verification = json.loads(report.read_bytes())
+        final_review["dialogue_review"] = review_dialogue_edges(load_json(mapping), transcripts, load_json)
+        (staged / "preview-plan.json").write_bytes(plan_bytes)
+        (staged / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
+        (staged / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
+        destination.mkdir()
+        with ExitStack() as cleanup:
+            cleanup.callback(destination.rmdir)
+            for name in (edit.name, mapping.name, report.name, "preview-plan.json", "changes.json",
+                         movie.name, "review.json"):
+                published = destination / name
+                os.link(staged / name, published)
+                cleanup.callback(published.unlink)
+            cleanup.pop_all()
+    return {"movie": str(destination / movie.name), "plan": str(destination / edit.name),
+            "timeline": str(destination / mapping.name), "verification": str(destination / report.name),
+            "status": verification["status"], "warnings": verification["warnings"]}
 
 
 @server.tool()
