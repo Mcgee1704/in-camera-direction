@@ -700,12 +700,11 @@ def apply_changes(base, changes, rows=None):
     result["segments"] = segments
     if "room_tone_gains" in changes:
         result["clips"] = revised_room_tone(base, segments, changes["room_tone_gains"])
-    if any(key in changes for key in join_fields):
-        result.update({key: changes[key] for key in join_fields if key in changes})
-        return result
-
     # A join belongs to the outgoing and incoming source edges, even if the pair moves.
     for key in join_fields:
+        if key in changes:
+            result[key] = changes[key]
+            continue
         if not base.get(key):
             continue
         by_edge = {join["after_segment"]: join for join in base[key]}

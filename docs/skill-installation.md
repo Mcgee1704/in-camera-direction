@@ -27,7 +27,7 @@ On 5 December 2026, Gemini received the two-shot brief above in a browser chat. 
 
 A second run used an illustrated German park vlog. The browser received the two shots’ source intervals, timed words and the archived transcription of a separate spoken revision request. Gemini chose source frame 76 as the new opening and retained the full return shot. The rendering assistant attached the parent fingerprints and rendered the returned edit. The 126-frame revision matched the reference MP4 byte for byte. The source videos and audio stayed on the rendering machine. This exercise tested a planning handoff through chat; native skill loading in the web client requires a separate check.
 
-Render in an execution workspace where the footage is available and Python 3.11, FFmpeg and ffprobe can run. When a host only offers media interpretation and file generation, use the [editorial handoff](agent-handoff.md#hand-off-from-planning-only-environments) and render in a compatible workspace. Keep source media separate from the skill installation package.
+Render in an execution workspace with the footage, Python 3.11 or newer, FFmpeg with the `libx264` encoder, and ffprobe. For stitched 360° footage, FFmpeg also needs the `v360` filter. When a host only offers media interpretation and file generation, use the [editorial handoff](agent-handoff.md#hand-off-from-planning-only-environments) and render in a compatible workspace. Keep source media separate from the skill installation package.
 
 ## Editing agent and MCP tools
 

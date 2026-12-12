@@ -178,7 +178,9 @@ def render_picture_joins(
         command += ["-protocol_whitelist", "file", "-i", str(path)]
     command += [
         "-filter_complex", _filtergraph(counts, fps, transitions, fades),
-        "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-map", "[vout]", "-map", "[aout]",
+        "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "-preset", "fast", "-fps_mode", "passthrough",
     ]
     if output.suffix.lower() == ".mp4":

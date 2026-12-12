@@ -684,7 +684,10 @@ def render(args):
                 entries = [f"{entry}\nduration {duration:.9f}"
                            for entry, duration in zip(entries, durations)]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
-            storage.run([*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final])
+            storage.run([
+                *mux, "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final,
+            ])
         media_info(final)
         for source, before in checked_sources.items():
             after = source.stat()

@@ -133,6 +133,15 @@ class RenderTests(unittest.TestCase):
         self.assertGreater(pixel(right, 120, 48), pixel(right, 40, 48) + 20)
         self.assertEqual(render([{"type": "vignette", "strength": 0}], NEUTRAL), base)
 
+    def test_off_center_vignette_keeps_the_full_frame_visible(self):
+        effect = {"type": "vignette", "strength": 0.28, "x": 0.54, "y": 0.48}
+        base = render([], NEUTRAL)
+        masked = render([effect], NEUTRAL)
+        self.assertEqual(len(masked), len(base))
+        for x, y in ((0, 0), (0, HEIGHT - 1), (WIDTH - 1, 0), (WIDTH - 1, HEIGHT - 1)):
+            self.assertGreater(pixel(masked, x, y), 0.8 * pixel(base, x, y))
+        self.assertEqual(render([effect | {"strength": 0}], NEUTRAL), base)
+
 
 if __name__ == "__main__":
     unittest.main()

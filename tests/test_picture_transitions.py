@@ -1,3 +1,4 @@
+import json
 import math
 import shutil
 import struct
@@ -113,6 +114,31 @@ class RenderTests(unittest.TestCase):
                     self.pieces, [1, 0.6, 1, 1], FPS, joins, self.folder / "conflict.mkv",
                     audio_joins=fades,
                 )
+
+    @unittest.skipUnless(shutil.which("ffprobe"), "ffprobe required")
+    def test_mp4_dissolve_omits_source_location_and_text_metadata(self):
+        tagged = self.folder / "tagged.mov"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-i", self.pieces[0], "-c", "copy",
+            "-metadata", "title=Fixture title", "-metadata", "comment=Fixture comment",
+            "-metadata", "location=+00.0000+000.0000/",
+            "-metadata:s:v:0", "handler_name=Fixture video", tagged,
+        ], check=True)
+        output = self.folder / "metadata-free-dissolve.mp4"
+        picture_transitions.render_picture_joins([tagged, self.pieces[1]], [1, 1], FPS, [join(0)], output)
+
+        def metadata(path):
+            probe = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", path,
+            ]))
+            return probe["format"].get("tags", {}), [stream.get("tags", {}) for stream in probe["streams"]]
+
+        source_tags, source_streams = metadata(tagged)
+        self.assertTrue({"title", "comment", "location"} <= source_tags.keys())
+        self.assertEqual(source_streams[0]["handler_name"], "Fixture video")
+        output_tags, output_streams = metadata(output)
+        self.assertTrue({"title", "comment", "location", "location-eng"}.isdisjoint(output_tags))
+        self.assertTrue(all("Fixture video" not in tags.values() for tags in output_streams))
 
     def test_adjacent_joins_shorten_by_the_sum_of_their_overlaps(self):
         output = self.folder / "adjacent.mkv"
