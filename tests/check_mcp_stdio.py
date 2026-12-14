@@ -113,6 +113,12 @@ async def check():
             assert not reply.isError and block.type == "audio" and block.mimeType == "audio/wav"
             with wave.open(io.BytesIO(base64.b64decode(block.data)), "rb") as reader:
                 assert reader.getframerate() == 16000 and reader.readframes(reader.getnframes()) == samples
+            transcript = root / "feedback.json"
+            payload = {"text": "Keep the return shot.", "audio_sha256": hashlib.sha256(note.read_bytes()).hexdigest()}
+            transcript.write_text(json.dumps({**payload, "private_metadata": "withheld"}))
+            args = {"request_audio": str(note), "transcript": str(transcript)}
+            result = await client.call_tool("get_revision_transcript", args)
+            assert not result.isError and json.loads(result.content[0].text) == payload
             # A phone-style movie with a trailing index must support backward seeks.
             movie_note = root / "feedback.mov"
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
@@ -124,6 +130,8 @@ async def check():
             assert not reply.isError, reply.content
             with wave.open(io.BytesIO(base64.b64decode(reply.content[0].data))) as reader:
                 assert reader.readframes(reader.getnframes()) == samples
+            mismatch = await client.call_tool("get_revision_transcript", {**args, "request_audio": str(movie_note)})
+            assert mismatch.isError and payload["text"] not in mismatch.content[0].text
             fake_movie = root / "playlist.mp4"
             fake_movie.write_text("ffconcat version 1.0\nfile note.wav\n")
             rejected = await client.call_tool("get_revision_audio", {"request_audio": str(fake_movie)})
