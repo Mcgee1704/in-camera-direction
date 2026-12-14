@@ -966,7 +966,9 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                                             if clip in preview["clips"]]
     report["default_forward_overviews"] = sorted(set(report["default_forward_overviews"]) |
                                                 {c for c in inserted if rows[c].get("projection_metadata")})
-    report["warnings"] = [item for item in review["warnings"] if item["clip"] in preview["clips"]]
+    # A missing production cue belongs to the source recording, which a later cut may restore.
+    report["warnings"] = [item for item in review["warnings"]
+                          if item["clip"] in preview["clips"] or item["code"] == "expected_direction_not_found"]
     report["audio_withheld_in_preview"] = withheld_in_segments(
         restrictions, preview["segments"])
     save(output / "changes.json", changes)

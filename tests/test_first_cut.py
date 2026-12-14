@@ -318,6 +318,7 @@ class FirstCutTests(unittest.TestCase):
                 "unused_takes": [{"file": alternate, "reason": "False start"}]}))
             result = run_cli("first-cut", footage, "--transcripts", transcripts, "--hash",
                              "--opening", "Regiepause", "--closing", "Weiterfilmen",
+                             "--expect-direction-count", alternate, "2",
                              "--size", "160x90", "--fps", "24", "--editorial-plan", selection, "--output", first)
             self.assertEqual(result.returncode, 0, result.stderr)
             received = root / "received cut"
@@ -362,6 +363,8 @@ class FirstCutTests(unittest.TestCase):
             self.assertEqual(review["parent_fingerprints"]["parent_preview_sha256"],
                              hashlib.sha256((first / "preview-plan.json").read_bytes()).hexdigest())
             withheld = review["audio_withheld_in_preview"][alternate_id]
+            self.assertIn({"clip": alternate_id, "code": "expected_direction_not_found",
+                           "minimum_expected": 2, "found": 1}, review["warnings"])
             self.assertEqual(sorted((span["start"], span["end"]) for span in withheld),
                              [(.5, .75), (.75, 1.25), (1.25, 1.5)])
             for name in ("edit.json", "preview-plan.json"):
