@@ -79,10 +79,10 @@ def review_dialogue_edges(timeline, transcripts, read):
             "trailing_ellipsis": sorted(trailing, key=lambda x: x["output_frame"]),
             "missing_transcripts": sorted(missing)}
 
-def locate_dialogue(timeline, matches):
+def locate_dialogue(timeline, matches, *, include_segments=False):
     """Map whole source phrases through consecutive audible segments of the rendered cut."""
     groups = []
-    for shot in timeline["segments"]:
+    for index, shot in enumerate(timeline["segments"]):
         audio = shot["audio"]
         if audio["source"] != "original":
             continue
@@ -101,13 +101,19 @@ def locate_dialogue(timeline, matches):
                         and abs(groups[-1][2] - first) < 1e-8
                         and abs(groups[-1][3] - offset) < 1e-8):
                     groups[-1][2] = stop
+                    groups[-1][4].append((stop, index))
                 else:
-                    groups.append([shot["clip"], first, stop, offset])
+                    groups.append([shot["clip"], first, stop, offset, [(stop, index)]])
             first = max(first, right)
     found = []
-    for clip, start, end, offset in groups:
+    for clip, start, end, offset, pieces in groups:
         for first, last in matches.get(clip, []):
             if start <= first < last <= end + 1e-9:
-                found.append({"clip": clip, "source_seconds": [first, last],
-                              "film_seconds": [first + offset, last + offset]})
+                location = {"clip": clip, "source_seconds": [first, last],
+                            "film_seconds": [first + offset, last + offset]}
+                if include_segments:
+                    begin = bisect_right(pieces, first, key=lambda piece: piece[0])
+                    finish = bisect_left(pieces, last, key=lambda piece: piece[0]) + 1
+                    location["segment_indices"] = [index for _, index in pieces[begin:finish]]
+                found.append(location)
     return sorted(found, key=lambda item: item["film_seconds"])

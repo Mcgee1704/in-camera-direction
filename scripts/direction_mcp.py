@@ -430,7 +430,7 @@ def preview_transcripts(workspace, timeline, review):
 
 @server.tool()
 def find_preview_phrase(base: str, phrase: str) -> dict:
-    """Locate an approved exact phrase in the cut's original dialogue. Return times without transcript text."""
+    """Find each occurrence in film order, with source/film times and zero-based revision segment indices."""
     preview, timeline = reviewed_preview(base)
     workspace = preview.parent
     query = tokens(phrase)
@@ -447,7 +447,7 @@ def find_preview_phrase(base: str, phrase: str) -> dict:
         labels = [word[0] for word in words]
         matches[clip] = [(words[i][1], max(word[2] for word in words[i:i + len(query)]))
                          for i, label in enumerate(labels) if label == query[0] and labels[i:i + len(query)] == query]
-    locations = locate_dialogue(timeline, matches)
+    locations = locate_dialogue(timeline, matches, include_segments=True)
     for location in locations:
         location.update(timing[location["clip"]])
     return {"matches": locations, "missing_transcripts": missing}
