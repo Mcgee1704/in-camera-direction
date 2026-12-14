@@ -23,6 +23,7 @@ if __package__:
     from .companion_tools import add_companion_commands
     from .cut_review import add_cut_review_command
     from .timeline_handoff import add_timeline_handoff_command
+    from .dialogue_edges import locate_dialogue, word_timing_metadata
     from .direction_audio_review import validate_direction_audio_review
     from .edit_timeline import build_edit_timeline
     from .export_quality import add_verify_command
@@ -45,6 +46,7 @@ else:
     from companion_tools import add_companion_commands
     from cut_review import add_cut_review_command
     from timeline_handoff import add_timeline_handoff_command
+    from dialogue_edges import locate_dialogue, word_timing_metadata
     from direction_audio_review import validate_direction_audio_review
     from edit_timeline import build_edit_timeline
     from export_quality import add_verify_command
@@ -94,6 +96,60 @@ def timed_words(document):
     for start, end, label in word_entries(document):
         for token in tokens(label):
             yield token, start, end, label
+
+
+def reviewed_preview(base: str):
+    workspace = Path(base)
+    review = json.loads((workspace / "review.json").read_bytes())
+    if review.get("status") != "preview_ready":
+        raise ValueError("Choose a verified preview workspace.")
+    if review.get("preview") not in ("preview.mp4", "film.mp4"):
+        raise ValueError("Choose a rendered preview or reviewed film.")
+    preview = workspace / review["preview"]
+    if preview.is_symlink() or not preview.is_file():
+        raise ValueError("The rendered preview must be present in its review workspace.")
+    timeline = json.loads((workspace / review["timeline"]).read_bytes())
+    return preview, timeline
+
+
+def preview_transcripts(workspace, timeline, review):
+    inventory = (workspace / review["inventory"]).resolve()
+    rows = {row["clip"]: row for row in read_json(inventory)["sources"]}
+    directory = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
+                 else inventory.parent.parent / "transcripts")
+    source_root = (workspace / review["source_root"]).resolve()
+    for clip in dict.fromkeys(s["clip"] for s in timeline["segments"] if s["audio"]["source"] == "original"):
+        path = directory / f"{clip}.json"
+        if path.parent != directory or path.is_symlink() or not path.is_file():
+            yield clip, None
+            continue
+        source, _ = check_source(rows[clip], source_root)
+        transcript = read_source_transcript(path, source, rows[clip].get("sha256"))
+        yield clip, transcript
+
+
+def find_preview_phrase(base: str, phrase: str) -> dict:
+    """Find each occurrence in film order, with source/film times and zero-based revision segment indices."""
+    preview, timeline = reviewed_preview(base)
+    workspace = preview.parent
+    query = tokens(phrase)
+    if not query:
+        raise ValueError("Supply a phrase containing words.")
+    review = read_json(workspace / "review.json")
+    matches, missing, timing = {}, [], {}
+    for clip, transcript in preview_transcripts(workspace, timeline, review):
+        if transcript is None:
+            missing.append(clip)
+            continue
+        timing[clip] = word_timing_metadata(transcript)
+        words = list(timed_words(transcript))
+        labels = [word[0] for word in words]
+        matches[clip] = [(words[i][1], max(word[2] for word in words[i:i + len(query)]))
+                         for i, label in enumerate(labels) if label == query[0] and labels[i:i + len(query)] == query]
+    locations = locate_dialogue(timeline, matches, include_segments=True)
+    for location in locations:
+        location.update(timing[location["clip"]])
+    return {"matches": locations, "missing_transcripts": missing}
 
 
 def marker_at(words, index, marker):
@@ -870,6 +926,11 @@ def main():
 
     def dispatch(*arguments):
         execute(parser.parse_args([str(value) for value in arguments]))
+
+    phrase = commands.add_parser("find-preview-phrase", help="Locate spoken phrases in film order")
+    phrase.add_argument("base", type=Path, help="Rendered preview workspace")
+    phrase.add_argument("phrase", help="Words to locate in the audible dialogue")
+    phrase.set_defaults(handler=lambda args: print(json.dumps(find_preview_phrase(args.base, args.phrase), indent=2)))
 
     restore = commands.add_parser("restore-sources", help="Restore inventoried filenames from matching media")
     restore.add_argument("inventory", type=Path)
