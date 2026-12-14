@@ -20,6 +20,9 @@ if __package__:
     from .auto_reframe import add_auto_reframe_command
     from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from .audio_transitions import join_audio, validate_audio_joins
+    from .companion_tools import add_companion_commands
+    from .cut_review import add_cut_review_command
+    from .timeline_handoff import add_timeline_handoff_command
     from .direction_audio_review import validate_direction_audio_review
     from .edit_timeline import build_edit_timeline
     from .export_quality import add_verify_command
@@ -39,6 +42,9 @@ else:
     from auto_reframe import add_auto_reframe_command
     from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from audio_transitions import join_audio, validate_audio_joins
+    from companion_tools import add_companion_commands
+    from cut_review import add_cut_review_command
+    from timeline_handoff import add_timeline_handoff_command
     from direction_audio_review import validate_direction_audio_review
     from edit_timeline import build_edit_timeline
     from export_quality import add_verify_command
@@ -356,6 +362,40 @@ def interval(bounds, duration):
     return start, min(end, duration)
 
 
+def cover_filters(segment, size, duration):
+    def anchor(value):
+        if (not isinstance(value, list) or len(value) != 2 or
+                any(type(axis) not in (int, float) or not 0 <= axis <= 1 for axis in value)):
+            raise ValueError("Crop anchor must contain horizontal and vertical values from 0 to 1.")
+        return value
+
+    points = [(0.0, anchor(segment.get("crop_anchor", [0.5, 0.5])))]
+    keyframes = segment.get("crop_keyframes", [])
+    if not isinstance(keyframes, list) or len(keyframes) > 16:
+        raise ValueError("Crop keyframes must be a list of at most 16 positions.")
+    for keyframe in keyframes:
+        if not isinstance(keyframe, dict) or set(keyframe) != {"time", "anchor"}:
+            raise ValueError("Each crop keyframe needs a time and an anchor.")
+        at = keyframe["time"]
+        if type(at) not in (int, float) or not points[-1][0] < at <= duration:
+            raise ValueError("Crop keyframe times must increase within the segment.")
+        points.append((at, anchor(keyframe["anchor"])))
+
+    expressions = []
+    for axis in (0, 1):
+        expression = f"{points[-1][1][axis]:.9f}"
+        for (start, left), (end, right) in reversed(list(zip(points, points[1:]))):
+            part = f"{left[axis]:.9f}+({right[axis] - left[axis]:.9f})*(t-{start!r})/{(end-start)!r}"
+            expression = f"if(lt(t,{end!r}),{part},{expression})"
+        expressions.append(expression)
+    width, height = size
+    x, y = expressions
+    return [
+        f"scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2",
+        f"crop={width}:{height}:'(iw-ow)*({x})':'(ih-oh)*({y})'", "setsar=1",
+    ]
+
+
 def segment_audio_filters(start, end, mutes, audio_effects):
     length = end - start
     audio = ["aresample=48000", "aformat=channel_layouts=stereo", "apad"]
@@ -590,7 +630,7 @@ def render(args):
             duration, video, audio_tracks = probe_media(source)
             stream, audio = video["index"], bool(audio_tracks)
             video_starts[clip_id] = video.get("start_offset_seconds")
-            mutes = [interval(bounds, duration) for bounds in clip["mute"]]
+            mutes = [interval(bounds, duration) for bounds in clip.get("mute", [])]
             ambience = clip.get("ambience", [])
             repairs = validate_replacements(duration, ambience) if ambience != [] else ()
             if repairs and not audio:
@@ -612,6 +652,15 @@ def render(args):
                 raise ValueError("Choose one spherical layout per segment")
             projection = compile_layout(segment["spherical_layout"], width=size[0],
                                         height=size[1], fps=args.fps, duration=end - start, normalized=True)
+        fit = segment.get("fit", "contain")
+        if fit not in ("contain", "cover"):
+            raise ValueError("Flat segment fit must be contain or cover.")
+        if fit == "cover":
+            if projection:
+                raise ValueError("Use the virtual camera to frame a spherical segment.")
+            projection = cover_filters(segment, size, end - start)
+        elif "crop_anchor" in segment or "crop_keyframes" in segment:
+            raise ValueError("Crop anchors and keyframes require cover fit.")
         jobs.append((clip_id, source, start, end, stream, audio, mutes, picture, sound, projection))
     if args.check_direction_audio:
         validate_direction_audio_review(
@@ -746,6 +795,9 @@ def main():
     add_review_model_command(commands)
     add_draft_command(commands, find_notes, probe_media, audio_pauses, mute_end)
     add_verify_command(commands)
+    add_companion_commands(commands, save_new)
+    add_cut_review_command(commands, save_new)
+    add_timeline_handoff_command(commands, save_new)
 
     draft = commands.add_parser("prepare", help="Build an edit plan from word-timed transcripts")
     draft.add_argument("--clip", nargs=2, action="append", required=True,

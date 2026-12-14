@@ -17,6 +17,8 @@ Choose available resources for each step. Check which tools can access the appro
 4. For stitched 360 footage, choose a virtual camera grounded in visible subjects, gaze, action or spoken direction. Keep an overview when the evidence is uncertain. Use per-view observations or static camera settings as described in the [360 workflow](docs/auto-reframing.md). For a shared interview shot, inspect panorama samples at several times, choose a view containing both speakers and supply its `reframe` in the editorial plan. Check the rendered view through the shot. An authorized local vision model can also run the shared-shot scan described in the 360 workflow. Stitch native dual-lens footage before treating it as equirectangular.
 5. Produce the preview with the bundled renderer when the environment can run it. Use [first cut and revisions](docs/first-cut.md) to preserve an editable plan, source times, preview and verification report. If the environment has planning tools only, deliver the JSON decisions and the inputs needed by a compatible rendering workspace. Report the verification actually performed.
 
+For a reference-driven or vertical edit, use the [companion tool workflow](docs/shorts-workflow.md) to measure pacing, stabilize selected flat shots before cropping and review 9:16 suggestions from existing subject tracks.
+
 ## Revise and deliver
 
 Accept requests such as “Open on the bench, stay on the reaction a little longer, then show the tool” with ordinary language. Locate the affected scene and source interval from the timeline and evidence. Save the changes using the [revision handoff](docs/agent-handoff.md#revise-an-existing-version) and keep the previous version accessible.
@@ -28,6 +30,8 @@ For audience-ready output, preserve suitable location sound and viewer-facing di
 Check `dialogue_review.possible_word_cuts` in the preview report. Listen on both sides of each flagged edge and decide which complete phrase belongs in the scene. When the transcript reports `sentence_interpolation`, individual word times are estimates within the sentence. Compare the original and rendered audio before extending a shot to preserve a word. When a trim removed the opening or ending of a line, recover it from the version that still contains the line, following [dialogue repair](docs/first-cut.md#repair-a-clipped-line). Render and check the correction before delivery.
 
 Decode the export and check the intended dimensions, rate and duration. Review picture continuity, speech, ambience and framing at the intended viewing size. Preserve the editable version and explain the important decisions or remaining issues by clip and time.
+
+Use [audio review and YouTube preparation](docs/shorts-workflow.md#review-audio) for per-channel audio checks, time-based acoustic plots and an offline private upload plan.
 
 For a model change, follow the [model switch](docs/model-switch.md). Reuse the verified cut and relevant evidence. In Codex, follow the installed `model-switch` skill when using its controller.
 

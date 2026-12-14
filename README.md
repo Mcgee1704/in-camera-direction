@@ -60,6 +60,8 @@ For stitched panoramas, [automatic 360 framing](docs/auto-reframing.md) can buil
 
 Load the portable [In-Camera Direction skill](docs/skill-installation.md) in Codex, Claude, Gemini or another Agent Skills client. See [first cut and revisions](docs/first-cut.md) for the workflow. The assistant can start from a folder of originals, deliver an editable and technically checked preview, then render a new version from a spoken or written change request.
 
+The optional [Shorts workflow](docs/shorts-workflow.md) measures reference cuts, stabilizes selected shots, proposes 9:16 crops from existing subject tracks, checks the soundtrack and prepares a private YouTube upload plan offline.
+
 Run the included checks with `python3 -B -m unittest discover -s tests -v`.
 
 ## Contribute
