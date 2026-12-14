@@ -17,4 +17,6 @@ Der Lauf erzeugt zwei eigenständige Revisionen aus derselben Erstfassung. Für 
 - `Sprachrevision/preview.mp4` setzt den gesprochenen Wunsch nach genau vier Sekunden Fragetafel um. Alle 722 Bilder der folgenden Einstellung müssen mit der Erstfassung übereinstimmen.
 - `Pruefung.json` enthält den Vergleich der dekodierten Tonspuren mit dem Arbeitsclip für das Lachen und die gesprochene Antwort. Die Prüfung kontrolliert auch die Länge der Fragetafel und aller drei Filme. Die technischen Exportberichte stehen im jeweiligen Versionsordner.
 
+Unter `picture_checks` stehen die Bildvergleiche mit der Erstfassung. Bei der Sprachrevision müssen die 96 Bilder der Fragetafel und alle 722 Antwortbilder nach dem Dekodieren exakt übereinstimmen. Bei der schriftlichen Revision setzt der Schnitt 30 Bilder später in der Antwort ein. Durch die neue Kodierung können Pixelwerte abweichen. Deshalb vergleicht der Nachbau jedes der 692 verbliebenen Antwortbilder in Graustufen bei 160 × 90 Pixeln. Für diesen Clip darf die mittlere absolute Helligkeitsabweichung in jedem Einzelbild höchstens zwei Stufen auf der Skala von 0 bis 255 betragen. Der Bericht hält den größten gemessenen Wert fest.
+
 Quelle für beide Bearbeitungen ist NASA Goddard Space Flight Center, Scientific Visualization Studio. Änderungen umfassen Kürzung, Skalierung und erneute Kodierung.

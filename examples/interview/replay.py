@@ -80,6 +80,13 @@ def picture_hashes(movie):
     return [line.rsplit(",", 1)[1].strip() for line in frames.splitlines() if not line.startswith("#")]
 
 
+def answer_luma(movie, first_frame):
+    data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-map", "0:v:0",
+                                    "-vf", f"trim=start_frame={first_frame},scale=160:90",
+                                    "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+    return np.frombuffer(data, dtype=np.uint8).reshape(-1, 90, 160)
+
+
 def replay(source, work, request_audio=None):
     with source.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != SOURCE_HASH:
@@ -117,11 +124,26 @@ def replay(source, work, request_audio=None):
     spoken = replay_spoken(first, context, work, decision)
     first_frames = picture_hashes(first / "film.mp4")
     spoken_frames = picture_hashes(spoken / "preview.mp4")
-    if len(spoken_frames) != 818 or first_frames[117:] != spoken_frames[96:]:
+    if (len(spoken_frames) != 818 or first_frames[:96] != spoken_frames[:96]
+            or first_frames[117:] != spoken_frames[96:]):
         raise ValueError("The spoken revision must retain every frame of the interview shot")
+    # The written trim restarts the encoder 30 frames later in the answer shot.
+    parent_answer = answer_luma(first / "film.mp4", 147)
+    trimmed_answer = answer_luma(revised / "preview.mp4", 72)
+    if parent_answer.shape != trimmed_answer.shape or len(parent_answer) != 692:
+        raise ValueError("The written trim must retain the final 692 answer frames")
+    differences = np.abs(parent_answer.astype(np.int16) - trimmed_answer).mean(axis=(1, 2))
+    worst_frame = float(differences.max())
+    if worst_frame > 2:
+        raise ValueError(f"The trimmed interview differs from its parent pictures: {worst_frame:.3f}")
     original = samples(clip)
     report = {"source": SOURCE_PAGE, "source_sha256": SOURCE_HASH,
-              "revision_recording_verified": request_audio is not None}
+              "revision_recording_verified": request_audio is not None,
+              "revision_decision_source": "archived",
+              "picture_checks": {
+                  "spoken_identical_slate_frames": 96, "spoken_identical_answer_frames": 722,
+                  "written_compared_answer_frames": len(differences),
+                  "written_worst_frame_mean_absolute_luma_error_160x90": worst_frame}}
     for path, title, start in ((first, 117, 154), (revised, 72, 184), (spoken, 96, 154)):
         info = json.loads((path / "review.json").read_bytes())
         if json.loads((path / info["technical_review"]).read_bytes())["status"] != "passed":
