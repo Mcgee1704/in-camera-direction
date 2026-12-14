@@ -510,19 +510,28 @@ class Framing:
             start, end = window["start"], window["end"]
             self.hold_previous = False
             self.selection_onset = None
+            previous_deadline = self.supported_until
+            previous_corner = self.inset_corner
             choice = self.choose(window)
             waiting = self.selection_onset if choice[0] in ("detail", "split", "inset") else None
+            intervals = []
             if self.hold_previous:
                 old = self.previous
-                waiting = self.supported_until, (*old[:3], "holding through brief uncertainty", old[4] * .8)
+                deadline = min(previous_deadline, waiting[0]) if waiting else previous_deadline
+                intervals.append((deadline, (*old[:3], "holding through brief uncertainty", old[4] * .8),
+                                  previous_corner))
             if waiting is not None:
-                deadline, interim = waiting
+                intervals.append((*waiting, self.inset_corner))
+            selected_corner = self.inset_corner
+            for deadline, interim, corner in intervals:
                 boundary = min(end, math.ceil(deadline * fps - 1e-8) / fps)
                 if end - boundary < 1 / fps - 1e-8:
                     boundary = end
                 if boundary > start:
+                    self.inset_corner = corner
                     yield start, boundary, interim
                     start = boundary
+            self.inset_corner = selected_corner
             if start < end:
                 yield start, end, choice
 
@@ -657,6 +666,9 @@ class Framing:
         elif potential and (end - self.detail_candidate[1] >= self.hold or continuing):
             ident = potential
             if not continuing:
+                self.hold_previous = (self.previous is not None and
+                                      self.previous[0] in ("detail", "split", "inset") and
+                                      start < self.supported_until)
                 self.selection_onset = (self.detail_candidate[1] + self.hold,
                                      ("overview", area_ids, [wide], "waiting for sustained contact", .25))
             target, confidence = targets[ident], self.smoothed[ident]

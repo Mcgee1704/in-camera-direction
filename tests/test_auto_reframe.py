@@ -279,6 +279,21 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(film[-1]["start"], 118 / 24)
         self.assertEqual(film[4]["reframe"], film[5]["reframe"])
 
+    def test_two_worksites_have_same_frame_timing_across_observation_boundaries(self):
+        second = {**SCREW, "id": "second", "x": .75}
+        for intervals in ([(3, 6)], [(3, 4), (4, 6)]):
+            rows = [{**window(0, [TABLE, SCREW]), "end": 3}]
+            rows.extend({**window(start, [TABLE, second]), "end": end} for start, end in intervals)
+            for hold in (1.5, .5):
+                with self.subTest(intervals=intervals, hold=hold):
+                    film = plan_segments(rows, hold=hold, margin=.12, size=(640, 360), fps=24)
+                    regions = [s["framing_diagnostics"]["target_regions"][0]
+                               for s in film for _ in range(round(24 * s["start"]), round(24 * s["end"]))]
+                    arrival = round(24 * (3 + hold))
+                    release = min(94, arrival)
+                    self.assertEqual(regions[72:], ["screw"] * (release - 72) +
+                                     ["table"] * (arrival - release) + ["second"] * (144 - arrival))
+
     def test_occluded_table_keeps_last_reliable_overview_until_motion_or_expiry(self):
         bench = {**TABLE, "tile": 1}
         unreliable = {**bench, "tile": 2, "visibility": .1}
