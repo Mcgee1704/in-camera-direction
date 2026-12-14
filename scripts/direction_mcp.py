@@ -51,6 +51,14 @@ def run_edit(*arguments: str, input_text: str | None = None) -> str:
     return result.stdout.strip().splitlines()[-1]
 
 
+VOICE_HANDOFF = (
+    "If a transcript is approved for this assistant, use get_revision_transcript to match it "
+    "to the recording on the editing computer. For an audio-capable assistant authorized to "
+    "receive the recording, use get_revision_audio. If neither is available, ask the creator "
+    "for the change in writing. Inspect get_revision_context and submit the changes with revise_cut."
+)
+
+
 @server.prompt()
 def direction_editor() -> str:
     """Load the portable editor role and skill for this session."""
@@ -59,9 +67,8 @@ def direction_editor() -> str:
     sections = [role, skill]
     if local_ai_disabled():
         sections.insert(0, "Local AI is disabled on this editing computer. "
-                        "Use the authorized assistant for interpretation. For a spoken revision, "
-                        "retrieve the approved request with get_revision_audio, inspect get_revision_context "
-                        "and submit decisions with revise_cut. For 360 footage, inspect get_panorama_sample "
+                        "Use the authorized assistant for interpretation. "
+                        f"{VOICE_HANDOFF} For 360 footage, inspect get_panorama_sample "
                         "and pass your observations or editorial_plan to first_cut. "
                         "Python and FFmpeg can inventory, render and verify here.")
     return "\n\n".join(sections)
@@ -701,8 +708,7 @@ def revise_cut_from_voice(base: str, request_audio: str, output: str, local_mode
                           language: str | None = None, speech_model: str = "small") -> str:
     """Transcribe a recorded change request and render its revision into a fresh server workspace."""
     if local_ai_disabled():
-        raise ValueError("Local AI is disabled. Use get_revision_audio and get_revision_context, "
-                         "then submit the assistant’s decisions with revise_cut.")
+        raise ValueError(f"Local AI is disabled. {VOICE_HANDOFF}")
     provider = os.environ.get("IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER")
     if not provider or not Path(provider).is_absolute() or not Path(provider).is_file():
         raise ValueError("Configure IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER with the absolute path "

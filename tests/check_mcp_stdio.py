@@ -51,7 +51,9 @@ async def check():
                 "local_model": "local:small", "output": str(voice_output),
             })
             assert blocked_voice.isError and not voice_output.exists()
-            assert "get_revision_audio" in blocked_voice.content[0].text and "Local AI is disabled" in blocked_voice.content[0].text
+            for route in ("Local AI is disabled", "get_revision_transcript", "get_revision_audio",
+                          "in writing", "get_revision_context", "revise_cut"):
+                assert route in blocked_voice.content[0].text
             blocked = await client.call_tool("first_cut", {"source": str(root / "absent"),
                 "vision_model": "test", "output": str(root / "blocked")})
             assert blocked.isError and "Local AI is disabled" in blocked.content[0].text
