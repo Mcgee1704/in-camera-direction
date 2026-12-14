@@ -189,4 +189,6 @@ observation workflow; the two resolutions do not establish a general threshold.
 
 ## Preserving an interview answer after a shorter question slate
 
+From a repository checkout, follow the download instructions in `examples/interview/README.md`. Run `uv run examples/interview/replay.py PATH_TO_NASA_WEBM work/interview` to recreate the first cut and both revisions. The example verifies the source digest before rendering and uses the archived voice decision.
+
 In the NASA Goddard interview with Hannah Wakeford, a synthesized German revision request called for exactly four seconds of the question slate followed by the complete original shot of her laughter and answer. At 24 fps the answer starts at frame 117 in the first export and frame 96 in the spoken revision. Run `review-cuts FIRST.mp4 REVISION.mp4 --protect-frames 0 0 96 --protect-frames 117 96 722 --output review` on these exports. Both ranges matched in decoded picture and relative timing. Across the complete answer, the aligned 1,444,000 stereo sample pairs had a waveform correlation above 0.99997 on each channel. This measurement covers the transition into the answer as well as the dialogue. [NASA source interview](https://svs.gsfc.nasa.gov/12514/)

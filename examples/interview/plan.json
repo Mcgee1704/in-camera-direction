@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "summary": "Frage als lesbare Tafel, dann die vollständige Reaktion und Antwort von Hannah Wakeford.",
+  "choices": [
+    {
+      "file": "Interview.mkv",
+      "start": 1.5,
+      "end": 6.375,
+      "reason": "Die eingeblendete Frage gibt der ersten Reaktion ihren Bezug."
+    },
+    {
+      "file": "Interview.mkv",
+      "start": 6.416666667,
+      "end": 36.5,
+      "reason": "Gesicht, Lachen und die vollständige gesprochene Antwort bis zur Pause nach dem letzten Satz."
+    }
+  ]
+}

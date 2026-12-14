@@ -1,0 +1,15 @@
+{
+  "audio_sha256": "b49eae54760505516924944e723fc78c350096d86963d3b00d98fb83851728ba",
+  "parent_timeline_sha256": "40d9c08b94305bc45e43c88c4d011ea2dad783bebe46ab2db8cd72930f75361e",
+  "parent_settings_sha256": "27ca75b091f3ec8180b040fba00057791b8dfd115b7bba34492b984f1de25005",
+  "request": "Zeige die Fragetafel genau vier Sekunden lang. Lass danach die ganze Einstellung mit dem Lachen und der Antwort so, wie sie ist.",
+  "segments": [
+    {
+      "from": 0,
+      "end": 5.5
+    },
+    {
+      "from": 1
+    }
+  ]
+}
