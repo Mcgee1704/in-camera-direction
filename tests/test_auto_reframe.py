@@ -253,6 +253,17 @@ class ChoiceTests(unittest.TestCase):
         recovered = plan(initial + [observed(3, 3.5, away), observed(3.5, 4, working)])
         self.assertTrue(all(s["framing_diagnostics"]["layout"] == "detail" for s in recovered if s["start"] >= 3))
 
+    def test_motion_under_gaze_cannot_establish_or_renew_worksite_contact(self):
+        moving = target("driver", tool_motion=1)
+        working = {**moving, "contact": 1}
+        sequence = [moving] * 4 + [working] * 3 + [moving] * 3
+        shots = plan([window(i, [TABLE, item], gaze={"head": [0, 0, 1]})
+                      for i, item in enumerate(sequence)])
+        details = [shot for shot in shots if shot["framing_diagnostics"]["layout"] == "detail"]
+        self.assertEqual(details[0]["start"], 5.5)
+        self.assertAlmostEqual(details[-1]["end"], 7.9)
+        self.assertEqual(shots[-1]["framing_diagnostics"]["reason"], "no observed contact with a visible worksite")
+
     def test_same_worksite_resumes_during_hold_before_prolonged_occlusion(self):
         rows = [window(0, [TABLE, SCREW]), window(1, [TABLE, SCREW]),
                 window(2, [TABLE, SCREW]), {**window(3, [TABLE]), "end": 3.5},

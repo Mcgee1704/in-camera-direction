@@ -606,8 +606,9 @@ class Framing:
 
         # Contact and tool motion can sustain an otherwise convincing but unattended site.
         # A Gaussian fit below exp(-3²/2) rules it out across all sampled rays and depths.
-        work_candidates = [ident for ident in selectable
-                           if not (window.get("gaze") and targets[ident]["contact"] > 0
+        contact_sites = [ident for ident in selectable if targets[ident]["contact"] > 0]
+        work_candidates = [ident for ident in contact_sites
+                           if not (window.get("gaze")
                                    and targets[ident]["gaze_bounds"][1] < math.exp(-4.5))]
         best = sorted(work_candidates, key=lambda ident: self.smoothed[ident], reverse=True)
         if self.lock:
@@ -649,8 +650,10 @@ class Framing:
         else:
             if self.previous and self.previous[0] in ("detail", "split", "inset") and start < self.supported_until:
                 self.hold_previous = True
-            if not best and selectable:
+            if not best and contact_sites:
                 reason = "gaze points away from visible contact sites"
+            elif not best and selectable:
+                reason = "no observed contact with a visible worksite"
             elif not best:
                 reason = "no sufficiently visible object or label"
             elif not supported:
