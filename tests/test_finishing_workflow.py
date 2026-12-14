@@ -32,7 +32,7 @@ class FinishingWorkflowTests(unittest.TestCase):
             shot = {"clip": "take", "start": .125, "end": 1.875, "audio": {"highpass_hz": 100}}
             shots = [dict(shot, end=.563), dict(shot, start=.563, end=1.177,
                      effects=[{"type": "crop", "zoom": 1.15}]), dict(shot, start=1.177)]
-            for protected in (False, True):
+            for protected, fade in ((False, False), (True, False), (True, True)):
                 clip = {"file": source.name}
                 if protected:
                     clip["mute"] = [[.52, .64]]
@@ -40,14 +40,17 @@ class FinishingWorkflowTests(unittest.TestCase):
                 for version, sequence in enumerate(([shot], shots)):
                     plan = {"version": 1, "delivery": {"output_size": [96, 64], "fps": 24},
                             "clips": {"take": clip}, "segments": sequence}
+                    if fade:
+                        plan["segments"] = [*sequence, dict(shot, start=.25, end=.5)]
+                        plan["audio_joins"] = [{"after_segment": len(sequence) - 1, "fade": .06}]
                     path = root / "plan.json"
                     path.write_text(json.dumps(plan))
-                    output = root / f"{protected}-{version}.mp4"
+                    output = root / f"{protected}-{fade}-{version}.mp4"
                     subprocess.run([sys.executable, CLI, "render", path, "--output", output],
                                    check=True, capture_output=True)
                     hashes.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", output,
                                   "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "hash", "-"]))
-                self.assertEqual(hashes[0], hashes[1], f"protected={protected}")
+                self.assertEqual(hashes[0], hashes[1], f"protected={protected}, fade={fade}")
 
     def test_repairs_direction_audio_and_applies_picture_effect_without_shortening(self):
         with tempfile.TemporaryDirectory() as directory:

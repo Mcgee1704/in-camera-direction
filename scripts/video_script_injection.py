@@ -618,22 +618,26 @@ def source_audio_trim(start):
     return f"aresample={SAMPLE_RATE}:first_pts=0,atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
 
 
-def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, align=False):
+def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, joins, align=False):
     """Keep the same audio decoder and filters running through picture-only cuts."""
     groups = []
+    fades = {entry["after_segment"]: entry["fade"] for entry in joins if entry["fade"]}
     for index, (clip_id, _, start, _, _, has_audio, _, _, sound, _) in enumerate(jobs):
-        if (index and has_audio and jobs[index - 1][0] == clip_id
+        if (index and index - 1 not in fades and has_audio and jobs[index - 1][0] == clip_id
                 and jobs[index - 1][3] == start and jobs[index - 1][8] == sound):
             groups[-1].append(index)
         else:
             groups.append([index])
-    if len(groups) == len(jobs) and not align:
+    if len(groups) == len(jobs) and not align and not joins:
         return None
 
-    audio_sources, durations = [], []
+    segments = validate_audio_joins(lengths, joins)
+    audio_sources, durations, grouped_joins = [], [], []
     for group in groups:
         first, last = group[0], group[-1]
-        duration = sum(lengths[index] for index in group)
+        duration = sum(segments[index].frames for index in group) / SAMPLE_RATE
+        if last in fades:
+            grouped_joins.append({"after_segment": len(durations), "fade": fades[last]})
         if first == last:
             audio_sources.append(pieces[first])
         else:
@@ -656,7 +660,7 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *,
             audio_sources.append(audio)
         durations.append(duration)
     joined = folder / "continuous-camera-audio.wav"
-    join_audio(audio_sources, durations, [], joined, storage=storage)
+    join_audio(audio_sources, durations, grouped_joins, joined, storage=storage)
     return joined
 
 
@@ -803,18 +807,12 @@ def render(args):
                 lengths = durations if (joins or planned_fps or fractional_splits) else planned_lengths
                 audio_lengths = [timing.audio_seconds if timing else length
                                  for timing, length in zip(frame_ranges, lengths)]
-            if joins:
-                joined = folder / "joined.wav"
-                join_audio(pieces, audio_lengths, joins, joined, storage=storage)
-                entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
-                mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
-            elif planned_size or fractional_splits:
                 continuous = continuous_camera_audio(
                     jobs, pieces, audio_lengths, repaired, folder, storage,
-                    video_starts=video_starts, align=bool(delivery) or fractional_splits)
+                    video_starts=video_starts, joins=joins, align=bool(delivery) or fractional_splits)
                 if continuous is not None:
                     mux += ["-i", continuous, "-map", "0:v:0", "-map", "1:a:0"]
-            if not joins and (planned_fps or fractional_splits):
+            if joins or planned_fps or fractional_splits:
                 entries = [f"{entry}\nduration {duration:.9f}"
                            for entry, duration in zip(entries, durations)]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
