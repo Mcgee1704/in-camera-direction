@@ -311,6 +311,19 @@ class ChoiceTests(unittest.TestCase):
                                           size=(1920, 1080)))
         self.assertEqual(entries[-1]["layout"], "detail")
 
+    def test_depth_uncertainty_holds_briefly_and_requires_new_stable_contact(self):
+        gaze = {"origin": [1, 0, 0], "head": [-1, 0, .5]}
+        def observe(start, end, depth):
+            site = {**SCREW, "y": .5, "depth": depth}
+            return {**window(start, [TABLE, site], gaze=gaze), "end": end}
+        stable, uncertain = [.5, .55], [.5, 1.5]
+        rows = [observe(0, 3, stable), observe(3, 5, uncertain), observe(5, 8, stable)]
+        shots = plan_segments(rows, hold=1.5, margin=.12, sigma=12, size=(640, 360), fps=24)
+        self.assertEqual([(s["start"], s["framing_diagnostics"]["layout"]) for s in shots],
+                         [(0, "overview"), (1.5, "detail"), (3, "detail"), (94 / 24, "overview"),
+                          (5, "overview"), (6.5, "detail")])
+        self.assertEqual(shots[1]["reframe"], shots[2]["reframe"])
+
     def test_height_and_forward_motion_respect_camera_rotation_and_restore_base_view(self):
         workspace = {**TABLE, "span": 26}
         rows = [window(0, [workspace]), window(1, [workspace], height="high"),

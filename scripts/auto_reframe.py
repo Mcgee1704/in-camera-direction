@@ -629,6 +629,20 @@ class Framing:
         supported = bool(best) and self.smoothed[best[0]] >= .38
         potential = best[0] if supported and (len(best) == 1 or
                      self.smoothed[best[0]] - self.smoothed[best[1]] >= self.margin) else None
+        # Only depth-stable contact contributes time toward a new close-up.
+        depth_ambiguous = False
+        if potential is not None and not self.lock:
+            def depth_score(candidate, bound):
+                observed = targets[candidate]
+                return self.smoothed[candidate] + .24 * observed["visibility"] * (
+                    observed["gaze_bounds"][bound] - observed["gaze"])
+
+            lowest = depth_score(potential, 0)
+            bounds = targets[potential]["gaze_bounds"]
+            depth_ambiguous = bounds[1] - bounds[0] > .45 or any(
+                depth_score(candidate, 1) > lowest for candidate in best if candidate != potential)
+            if depth_ambiguous:
+                potential = None
         prior, since = self.detail_candidate
         self.detail_candidate = potential, since if prior == potential else start
         continuing = (potential is not None and start < self.supported_until and self.previous
@@ -650,6 +664,11 @@ class Framing:
         else:
             if self.previous and self.previous[0] in ("detail", "split", "inset") and start < self.supported_until:
                 self.hold_previous = True
+            if depth_ambiguous:
+                leading = best[0]
+                return ("overview", area_ids or [leading],
+                        [wide if area else view(targets[leading], wide=True, aspect=self.aspect)],
+                        "depth changes gaze agreement", .35)
             if not best and contact_sites:
                 reason = "gaze points away from visible contact sites"
             elif not best and selectable:
@@ -663,17 +682,6 @@ class Framing:
             else:
                 reason = "leading target has not held long enough"
             return "overview", area_ids, [wide], reason, .25
-        def depth_score(candidate, bound):
-            observed = targets[candidate]
-            return self.smoothed[candidate] + .24 * observed["visibility"] * (
-                observed["gaze_bounds"][bound] - observed["gaze"])
-
-        if not self.lock and ident in targets:
-            lowest = depth_score(ident, 0)
-            can_change_target = any(depth_score(candidate, 1) > lowest
-                                    for candidate in best if candidate != ident)
-            if can_change_target or target["gaze_bounds"][1] - target["gaze_bounds"][0] > .45:
-                return "overview", area_ids or [ident], [wide if area else view(target, wide=True, aspect=self.aspect)], "depth changes gaze agreement", .35
         self.supported_until = end + .9
         if target["kind"] == "label":
             corner = window.get("inset_corner")
