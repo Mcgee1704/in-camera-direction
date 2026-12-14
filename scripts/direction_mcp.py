@@ -6,6 +6,7 @@
 
 from array import array
 import base64
+from contextlib import ExitStack
 import hashlib
 import io
 import json
@@ -23,15 +24,16 @@ from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from audio_comparison import compare_audio_protection as compare_protection
 from auto_reframe import TILE_FOV, TILE_YAWS, tile_sheet_filters
+from cut_review import compare_picture_frames
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
 from edit_timeline import frame_sources
-from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
+from first_cut import merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
-from source_evidence import NATIVE_360_EXTENSIONS, probe_media, read_source_transcript, sample_jpeg
-from video_script_injection import timed_words, tokens, word_entries
+from source_evidence import NATIVE_360_EXTENSIONS, file_sha256, probe_media, sample_jpeg
+from video_script_injection import find_preview_phrase, preview_transcripts, reviewed_preview, word_entries
 from sphere_reframe import compile_reframe
 
 
@@ -50,6 +52,14 @@ def run_edit(*arguments: str, input_text: str | None = None) -> str:
     return result.stdout.strip().splitlines()[-1]
 
 
+VOICE_HANDOFF = (
+    "If a transcript is approved for this assistant, use get_revision_transcript to match it "
+    "to the recording on the editing computer. For an audio-capable assistant authorized to "
+    "receive the recording, use get_revision_audio. If neither is available, ask the creator "
+    "for the change in writing. Inspect get_revision_context and submit the changes with revise_cut."
+)
+
+
 @server.prompt()
 def direction_editor() -> str:
     """Load the portable editor role and skill for this session."""
@@ -58,9 +68,8 @@ def direction_editor() -> str:
     sections = [role, skill]
     if local_ai_disabled():
         sections.insert(0, "Local AI is disabled on this editing computer. "
-                        "Use the authorized assistant for interpretation. For a spoken revision, "
-                        "retrieve the approved request with get_revision_audio, inspect get_revision_context "
-                        "and submit decisions with revise_cut. For 360 footage, inspect get_panorama_sample "
+                        "Use the authorized assistant for interpretation. "
+                        f"{VOICE_HANDOFF} For 360 footage, inspect get_panorama_sample "
                         "and pass your observations or editorial_plan to first_cut. "
                         "Python and FFmpeg can inventory, render and verify here.")
     return "\n\n".join(sections)
@@ -70,6 +79,13 @@ def direction_editor() -> str:
 def inspect_footage(source: str, output: str) -> str:
     """Inventory a footage folder and sample frames. Return the inventory path in a fresh directory."""
     return run_edit("inspect", source, "--output", output, "--hash")
+
+
+@server.tool()
+def restore_sources(inventory: str, candidates: str, output: str) -> str:
+    """Copy SHA-256 matched originals from an approved search directory into a fresh media folder.
+    Place output at the original relative location expected by the transferred edit workspace."""
+    return run_edit("restore-sources", inventory, candidates, "--output", output)
 
 
 def inventory_sources(inventory):
@@ -365,18 +381,15 @@ def get_unused_takes(base: str) -> dict:
             "unused_takes": takes}
 
 
-def reviewed_preview(base: str):
-    workspace = Path(base)
-    review = json.loads((workspace / "review.json").read_bytes())
-    if review.get("status") != "preview_ready":
-        raise ValueError("Choose a verified preview workspace.")
-    if review.get("preview") not in ("preview.mp4", "film.mp4"):
-        raise ValueError("Choose a rendered preview or reviewed film.")
-    preview = workspace / review["preview"]
-    if preview.is_symlink() or not preview.is_file():
-        raise ValueError("The rendered preview must be present in its review workspace.")
-    timeline = json.loads((workspace / review["timeline"]).read_bytes())
-    return preview, timeline
+@server.tool()
+def compare_preview_frames(reference: str, candidate: str, reference_start: int,
+                           candidate_start: int, count: int) -> dict:
+    """Compare decoded pictures and relative timing in two reviewed films, starting at zero-based frames.
+    Returns only frame positions, counts and equality. A short read fails the comparison."""
+    first, _ = reviewed_preview(reference)
+    second, _ = reviewed_preview(candidate)
+    return compare_picture_frames(first, second, reference_start, candidate_start, count,
+                                  input_options=("-protocol_whitelist", "file", "-f", "mov"))
 
 
 @server.tool()
@@ -385,45 +398,7 @@ def compare_audio_protection(reference: str, candidate: str) -> dict:
     return compare_protection(Path(reference), Path(candidate))
 
 
-def preview_transcripts(workspace, timeline, review):
-    inventory = (workspace / review["inventory"]).resolve()
-    rows = {row["clip"]: row for row in load_json(inventory)["sources"]}
-    directory = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
-                 else inventory.parent.parent / "transcripts")
-    source_root = (workspace / review["source_root"]).resolve()
-    for clip in dict.fromkeys(s["clip"] for s in timeline["segments"] if s["audio"]["source"] == "original"):
-        path = directory / f"{clip}.json"
-        if path.parent != directory or path.is_symlink() or not path.is_file():
-            yield clip, None
-            continue
-        source, _ = check_source(rows[clip], source_root)
-        transcript = read_source_transcript(path, source, rows[clip].get("sha256"))
-        yield clip, transcript
-
-
-@server.tool()
-def find_preview_phrase(base: str, phrase: str) -> dict:
-    """Locate an approved exact phrase in the cut's original dialogue. Return times without transcript text."""
-    preview, timeline = reviewed_preview(base)
-    workspace = preview.parent
-    query = tokens(phrase)
-    if not query:
-        raise ValueError("Supply a phrase containing words.")
-    review = load_json(workspace / "review.json")
-    matches, missing, timing = {}, [], {}
-    for clip, transcript in preview_transcripts(workspace, timeline, review):
-        if transcript is None:
-            missing.append(clip)
-            continue
-        timing[clip] = word_timing_metadata(transcript)
-        words = list(timed_words(transcript))
-        labels = [word[0] for word in words]
-        matches[clip] = [(words[i][1], max(word[2] for word in words[i:i + len(query)]))
-                         for i, label in enumerate(labels) if label == query[0] and labels[i:i + len(query)] == query]
-    locations = locate_dialogue(timeline, matches)
-    for location in locations:
-        location.update(timing[location["clip"]])
-    return {"matches": locations, "missing_transcripts": missing}
+server.add_tool(find_preview_phrase)
 
 
 @server.tool()
@@ -563,6 +538,21 @@ def wav_content(samples: bytes, rate: int, channels: int) -> AudioContent:
                         data=base64.b64encode(buffer.getvalue()).decode("ascii"))
 
 
+@server.tool()
+def get_revision_transcript(request_audio: str, transcript: str) -> dict:
+    """Read an approved saved transcript after matching its audio_sha256 to the original recording."""
+    recording = Path(request_audio)
+    if not recording.is_file():
+        raise ValueError("Choose the original feedback recording.")
+    document = load_json(Path(transcript))
+    if not isinstance(document, dict) or not isinstance(document.get("text"), str) or not document["text"].strip():
+        raise ValueError("Expected a revision transcript with nonempty text.")
+    digest = file_sha256(recording)
+    if document.get("audio_sha256") != digest:
+        raise ValueError("The saved transcript does not match the feedback recording.")
+    return {"text": document["text"], "audio_sha256": digest}
+
+
 @server.tool(structured_output=False)
 def get_revision_audio(request_audio: str) -> AudioContent:
     """Return a creator-approved feedback recording (up to two minutes) for an audio-capable client."""
@@ -624,31 +614,19 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
     validate_direction_audio_review(plan,
                                     {clip: rows[clip]["duration_seconds"] for clip in plan["clips"]},
                                     {clip: bool(rows[clip]["audio"]) for clip in plan["clips"]})
-    destination.mkdir(parents=True, exist_ok=False)
-    edit = destination / "edit.json"
-    edit.write_text(json.dumps(plan, indent=2), encoding="utf-8")
-    movie = destination / "film.mp4"
-    run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
-    report = destination / "export-check.json"
-    size = "x".join(map(str, plan["delivery"]["output_size"]))
-    run_edit("verify-export", str(movie), *framing_check_flags(plan), "--relative-source", "--size", size, "--fps", str(timeline["fps"]),
-             "--duration", str(timeline["duration_seconds"]), "--output", str(report))
-    verification = json.loads(report.read_bytes())
-    # Keep a revision-ready workspace around the same media export.
-    (destination / "preview-plan.json").write_bytes(edit.read_bytes())
-    mapping = load_json(movie.with_suffix(".timeline.json"))
+    if destination.exists():
+        raise FileExistsError(f"Export folder already exists: {destination}")
     repairs = {clip: [{"start": r["start"], "end": r["end"], "reason": "ambience_replacement"}
                       for r in data.get("ambience", [])] for clip, data in plan["clips"].items()}
     inventory_path = (workspace / review["inventory"]).resolve()
     transcripts = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
                    else inventory_path.parent.parent / "transcripts")
-    final_review = {**review, "direction_audio_checked": True, "preview": movie.name,
-                    "timeline": movie.with_suffix(".timeline.json").name, "technical_review": report.name,
+    final_review = {**review, "direction_audio_checked": True, "preview": "film.mp4",
+                    "timeline": "film.timeline.json", "technical_review": "export-check.json",
                     "parent": os.path.relpath(workspace, destination),
                     "inventory": os.path.relpath(inventory_path, destination),
                     "source_root": os.path.relpath(source_root, destination),
                     "transcripts": os.path.relpath(transcripts, destination),
-                    "dialogue_review": review_dialogue_edges(mapping, transcripts, load_json),
                     "audio_withheld_in_preview": withheld_in_segments(repairs, plan["segments"])}
     for key in ("editorial_review", "request_transcript"):
         if key in review:
@@ -658,10 +636,39 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
                "parent_timeline_sha256": revision_context(workspace)["parent_timeline_sha256"],
                "segments": [{"from": i} for i in range(len(plan["segments"]))]}
     final_review["parent_fingerprints"] = {key: changes[key] for key in ("parent_timeline_sha256", "parent_preview_sha256")}
-    (destination / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
-    (destination / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
-    return {"movie": str(movie), "plan": str(edit), "timeline": str(movie.with_suffix(".timeline.json")),
-            "verification": str(report), "status": verification["status"], "warnings": verification["warnings"]}
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # Stage beside the destination so plan paths resolve the same way after publication.
+    with tempfile.TemporaryDirectory(prefix=".reviewed-cut-", dir=destination.parent) as directory:
+        staged = Path(directory)
+        edit = staged / "edit.json"
+        movie = staged / final_review["preview"]
+        report = staged / final_review["technical_review"]
+        mapping = staged / final_review["timeline"]
+        plan_bytes = json.dumps(plan, indent=2).encode("utf-8")
+        edit.write_bytes(plan_bytes)
+        run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
+        size = "x".join(map(str, plan["delivery"]["output_size"]))
+        run_edit("verify-export", str(movie), "--check-borders", "--relative-source",
+                 "--size", size, "--fps", str(timeline["fps"]),
+                 "--duration", str(timeline["duration_seconds"]), "--output", str(report))
+        verification = json.loads(report.read_bytes())
+        final_review["dialogue_review"] = review_dialogue_edges(load_json(mapping), transcripts, load_json)
+        (staged / "preview-plan.json").write_bytes(plan_bytes)
+        (staged / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
+        final_review["changes_sha256"] = file_sha256(staged / "changes.json")
+        (staged / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
+        destination.mkdir()
+        with ExitStack() as cleanup:
+            cleanup.callback(destination.rmdir)
+            for name in (edit.name, mapping.name, report.name, "preview-plan.json", "changes.json",
+                         movie.name, "review.json"):
+                published = destination / name
+                os.link(staged / name, published)
+                cleanup.callback(published.unlink)
+            cleanup.pop_all()
+    return {"movie": str(destination / movie.name), "plan": str(destination / edit.name),
+            "timeline": str(destination / mapping.name), "verification": str(destination / report.name),
+            "status": verification["status"], "warnings": verification["warnings"]}
 
 
 @server.tool()
@@ -669,8 +676,7 @@ def revise_cut_from_voice(base: str, request_audio: str, output: str, local_mode
                           language: str | None = None, speech_model: str = "small") -> str:
     """Transcribe a recorded change request and render its revision into a fresh server workspace."""
     if local_ai_disabled():
-        raise ValueError("Local AI is disabled. Use get_revision_audio and get_revision_context, "
-                         "then submit the assistant’s decisions with revise_cut.")
+        raise ValueError(f"Local AI is disabled. {VOICE_HANDOFF}")
     provider = os.environ.get("IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER")
     if not provider or not Path(provider).is_absolute() or not Path(provider).is_file():
         raise ValueError("Configure IN_CAMERA_DIRECTION_TRANSCRIBE_PROVIDER with the absolute path "

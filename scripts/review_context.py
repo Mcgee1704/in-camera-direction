@@ -90,7 +90,13 @@ def build_packet(inventory, clip_id, start, end, task, transcript=None):
     frames = selected_frames(clip["frames"], inventory.parent, start, end, cap)
     words, truncated = ([], False)
     if transcript is not None and character_limit:
-        words, truncated = selected_words(read_document(transcript), start, end, character_limit)
+        document = read_document(transcript)
+        if "source_hash" in document:
+            if not clip.get("sha256"):
+                raise ValueError("Inspect the footage with --hash to verify the transcript source.")
+            if document["source_hash"] != clip["sha256"]:
+                raise ValueError("The transcript source_hash does not match the selected inventory clip.")
+        words, truncated = selected_words(document, start, end, character_limit)
     # File names, private creation metadata and unrelated speech stay in the local inventory.
     fields = ("duration_seconds", "picture_start_seconds", "encoded_size", "average_frame_rate", "video_codec",
               "display_rotation_degrees", "projection_metadata", "color")

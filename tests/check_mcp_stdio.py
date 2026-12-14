@@ -51,7 +51,9 @@ async def check():
                 "local_model": "local:small", "output": str(voice_output),
             })
             assert blocked_voice.isError and not voice_output.exists()
-            assert "get_revision_audio" in blocked_voice.content[0].text and "Local AI is disabled" in blocked_voice.content[0].text
+            for route in ("Local AI is disabled", "get_revision_transcript", "get_revision_audio",
+                          "in writing", "get_revision_context", "revise_cut"):
+                assert route in blocked_voice.content[0].text
             blocked = await client.call_tool("first_cut", {"source": str(root / "absent"),
                 "vision_model": "test", "output": str(root / "blocked")})
             assert blocked.isError and "Local AI is disabled" in blocked.content[0].text
@@ -73,6 +75,27 @@ async def check():
             assert handoff["parent_preview_sha256"] == hashlib.sha256(raw_plan).hexdigest()
             assert handoff["segments"][0]["camera"] == {"layout": "single", "views": [
                 {"yaw": -130, "pitch": 0, "roll": 0, "hfov": 90, "keyframes": [{"time": .5, "hfov": 70}]}]}
+            camera_plan["segments"][0]["framing_diagnostics"] = {"reason": "sustained support for the selected target",
+                "target_regions": ["private filename"], "worksite_evidence": {
+                    "contact": 1, "target": "private filename", "visibility": "private filename",
+                    "gaze_fit_bounds": [0.8, 1]}}
+            (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
+            assert not result.isError and "private" not in result.content[0].text
+            shot, = json.loads(result.content[0].text)["segments"]
+            assert shot["camera_decision"] == {"reason": "sustained support for the selected target",
+                                               "contact": 1, "gaze_fit_bounds": [.8, 1]}
+            camera_plan["segments"][0]["framing_diagnostics"]["worksite_evidence"]["target"] = "other private object"
+            (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
+            assert not result.isError
+            shot, = json.loads(result.content[0].text)["segments"]
+            assert shot["camera_decision"] == {"reason": "sustained support for the selected target"}
+            camera_plan["segments"][0]["framing_diagnostics"]["reason"] = "private narrative"
+            (parent / "preview-plan.json").write_text(json.dumps(camera_plan))
+            result = await client.call_tool("get_revision_context", {"base": str(parent), "include_camera": True})
+            assert not result.isError and "private" not in result.content[0].text
+            assert "camera_decision" not in json.loads(result.content[0].text)["segments"][0]
             camera_plan["clips"] = {"private filename": {"ambience": [
                 {"start": .5, "end": 2, "donor_start": 9, "donor_gain_db": -6},
                 {"start": 5, "end": 6, "donor_start": 10}]}}
@@ -92,6 +115,12 @@ async def check():
             assert not reply.isError and block.type == "audio" and block.mimeType == "audio/wav"
             with wave.open(io.BytesIO(base64.b64decode(block.data)), "rb") as reader:
                 assert reader.getframerate() == 16000 and reader.readframes(reader.getnframes()) == samples
+            transcript = root / "feedback.json"
+            payload = {"text": "Keep the return shot.", "audio_sha256": hashlib.sha256(note.read_bytes()).hexdigest()}
+            transcript.write_text(json.dumps({**payload, "private_metadata": "withheld"}))
+            args = {"request_audio": str(note), "transcript": str(transcript)}
+            result = await client.call_tool("get_revision_transcript", args)
+            assert not result.isError and json.loads(result.content[0].text) == payload
             # A phone-style movie with a trailing index must support backward seeks.
             movie_note = root / "feedback.mov"
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
@@ -103,6 +132,8 @@ async def check():
             assert not reply.isError, reply.content
             with wave.open(io.BytesIO(base64.b64decode(reply.content[0].data))) as reader:
                 assert reader.readframes(reader.getnframes()) == samples
+            mismatch = await client.call_tool("get_revision_transcript", {**args, "request_audio": str(movie_note)})
+            assert mismatch.isError and payload["text"] not in mismatch.content[0].text
             fake_movie = root / "playlist.mp4"
             fake_movie.write_text("ffconcat version 1.0\nfile note.wav\n")
             rejected = await client.call_tool("get_revision_audio", {"request_audio": str(fake_movie)})
@@ -122,6 +153,21 @@ async def check():
                                                                   "output": str(root / "catalog-evidence")})
             assert not inspection.isError, inspection.content
             inventory = inspection.content[0].text
+            received = root / "received"
+            received.mkdir()
+            original = (footage / "demo.mp4").read_bytes()
+            renamed = received / "take.bin"
+            renamed.write_bytes(bytes(len(original)))
+            restored = root / "restored"
+            transfer = {"inventory": inventory, "candidates": str(received), "output": str(restored)}
+            rejected = await client.call_tool("restore_sources", transfer)
+            assert rejected.isError and not restored.exists()
+            message = rejected.content[0].text
+            assert "Inventory positions (starting at 1): 1" in message
+            assert "demo.mp4" not in message and "take.bin" not in message
+            renamed.write_bytes(original)
+            accepted = await client.call_tool("restore_sources", transfer)
+            assert not accepted.isError and (restored / "demo.mp4").read_bytes() == original
             result = await client.call_tool("get_source_catalog", {"inventory": inventory, "limit": 1})
             catalog = json.loads(result.content[0].text)
             source, = catalog["sources"]
@@ -223,13 +269,34 @@ async def check():
             handoff = json.loads(boundaries.content[0].text)
             assert handoff["direction_notes"] == {clip_id: [{"index": 0, "status": "closed", "start": .5, "end": .75}]}
             assert handoff["parent_preview_sha256"] == review_args["parent_preview_sha256"]
-            hidden = await client.call_tool("find_preview_phrase", {"base": str(sound_cut), "phrase": "editor-only"})
-            assert not hidden.isError and json.loads(hidden.content[0].text) == {"matches": [], "missing_transcripts": []}
+            cli = server.with_name("video_script_injection.py")
+            for phrase in ("Shown", "editor-only"):
+                result = await client.call_tool("find_preview_phrase", {"base": str(sound_cut), "phrase": phrase})
+                command = subprocess.check_output([sys.executable, "-S", cli, "find-preview-phrase", sound_cut, phrase])
+                found = json.loads(command)
+                assert not result.isError and found == json.loads(result.content[0].text)
+                if phrase == "editor-only":
+                    assert found == {"matches": [], "missing_transcripts": []}
             selection = {"mute": [[.5, .75]], "direction_review": {"approved": [[.25, .5], [.75, 1.25]]}}
             missing = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
             assert missing.isError and "full ambience replacement" in missing.content[0].text
             assert not sound_output.exists()
             selection["ambience"] = [{"start": .5, "end": .75, "donor_start": .8}]
+            preview_review = json.loads((sound_cut / "review.json").read_bytes())
+            parent_timeline = sound_cut / preview_review["timeline"]
+            original_timeline = parent_timeline.read_bytes()
+            wrong_duration = json.loads(original_timeline)
+            wrong_duration["duration_seconds"] += 1
+            parent_timeline.write_text(json.dumps(wrong_duration), encoding="utf-8")
+            try:
+                failed_check = await client.call_tool(
+                    "export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}},
+                )
+                assert failed_check.isError, failed_check.content
+                assert not sound_output.exists()
+                assert not list(root.glob(".reviewed-cut-*"))
+            finally:
+                parent_timeline.write_bytes(original_timeline)
             retried = await client.call_tool("export_reviewed_cut", {**review_args, "sound_reviews": {clip_id: selection}})
             assert not retried.isError and (sound_output / "film.mp4").is_file(), retried.content
             unchecked = await client.call_tool("get_reviewed_dialogue", {"base": str(sound_cut)})

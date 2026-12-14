@@ -69,6 +69,63 @@ REVISION_SCHEMA = {
 }
 
 
+# Imported camera plans can contain arbitrary editorial text and identifying region names.
+PUBLIC_CAMERA_REASONS = frozenset((
+    "waiting for sustained gesture", "waiting for sustained contact", "sustained support for the selected target",
+    "holding through brief uncertainty", "gaze points away from visible contact sites",
+    "no observed contact with a visible worksite",
+    "no sufficiently visible object or label", "insufficient support for the leading target",
+    "competing targets too close in score", "leading target has not held long enough",
+    "depth changes gaze agreement", "held pointing selection", "presented object",
+    "two pointed targets in explanation order", "sequential comparison", "explanation during work",
+    "visible sharp label with clear inset corner", "label unreadable or no clear inset area",
+    "holding through short interjection", "waiting for sustained visible speech", "shared interview view",
+    "fixed interview sides", "holding interview framing", "portrait interview opening",
+    "simultaneous interview reaction", "sustained visible speaker", "single interview participant in view", "requested field-of-view adjustment",
+    "requested revision", "inventory insertion, forward overview",
+))
+
+
+def camera_decision(segment):
+    diagnostics = segment.get("framing_diagnostics")
+    if not isinstance(diagnostics, dict):
+        return None
+    reason = diagnostics.get("reason")
+    if not isinstance(reason, str) or reason not in PUBLIC_CAMERA_REASONS:
+        return None
+    decision = {"reason": reason}
+    if reason == "requested field-of-view adjustment":
+        delta = diagnostics.get("hfov_delta")
+        if type(delta) in (int, float) and 0 < abs(delta) <= 112:
+            decision["hfov_delta"] = delta
+    evidence = diagnostics.get("worksite_evidence")
+    if isinstance(evidence, dict):
+        # Earlier plans could pair a pointed view with observations from another object.
+        # Wide views may legitimately explain a candidate which was considered and rejected.
+        regions = diagnostics.get("target_regions")
+        if (diagnostics.get("layout") != "overview"
+                and (not isinstance(regions, list) or evidence.get("target") not in regions)):
+            return decision
+        for key in ("contact", "visibility", "tool_motion", "point", "present"):
+            value = evidence.get(key)
+            if type(value) in (int, float) and 0 <= value <= 1:
+                decision[key] = value
+        competition = evidence.get("competition")
+        if isinstance(competition, dict):
+            end = competition.get("source_end_seconds")
+            lead = competition.get("score_lead")
+            required = competition.get("required_lead")
+            if (type(end) in (int, float) and math.isfinite(end) and end >= 0
+                    and all(type(n) in (int, float) and 0 <= n <= 1 for n in (lead, required))):
+                decision["competition"] = {"source_end_seconds": end, "score_lead": lead, "required_lead": required}
+        bounds = evidence.get("gaze_fit_bounds")
+        if (isinstance(bounds, list) and len(bounds) == 2
+                and all(type(value) in (int, float) for value in bounds)
+                and 0 <= bounds[0] <= bounds[1] <= 1):
+            decision["gaze_fit_bounds"] = bounds
+    return decision
+
+
 def camera_context(segment):
     """Expose only projection geometry, including inherited keyframe changes."""
     layout = segment.get("spherical_layout")
@@ -138,7 +195,10 @@ def parent_cut_context(base, review, timeline, shots):
     if parent == base.resolve():
         raise ValueError("The revision refers to itself as its parent.")
     parent_review, parent_timeline, parent_context = timeline_context(parent)
-    changes = json.loads((base / "changes.json").read_bytes())
+    raw_changes = (base / "changes.json").read_bytes()
+    if "changes_sha256" in review and hashlib.sha256(raw_changes).hexdigest() != review["changes_sha256"]:
+        raise ValueError("The recorded revision decisions have changed since export.")
+    changes = json.loads(raw_changes)
     recorded = review.get("parent_fingerprints", {})
     if "parent_preview_sha256" in recorded or "parent_preview_sha256" in changes:
         parent_context["parent_preview_sha256"] = hashlib.sha256((parent / "preview-plan.json").read_bytes()).hexdigest()
@@ -242,6 +302,9 @@ def revision_context(base, include_camera=False, include_sound=False, include_sy
                 camera = camera_context(segment)
                 if camera is not None:
                     shot["camera"] = camera
+                    decision = camera_decision(segment)
+                    if decision is not None:
+                        shot["camera_decision"] = decision
                     index = shot["from"]
                     if index and index - 1 not in transitions:
                         prior = shots[index - 1]
@@ -700,12 +763,11 @@ def apply_changes(base, changes, rows=None):
     result["segments"] = segments
     if "room_tone_gains" in changes:
         result["clips"] = revised_room_tone(base, segments, changes["room_tone_gains"])
-    if any(key in changes for key in join_fields):
-        result.update({key: changes[key] for key in join_fields if key in changes})
-        return result
-
     # A join belongs to the outgoing and incoming source edges, even if the pair moves.
     for key in join_fields:
+        if key in changes:
+            result[key] = changes[key]
+            continue
         if not base.get(key):
             continue
         by_edge = {join["after_segment"]: join for join in base[key]}
@@ -907,10 +969,13 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
                                             if clip in preview["clips"]]
     report["default_forward_overviews"] = sorted(set(report["default_forward_overviews"]) |
                                                 {c for c in inserted if rows[c].get("projection_metadata")})
-    report["warnings"] = [item for item in review["warnings"] if item["clip"] in preview["clips"]]
+    # A missing production cue belongs to the source recording, which a later cut may restore.
+    report["warnings"] = [item for item in review["warnings"]
+                          if item["clip"] in preview["clips"] or item["code"] == "expected_direction_not_found"]
     report["audio_withheld_in_preview"] = withheld_in_segments(
         restrictions, preview["segments"])
     save(output / "changes.json", changes)
+    report["changes_sha256"] = file_sha256(output / "changes.json")
     save(output / "review.json", report)
     print(output / "review.json")
 

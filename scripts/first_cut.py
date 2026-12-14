@@ -137,10 +137,6 @@ def stage_framing(args, rows, panorama_ids, supplied, workspace, transcripts, di
     return reframes, neutral
 
 
-def framing_check_flags(plan):
-    return ["--check-borders"] if any("reframe" in s or "spherical_layout" in s for s in plan["segments"]) else []
-
-
 def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transcripts, check_audio=False):
     preview_plan = workspace / "preview-plan.json"
     save(preview_plan, preview)
@@ -152,7 +148,7 @@ def render_preview(workspace, preview, dispatch, read, save, reserve_mib, transc
     mapping = read(timeline)
     duration = mapping["duration_seconds"]
     size = "x".join(map(str, preview["delivery"]["output_size"]))
-    dispatch("verify-export", output, *framing_check_flags(preview), "--relative-source", "--size", size, "--fps", preview["delivery"]["fps"],
+    dispatch("verify-export", output, "--check-borders", "--relative-source", "--size", size, "--fps", preview["delivery"]["fps"],
              "--duration", f"{duration:.6f}", "--output", report)
     return {"preview": output.name, "timeline": timeline.name, "technical_review": report.name,
             "transcripts": os.path.relpath(transcripts, workspace),
@@ -279,8 +275,8 @@ def first_cut(args, dispatch, read, save, check_source):
         save(evidence / "omitted-source-plans.json", omitted_sources)
     if editorial:
         save(workspace / "editorial.json", editorial)
-    for clip_id in sorted(expected_direction.keys() & edit["clips"].keys()):
-        found = sum(note["status"] != "missing_open" for note in edit["clips"][clip_id]["direction_notes"])
+    for clip_id in sorted(expected_direction.keys() & draft_clips.keys()):
+        found = sum(note["status"] != "missing_open" for note in draft_clips[clip_id]["direction_notes"])
         if found < expected_direction[clip_id]:
             warning = {"clip": clip_id, "code": "expected_direction_not_found"}
             if expected_direction[clip_id] > 1:

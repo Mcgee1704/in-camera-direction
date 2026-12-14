@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_evidence, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
+from scripts.revise_cut import camera_decision
 
 
 def target(ident, kind="object", **updates):
@@ -237,6 +238,37 @@ class ChoiceTests(unittest.TestCase):
         chosen = decisions(plan([window(i, [TABLE, site], gaze=away) for i in range(4)]))
         self.assertEqual(chosen[-1]["layout"], "overview")
 
+    def test_brief_contrary_gaze_holds_detail_without_renewing_contact_support(self):
+        site = target("screw", contact=1, tool_motion=1, depth=[1, 1.5])
+        def observed(start, end, head):
+            return {**window(start, [TABLE, site], gaze={"head": head}), "end": end}
+        working, away = [0, 0, 1], [1, 0, 0]
+        initial = [observed(i, i + 1, working) for i in range(3)]
+        sustained = plan(initial + [observed(3, 5, away)])
+        self.assertEqual(sustained[-2]["framing_diagnostics"]["layout"], "detail")
+        self.assertAlmostEqual(sustained[-2]["end"], 3.9)
+        self.assertEqual(sustained[-1]["framing_diagnostics"]["layout"], "overview")
+        trace = sustained[-1]["framing_diagnostics"]["worksite_evidence"]
+        self.assertEqual(trace["target"], "screw")
+        self.assertLess(trace["gaze_fit_bounds"][1], .012)
+        recovered = plan(initial + [observed(3, 3.5, away), observed(3.5, 4, working)])
+        self.assertTrue(all(s["framing_diagnostics"]["layout"] == "detail" for s in recovered if s["start"] >= 3))
+
+    def test_motion_under_gaze_cannot_establish_or_renew_worksite_contact(self):
+        moving = target("driver", tool_motion=1)
+        working = {**moving, "contact": 1}
+        sequence = [moving] * 4 + [working] * 3 + [moving] * 3
+        shots = plan([window(i, [TABLE, item], gaze={"head": [0, 0, 1]})
+                      for i, item in enumerate(sequence)])
+        details = [shot for shot in shots if shot["framing_diagnostics"]["layout"] == "detail"]
+        self.assertEqual(details[0]["start"], 5.5)
+        self.assertAlmostEqual(details[-1]["end"], 7.9)
+        self.assertEqual(shots[-1]["framing_diagnostics"]["reason"], "no observed contact with a visible worksite")
+        decision = camera_decision(shots[-1])
+        self.assertEqual(decision["reason"], shots[-1]["framing_diagnostics"]["reason"])
+        self.assertEqual(decision["contact"], 0)
+        self.assertNotIn("target", decision)
+
     def test_same_worksite_resumes_during_hold_before_prolonged_occlusion(self):
         rows = [window(0, [TABLE, SCREW]), window(1, [TABLE, SCREW]),
                 window(2, [TABLE, SCREW]), {**window(3, [TABLE]), "end": 3.5},
@@ -246,6 +278,21 @@ class ChoiceTests(unittest.TestCase):
                          ["overview", "overview", "detail", "detail", "detail", "detail", "detail", "overview"])
         self.assertEqual(film[-1]["start"], 118 / 24)
         self.assertEqual(film[4]["reframe"], film[5]["reframe"])
+
+    def test_two_worksites_have_same_frame_timing_across_observation_boundaries(self):
+        second = {**SCREW, "id": "second", "x": .75}
+        for intervals in ([(3, 6)], [(3, 4), (4, 6)]):
+            rows = [{**window(0, [TABLE, SCREW]), "end": 3}]
+            rows.extend({**window(start, [TABLE, second]), "end": end} for start, end in intervals)
+            for hold in (1.5, .5):
+                with self.subTest(intervals=intervals, hold=hold):
+                    film = plan_segments(rows, hold=hold, margin=.12, size=(640, 360), fps=24)
+                    regions = [s["framing_diagnostics"]["target_regions"][0]
+                               for s in film for _ in range(round(24 * s["start"]), round(24 * s["end"]))]
+                    arrival = round(24 * (3 + hold))
+                    release = min(94, arrival)
+                    self.assertEqual(regions[72:], ["screw"] * (release - 72) +
+                                     ["table"] * (arrival - release) + ["second"] * (144 - arrival))
 
     def test_occluded_table_keeps_last_reliable_overview_until_motion_or_expiry(self):
         bench = {**TABLE, "tile": 1}
@@ -278,6 +325,19 @@ class ChoiceTests(unittest.TestCase):
         entries = decisions(plan_segments(rows, hold=1.5, margin=.12, sigma=12,
                                           size=(1920, 1080)))
         self.assertEqual(entries[-1]["layout"], "detail")
+
+    def test_depth_uncertainty_holds_briefly_and_requires_new_stable_contact(self):
+        gaze = {"origin": [1, 0, 0], "head": [-1, 0, .5]}
+        def observe(start, end, depth):
+            site = {**SCREW, "y": .5, "depth": depth}
+            return {**window(start, [TABLE, site], gaze=gaze), "end": end}
+        stable, uncertain = [.5, .55], [.5, 1.5]
+        rows = [observe(0, 3, stable), observe(3, 5, uncertain), observe(5, 8, stable)]
+        shots = plan_segments(rows, hold=1.5, margin=.12, sigma=12, size=(640, 360), fps=24)
+        self.assertEqual([(s["start"], s["framing_diagnostics"]["layout"]) for s in shots],
+                         [(0, "overview"), (1.5, "detail"), (3, "detail"), (94 / 24, "overview"),
+                          (5, "overview"), (6.5, "detail")])
+        self.assertEqual(shots[1]["reframe"], shots[2]["reframe"])
 
     def test_height_and_forward_motion_respect_camera_rotation_and_restore_base_view(self):
         workspace = {**TABLE, "span": 26}

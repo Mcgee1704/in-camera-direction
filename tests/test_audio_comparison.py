@@ -29,6 +29,26 @@ def workspace(root, name, clip, shots, digest="a" * 64, **decisions):
 
 
 class ProtectionComparisonTests(unittest.TestCase):
+    def test_returning_outtake_checks_the_original_catalogued_mute(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            old = workspace(root, "first", "opening", [(0, 3)])
+            digest = "b" * 64
+            inventory = old / "inventory.json"
+            document = json.loads(inventory.read_bytes())
+            document["sources"].append({**document["sources"][0], "clip": "outtake", "sha256": digest})
+            inventory.write_text(json.dumps(document))
+            catalog = old / "omitted-source-plans.json"
+            catalog.write_text(json.dumps({"outtake": {"source_hash": digest, "mute": [[1, 2]]}}))
+            child = workspace(root, "revision", "renamed", [(0.5, 2.5)], digest=digest)
+            result = compare_audio_protection(old, child)
+            self.assertEqual(result["unmatched_candidate_segments"], [])
+            warning, = result["potential_exposures"]
+            self.assertEqual(warning["film_samples"], [24000, 72000])
+            catalog.write_text(json.dumps({"outtake": {"source_hash": "c" * 64, "mute": [[1, 2]]}}))
+            with self.assertRaisesRegex(ValueError, "source inventory"):
+                compare_audio_protection(old, child)
+
     def test_repeated_shots_expose_donor_audio_and_its_fade_but_hide_core(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -19,6 +19,8 @@ Project discovery of the packaged skill was verified with Codex CLI 0.174.0, Cla
 
 To test the packaged integration with an installed Claude Code client, run `uv run --with 'mcp>=1.12,<2' python tests/check_claude_client.py` from the repository. The check uses a temporary project and user configuration. It verifies skill and agent discovery and asks the client which editing tools it received over MCP. It finishes before submitting a provider request.
 
+For Gemini CLI, run `uv run --with 'mcp>=1.12,<2' python tests/check_gemini_client.py`. Use `--gemini /absolute/path/to/gemini` if needed. In a temporary project, the check installs the ZIP, verifies that Gemini enabled its project skill, and connects to the packaged MCP server over stdio. This exercises the client integration without sending footage or an editing prompt.
+
 To check an actual provider's editing decision, run `python tests/check_external_editor.py` from the repository. Give the printed two-shot brief to the selected hosted editor and save its raw JSON answer as `reply.json`. Run `python tests/check_external_editor.py reply.json` on the rendering machine. It generates synthetic pictures and tones, binds the reply to the parent cut, then compares source timing, all decoded pictures and both films’ decoded sound against a reference edit. Only the brief needs to leave the rendering machine. Keep the provider identity and raw answer with the result. A manually corrected answer is an assisted run.
 
 ### Tested handoff to Gemini in a browser
@@ -27,7 +29,7 @@ On 5 December 2026, Gemini received the two-shot brief above in a browser chat. 
 
 A second run used an illustrated German park vlog. The browser received the two shots’ source intervals, timed words and the archived transcription of a separate spoken revision request. Gemini chose source frame 76 as the new opening and retained the full return shot. The rendering assistant attached the parent fingerprints and rendered the returned edit. The 126-frame revision matched the reference MP4 byte for byte. The source videos and audio stayed on the rendering machine. This exercise tested a planning handoff through chat; native skill loading in the web client requires a separate check.
 
-Render in an execution workspace where the footage is available and Python 3.11, FFmpeg and ffprobe can run. When a host only offers media interpretation and file generation, use the [editorial handoff](agent-handoff.md#hand-off-from-planning-only-environments) and render in a compatible workspace. Keep source media separate from the skill installation package.
+Render in an execution workspace with the footage, Python 3.11 or newer, FFmpeg with the `libx264` encoder, and ffprobe. For stitched 360° footage, FFmpeg also needs the `v360` filter. When a host only offers media interpretation and file generation, use the [editorial handoff](agent-handoff.md#hand-off-from-planning-only-environments) and render in a compatible workspace. Keep source media separate from the skill installation package.
 
 ## Editing agent and MCP tools
 

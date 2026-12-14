@@ -16,8 +16,11 @@ class DialogueEdgesTests(unittest.TestCase):
         timeline = {"audio_sample_rate": 48000, "segments": [
             shot(4, 5, 0), shot(5, 6, 1), shot(4, 6, 2, mute_source_ranges=[[4.9, 5.1]]),
             shot(4, 6, 4, ambience_source_ranges=[[5, 5.25]]), shot(4, 6, 6)]}
-        results = locate_dialogue(timeline, {"a": [(4.75, 5.25)]})
+        results = locate_dialogue(timeline, {"a": [(4.75, 5.25)]}, include_segments=True)
         self.assertEqual([item["film_seconds"] for item in results], [[.75, 1.25], [6.75, 7.25]])
+        self.assertEqual([item["segment_indices"] for item in results], [[0, 1], [4]])
+        edges = locate_dialogue(timeline, {"a": [(4.75, 5), (5, 5.25)]}, include_segments=True)
+        self.assertEqual([item["segment_indices"] for item in edges[:2]], [[0], [1]])
 
     def test_ellipsis_before_omitted_reply_is_an_editorial_cue(self):
         audio = {"source": "original", "mute_source_ranges": [], "ambience_source_ranges": []}

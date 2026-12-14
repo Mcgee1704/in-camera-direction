@@ -510,19 +510,28 @@ class Framing:
             start, end = window["start"], window["end"]
             self.hold_previous = False
             self.selection_onset = None
+            previous_deadline = self.supported_until
+            previous_corner = self.inset_corner
             choice = self.choose(window)
             waiting = self.selection_onset if choice[0] in ("detail", "split", "inset") else None
+            intervals = []
             if self.hold_previous:
                 old = self.previous
-                waiting = self.supported_until, (*old[:3], "holding through brief uncertainty", old[4] * .8)
+                deadline = min(previous_deadline, waiting[0]) if waiting else previous_deadline
+                intervals.append((deadline, (*old[:3], "holding through brief uncertainty", old[4] * .8),
+                                  previous_corner))
             if waiting is not None:
-                deadline, interim = waiting
+                intervals.append((*waiting, self.inset_corner))
+            selected_corner = self.inset_corner
+            for deadline, interim, corner in intervals:
                 boundary = min(end, math.ceil(deadline * fps - 1e-8) / fps)
                 if end - boundary < 1 / fps - 1e-8:
                     boundary = end
                 if boundary > start:
+                    self.inset_corner = corner
                     yield start, boundary, interim
                     start = boundary
+            self.inset_corner = selected_corner
             if start < end:
                 yield start, end, choice
 
@@ -604,10 +613,22 @@ class Framing:
         if interview:
             return interview
 
-        best = sorted(selectable, key=lambda ident: self.smoothed[ident], reverse=True)
-        if best and window.get("gaze"):
-            leading = targets[best[0]]
-            self.worksite_evidence = {"target": best[0], "contact": leading["contact"],
+        # Contact and tool motion can sustain an otherwise convincing but unattended site.
+        # A Gaussian fit below exp(-3²/2) rules it out across all sampled rays and depths.
+        contact_sites = [ident for ident in selectable if targets[ident]["contact"] > 0]
+        work_candidates = [ident for ident in contact_sites
+                           if not (window.get("gaze")
+                                   and targets[ident]["gaze_bounds"][1] < math.exp(-4.5))]
+        best = sorted(work_candidates, key=lambda ident: self.smoothed[ident], reverse=True)
+        if self.lock:
+            evidence_id = self.lock[0]
+        elif best:
+            evidence_id = best[0]
+        else:
+            evidence_id = max(selectable, key=self.smoothed.get, default=None)
+        if evidence_id in selectable and window.get("gaze"):
+            leading = targets[evidence_id]
+            self.worksite_evidence = {"target": evidence_id, "contact": leading["contact"],
                                       "visibility": leading["visibility"],
                                       "gaze_fit": [round(value, 4) for value in leading["gaze_samples"]],
                                       "gaze_fit_bounds": [round(value, 4) for value in leading["gaze_bounds"]]}
@@ -617,6 +638,20 @@ class Framing:
         supported = bool(best) and self.smoothed[best[0]] >= .38
         potential = best[0] if supported and (len(best) == 1 or
                      self.smoothed[best[0]] - self.smoothed[best[1]] >= self.margin) else None
+        # Only depth-stable contact contributes time toward a new close-up.
+        depth_ambiguous = False
+        if potential is not None and not self.lock:
+            def depth_score(candidate, bound):
+                observed = targets[candidate]
+                return self.smoothed[candidate] + .24 * observed["visibility"] * (
+                    observed["gaze_bounds"][bound] - observed["gaze"])
+
+            lowest = depth_score(potential, 0)
+            bounds = targets[potential]["gaze_bounds"]
+            depth_ambiguous = bounds[1] - bounds[0] > .45 or any(
+                depth_score(candidate, 1) > lowest for candidate in best if candidate != potential)
+            if depth_ambiguous:
+                potential = None
         prior, since = self.detail_candidate
         self.detail_candidate = potential, since if prior == potential else start
         continuing = (potential is not None and start < self.supported_until and self.previous
@@ -631,6 +666,9 @@ class Framing:
         elif potential and (end - self.detail_candidate[1] >= self.hold or continuing):
             ident = potential
             if not continuing:
+                self.hold_previous = (self.previous is not None and
+                                      self.previous[0] in ("detail", "split", "inset") and
+                                      start < self.supported_until)
                 self.selection_onset = (self.detail_candidate[1] + self.hold,
                                      ("overview", area_ids, [wide], "waiting for sustained contact", .25))
             target, confidence = targets[ident], self.smoothed[ident]
@@ -638,7 +676,16 @@ class Framing:
         else:
             if self.previous and self.previous[0] in ("detail", "split", "inset") and start < self.supported_until:
                 self.hold_previous = True
-            if not best:
+            if depth_ambiguous:
+                leading = best[0]
+                return ("overview", area_ids or [leading],
+                        [wide if area else view(targets[leading], wide=True, aspect=self.aspect)],
+                        "depth changes gaze agreement", .35)
+            if not best and contact_sites:
+                reason = "gaze points away from visible contact sites"
+            elif not best and selectable:
+                reason = "no observed contact with a visible worksite"
+            elif not best:
                 reason = "no sufficiently visible object or label"
             elif not supported:
                 reason = "insufficient support for the leading target"
@@ -647,17 +694,6 @@ class Framing:
             else:
                 reason = "leading target has not held long enough"
             return "overview", area_ids, [wide], reason, .25
-        def depth_score(candidate, bound):
-            observed = targets[candidate]
-            return self.smoothed[candidate] + .24 * observed["visibility"] * (
-                observed["gaze_bounds"][bound] - observed["gaze"])
-
-        if not self.lock and ident in targets:
-            lowest = depth_score(ident, 0)
-            can_change_target = any(depth_score(candidate, 1) > lowest
-                                    for candidate in best if candidate != ident)
-            if can_change_target or target["gaze_bounds"][1] - target["gaze_bounds"][0] > .45:
-                return "overview", area_ids or [ident], [wide if area else view(target, wide=True, aspect=self.aspect)], "depth changes gaze agreement", .35
         self.supported_until = end + .9
         if target["kind"] == "label":
             corner = window.get("inset_corner")

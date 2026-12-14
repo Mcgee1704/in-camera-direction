@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from decimal import Decimal
 
 if __package__:
@@ -20,6 +20,10 @@ if __package__:
     from .auto_reframe import add_auto_reframe_command
     from .audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from .audio_transitions import join_audio, validate_audio_joins
+    from .companion_tools import add_companion_commands
+    from .cut_review import add_cut_review_command
+    from .timeline_handoff import add_timeline_handoff_command
+    from .dialogue_edges import locate_dialogue, word_timing_metadata
     from .direction_audio_review import validate_direction_audio_review
     from .edit_timeline import build_edit_timeline
     from .export_quality import add_verify_command
@@ -39,6 +43,10 @@ else:
     from auto_reframe import add_auto_reframe_command
     from audio_finish import SAMPLE_RATE, repair_track, tone_filters, validate_replacements
     from audio_transitions import join_audio, validate_audio_joins
+    from companion_tools import add_companion_commands
+    from cut_review import add_cut_review_command
+    from timeline_handoff import add_timeline_handoff_command
+    from dialogue_edges import locate_dialogue, word_timing_metadata
     from direction_audio_review import validate_direction_audio_review
     from edit_timeline import build_edit_timeline
     from export_quality import add_verify_command
@@ -88,6 +96,60 @@ def timed_words(document):
     for start, end, label in word_entries(document):
         for token in tokens(label):
             yield token, start, end, label
+
+
+def reviewed_preview(base: str):
+    workspace = Path(base)
+    review = json.loads((workspace / "review.json").read_bytes())
+    if review.get("status") != "preview_ready":
+        raise ValueError("Choose a verified preview workspace.")
+    if review.get("preview") not in ("preview.mp4", "film.mp4"):
+        raise ValueError("Choose a rendered preview or reviewed film.")
+    preview = workspace / review["preview"]
+    if preview.is_symlink() or not preview.is_file():
+        raise ValueError("The rendered preview must be present in its review workspace.")
+    timeline = json.loads((workspace / review["timeline"]).read_bytes())
+    return preview, timeline
+
+
+def preview_transcripts(workspace, timeline, review):
+    inventory = (workspace / review["inventory"]).resolve()
+    rows = {row["clip"]: row for row in read_json(inventory)["sources"]}
+    directory = ((workspace / review["transcripts"]).resolve() if "transcripts" in review
+                 else inventory.parent.parent / "transcripts")
+    source_root = (workspace / review["source_root"]).resolve()
+    for clip in dict.fromkeys(s["clip"] for s in timeline["segments"] if s["audio"]["source"] == "original"):
+        path = directory / f"{clip}.json"
+        if path.parent != directory or path.is_symlink() or not path.is_file():
+            yield clip, None
+            continue
+        source, _ = check_source(rows[clip], source_root)
+        transcript = read_source_transcript(path, source, rows[clip].get("sha256"))
+        yield clip, transcript
+
+
+def find_preview_phrase(base: str, phrase: str) -> dict:
+    """Find each occurrence in film order, with source/film times and zero-based revision segment indices."""
+    preview, timeline = reviewed_preview(base)
+    workspace = preview.parent
+    query = tokens(phrase)
+    if not query:
+        raise ValueError("Supply a phrase containing words.")
+    review = read_json(workspace / "review.json")
+    matches, missing, timing = {}, [], {}
+    for clip, transcript in preview_transcripts(workspace, timeline, review):
+        if transcript is None:
+            missing.append(clip)
+            continue
+        timing[clip] = word_timing_metadata(transcript)
+        words = list(timed_words(transcript))
+        labels = [word[0] for word in words]
+        matches[clip] = [(words[i][1], max(word[2] for word in words[i:i + len(query)]))
+                         for i, label in enumerate(labels) if label == query[0] and labels[i:i + len(query)] == query]
+    locations = locate_dialogue(timeline, matches, include_segments=True)
+    for location in locations:
+        location.update(timing[location["clip"]])
+    return {"matches": locations, "missing_transcripts": missing}
 
 
 def marker_at(words, index, marker):
@@ -356,6 +418,40 @@ def interval(bounds, duration):
     return start, min(end, duration)
 
 
+def cover_filters(segment, size, duration):
+    def anchor(value):
+        if (not isinstance(value, list) or len(value) != 2 or
+                any(type(axis) not in (int, float) or not 0 <= axis <= 1 for axis in value)):
+            raise ValueError("Crop anchor must contain horizontal and vertical values from 0 to 1.")
+        return value
+
+    points = [(0.0, anchor(segment.get("crop_anchor", [0.5, 0.5])))]
+    keyframes = segment.get("crop_keyframes", [])
+    if not isinstance(keyframes, list) or len(keyframes) > 16:
+        raise ValueError("Crop keyframes must be a list of at most 16 positions.")
+    for keyframe in keyframes:
+        if not isinstance(keyframe, dict) or set(keyframe) != {"time", "anchor"}:
+            raise ValueError("Each crop keyframe needs a time and an anchor.")
+        at = keyframe["time"]
+        if type(at) not in (int, float) or not points[-1][0] < at <= duration:
+            raise ValueError("Crop keyframe times must increase within the segment.")
+        points.append((at, anchor(keyframe["anchor"])))
+
+    expressions = []
+    for axis in (0, 1):
+        expression = f"{points[-1][1][axis]:.9f}"
+        for (start, left), (end, right) in reversed(list(zip(points, points[1:]))):
+            part = f"{left[axis]:.9f}+({right[axis] - left[axis]:.9f})*(t-{start!r})/{(end-start)!r}"
+            expression = f"if(lt(t,{end!r}),{part},{expression})"
+        expressions.append(expression)
+    width, height = size
+    x, y = expressions
+    return [
+        f"scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2",
+        f"crop={width}:{height}:'(iw-ow)*({x})':'(ih-oh)*({y})'", "setsar=1",
+    ]
+
+
 def segment_audio_filters(start, end, mutes, audio_effects):
     length = end - start
     audio = ["aresample=48000", "aformat=channel_layouts=stereo", "apad"]
@@ -500,38 +596,59 @@ def count_video_frames(path):
     return count
 
 
+def mask_before_resampling(source, rate, duration, mutes, output, storage):
+    # The resampling filter mixes neighbouring samples. Remove protected samples
+    # on the source clock before converting to the renderer's 48 kHz clock.
+    intervals = []
+    for start, end in mutes:
+        first = math.floor(Decimal(str(start)) * rate)
+        stop = math.ceil(Decimal(str(end)) * rate)
+        intervals.append(f"between(n,{first},{stop - 1})")
+    muted = "+".join(intervals)
+    filters = (f"aresample={rate}:async=1:min_hard_comp=0.002:first_pts=0,aformat=channel_layouts=stereo,"
+               f"aeval=exprs='if({muted},0,val(ch))':c=same,aresample={SAMPLE_RATE}")
+    storage.check(math.ceil(duration * SAMPLE_RATE) * 4 + 128)
+    storage.run(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file",
+                 "-i", source, "-map", "0:a:0", "-af", filters, "-t", f"{duration:.9f}",
+                 "-c:a", "pcm_s16le", "-rf64", "auto", output])
+
+
 def source_audio_trim(start):
     # Restore the container clock before selecting samples from an unseeked input.
     return f"aresample={SAMPLE_RATE}:first_pts=0,atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
 
 
-def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, align=False):
-    """Reuse one uninterrupted audio decode across successive virtual-camera views."""
+def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, joins, align=False):
+    """Keep the same audio decoder and filters running through picture-only cuts."""
     groups = []
-    for index, (clip_id, _, start, _, _, has_audio, _, _, sound, projection) in enumerate(jobs):
-        contiguous = index > 0 and abs(jobs[index - 1][3] - start) < 1e-6
-        if (contiguous and has_audio and not sound and projection and clip_id not in repaired
-                and jobs[index - 1][0] == clip_id and not jobs[index - 1][8]
-                and jobs[index - 1][9]):
+    fades = {entry["after_segment"]: entry["fade"] for entry in joins if entry["fade"]}
+    for index, (clip_id, _, start, _, _, has_audio, _, _, sound, _) in enumerate(jobs):
+        if (index and index - 1 not in fades and has_audio and jobs[index - 1][0] == clip_id
+                and jobs[index - 1][3] == start and jobs[index - 1][8] == sound):
             groups[-1].append(index)
         else:
             groups.append([index])
-    if len(groups) == len(jobs) and not align:
+    if len(groups) == len(jobs) and not align and not joins:
         return None
 
-    audio_sources, durations = [], []
+    segments = validate_audio_joins(lengths, joins)
+    audio_sources, durations, grouped_joins = [], [], []
     for group in groups:
         first, last = group[0], group[-1]
-        duration = sum(lengths[index] for index in group)
+        duration = sum(segments[index].frames for index in group) / SAMPLE_RATE
+        if last in fades:
+            grouped_joins.append({"after_segment": len(durations), "fade": fades[last]})
         if first == last:
             audio_sources.append(pieces[first])
         else:
-            clip_id, source, start, _, _, _, mutes, _, _, _ = jobs[first]
+            clip_id, source, start, _, _, _, mutes, _, sound, _ = jobs[first]
+            source = repaired.get(clip_id, source)
             end = jobs[last][3]
             audio = folder / f"camera-audio-{first}.wav"
-            late_picture = video_starts[clip_id] is not None and start < video_starts[clip_id]
+            late_picture = (clip_id not in repaired and video_starts[clip_id] is not None
+                            and start < video_starts[clip_id])
             seek = [] if late_picture else ["-ss", f"{start:.6f}"]
-            audio_filter = segment_audio_filters(start, end, mutes, [])
+            audio_filter = segment_audio_filters(start, end, mutes, sound)
             if late_picture:
                 audio_filter = source_audio_trim(start) + audio_filter
             storage.run([
@@ -543,7 +660,7 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *,
             audio_sources.append(audio)
         durations.append(duration)
     joined = folder / "continuous-camera-audio.wav"
-    join_audio(audio_sources, durations, [], joined, storage=storage)
+    join_audio(audio_sources, durations, grouped_joins, joined, storage=storage)
     return joined
 
 
@@ -572,6 +689,7 @@ def render(args):
     if plan["version"] != 1 or not plan["segments"]:
         raise ValueError("Expected a version 1 plan with at least one segment")
     clips = {}
+    native_masks = {}
     checked_sources = {}
     video_starts = {}
     jobs = []
@@ -590,11 +708,17 @@ def render(args):
             duration, video, audio_tracks = probe_media(source)
             stream, audio = video["index"], bool(audio_tracks)
             video_starts[clip_id] = video.get("start_offset_seconds")
-            mutes = [interval(bounds, duration) for bounds in clip["mute"]]
+            mutes = [interval(bounds, duration) for bounds in clip.get("mute", [])]
             ambience = clip.get("ambience", [])
             repairs = validate_replacements(duration, ambience) if ambience != [] else ()
             if repairs and not audio:
                 raise ValueError("An ambience repair needs a source audio track.")
+            if audio and (mutes or repairs):
+                rate = int(audio_tracks[0]["sample_rate"])
+                if rate != SAMPLE_RATE:
+                    # Room-tone destinations can carry private speech without a separate mute.
+                    destinations = [(entry["start"], entry["end"]) for entry in ambience]
+                    native_masks[clip_id] = rate, sorted(set(mutes + destinations))
             if repairs:
                 mutes = remaining_mutes(mutes, repairs)
             clips[clip_id] = source, duration, stream, audio, mutes, ambience
@@ -612,6 +736,15 @@ def render(args):
                 raise ValueError("Choose one spherical layout per segment")
             projection = compile_layout(segment["spherical_layout"], width=size[0],
                                         height=size[1], fps=args.fps, duration=end - start, normalized=True)
+        fit = segment.get("fit", "contain")
+        if fit not in ("contain", "cover"):
+            raise ValueError("Flat segment fit must be contain or cover.")
+        if fit == "cover":
+            if projection:
+                raise ValueError("Use the virtual camera to frame a spherical segment.")
+            projection = cover_filters(segment, size, end - start)
+        elif "crop_anchor" in segment or "crop_keyframes" in segment:
+            raise ValueError("Crop anchors and keyframes require cover fit.")
         jobs.append((clip_id, source, start, end, stream, audio, mutes, picture, sound, projection))
     if args.check_direction_audio:
         validate_direction_audio_review(
@@ -631,6 +764,11 @@ def render(args):
         repaired = {}
         for index, (clip_id, clip) in enumerate(clips.items()):
             source, duration, _, _, _, ambience = clip
+            if clip_id in native_masks:
+                rate, masks = native_masks[clip_id]
+                masked = folder / f"protected-{index}.wav"
+                mask_before_resampling(source, rate, duration, masks, masked, storage)
+                source = repaired[clip_id] = masked
             if ambience:
                 target = folder / f"ambience-{index}.wav"
                 repair_track(source, duration, ambience, target, storage=storage)
@@ -669,22 +807,19 @@ def render(args):
                 lengths = durations if (joins or planned_fps or fractional_splits) else planned_lengths
                 audio_lengths = [timing.audio_seconds if timing else length
                                  for timing, length in zip(frame_ranges, lengths)]
-            if joins:
-                joined = folder / "joined.wav"
-                join_audio(pieces, audio_lengths, joins, joined, storage=storage)
-                entries = [f"{entry}\nduration {duration:.9f}" for entry, duration in zip(entries, durations)]
-                mux += ["-i", joined, "-map", "0:v:0", "-map", "1:a:0"]
-            elif planned_size or fractional_splits:
                 continuous = continuous_camera_audio(
                     jobs, pieces, audio_lengths, repaired, folder, storage,
-                    video_starts=video_starts, align=bool(delivery) or fractional_splits)
+                    video_starts=video_starts, joins=joins, align=bool(delivery) or fractional_splits)
                 if continuous is not None:
                     mux += ["-i", continuous, "-map", "0:v:0", "-map", "1:a:0"]
-            if not joins and (planned_fps or fractional_splits):
+            if joins or planned_fps or fractional_splits:
                 entries = [f"{entry}\nduration {duration:.9f}"
                            for entry, duration in zip(entries, durations)]
             manifest.write_text("\n".join(entries) + "\n", encoding="utf-8")
-            storage.run([*mux, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final])
+            storage.run([
+                *mux, "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", final,
+            ])
         media_info(final)
         for source, before in checked_sources.items():
             after = source.stat()
@@ -710,6 +845,69 @@ def render(args):
         print(timeline)
 
 
+def restore_sources(args):
+    """Rebuild the original relative layout from authorized, content-matched files."""
+    rows = read_json(args.inventory)["sources"]
+    expected = {}
+    for row in rows:
+        name = row["file"]
+        path = Path(name)
+        if (not path.parts or path.is_absolute() or PureWindowsPath(name).drive
+                or '\\' in name or ".." in path.parts or path in expected):
+            raise ValueError("Invalid or duplicate relative source path")
+        size, digest = row.get("size_bytes"), row.get("sha256", "")
+        if type(size) is not int or size < 0 or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("Every inventory entry needs a size and SHA-256")
+        expected[path] = (size, digest)
+    if not expected or not args.candidates.is_dir():
+        raise ValueError("Supply a populated inventory and a candidate directory")
+    wanted = set(expected.values())
+    sizes = {size for size, _ in wanted}
+    matches = {}
+    for candidate in args.candidates.rglob("*"):
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        size = candidate.stat().st_size
+        if size in sizes:
+            key = (size, file_sha256(candidate))
+            if key in wanted:
+                matches[key] = candidate
+                if len(matches) == len(wanted):
+                    break
+    if matches.keys() != wanted:
+        # Inventory positions let a remote editor request the right takes without exposing filenames.
+        missing = [str(index) for index, key in enumerate(expected.values(), 1) if key not in matches]
+        preview = ", ".join(missing[:20])
+        more = f" (+{len(missing) - 20} more)" if len(missing) > 20 else ""
+        raise ValueError(f"No matching original for {len(missing)} of {len(expected)} sources. "
+                         f"Inventory positions (starting at 1): {preview}{more}")
+    storage = RenderStorage(args.output.parent, args.reserve_mib)
+    storage.check(sum(size for size, _ in expected.values()))
+    args.output.mkdir()
+    try:
+        for path, key in expected.items():
+            size, digest = key
+            storage.check(size)
+            target = args.output / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with matches[key].open("rb") as source, target.open("xb") as destination:
+                remaining = size
+                while remaining:
+                    chunk = source.read(min(remaining, 1024 * 1024))
+                    if not chunk:
+                        break
+                    destination.write(chunk)
+                    remaining -= len(chunk)
+                if remaining or source.read(1):
+                    raise ValueError("Source size changed during transfer")
+            if file_sha256(target) != digest:
+                raise ValueError("Source contents changed during transfer")
+    except BaseException:
+        shutil.rmtree(args.output)
+        raise
+    print(args.output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
@@ -727,6 +925,18 @@ def main():
     def dispatch(*arguments):
         execute(parser.parse_args([str(value) for value in arguments]))
 
+    phrase = commands.add_parser("find-preview-phrase", help="Locate spoken phrases in film order")
+    phrase.add_argument("base", type=Path, help="Rendered preview workspace")
+    phrase.add_argument("phrase", help="Words to locate in the audible dialogue")
+    phrase.set_defaults(handler=lambda args: print(json.dumps(find_preview_phrase(args.base, args.phrase), indent=2)))
+
+    restore = commands.add_parser("restore-sources", help="Restore inventoried filenames from matching media")
+    restore.add_argument("inventory", type=Path)
+    restore.add_argument("candidates", type=Path, help="Authorized folder to search recursively")
+    restore.add_argument("--output", type=Path, required=True, help="New folder at the original relative location")
+    restore.add_argument("--reserve-mib", type=int, default=DEFAULT_RESERVE_MIB)
+    restore.set_defaults(handler=restore_sources)
+
     compare = commands.add_parser("compare-audio-protection", help="Compare withheld source audio across rendered versions")
     compare.add_argument("reference", type=Path)
     compare.add_argument("candidate", type=Path)
@@ -743,6 +953,9 @@ def main():
     add_review_model_command(commands)
     add_draft_command(commands, find_notes, probe_media, audio_pauses, mute_end)
     add_verify_command(commands)
+    add_companion_commands(commands, save_new)
+    add_cut_review_command(commands, save_new)
+    add_timeline_handoff_command(commands, save_new)
 
     draft = commands.add_parser("prepare", help="Build an edit plan from word-timed transcripts")
     draft.add_argument("--clip", nargs=2, action="append", required=True,

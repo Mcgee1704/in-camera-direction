@@ -20,7 +20,7 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.
 def reviewed_windows():
     # Coordinates refer to the forward-facing 110-degree square perspective tile.
     area = {"id": "workpiece", "kind": "area", "tile": 0, "x": .5, "y": .5,
-            "span": 92, "visibility": 1}
+            "span": 79, "visibility": 1}
     contact = {"id": "bit-and-screw", "kind": "object", "tile": 0,
                "bbox": [.45, .26, .58, .70], "contact": 1, "tool_motion": 1, "visibility": 1}
     return [{"start": t, "end": t + 1, "targets": [area, contact] if t >= 4 else [area]}

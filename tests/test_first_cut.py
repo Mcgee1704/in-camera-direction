@@ -71,6 +71,18 @@ class RollCutTests(unittest.TestCase):
         self.change["picture_joins"] = []
         self.assertEqual(self.roll(.5)["picture_joins"], [])
 
+    def test_explicit_transition_list_keeps_the_other_track_at_unchanged_boundaries(self):
+        segments = [*self.base["segments"], {"clip": "C", "start": 0, "end": 2}]
+        change = {**self.change, "segments": [{"from": index} for index in range(3)]}
+        audio = [{"after_segment": 0, "fade": .1}]
+        picture = [{"after_segment": 1, "type": "dissolve", "duration": .25}]
+        for existing, added in (({"audio_joins": audio}, {"picture_joins": picture}),
+                                ({"picture_joins": picture}, {"audio_joins": audio})):
+            with self.subTest(added=added):
+                result = apply_changes({"segments": segments, **existing}, {**change, **added})
+                self.assertEqual(result["audio_joins"], audio)
+                self.assertEqual(result["picture_joins"], picture)
+
     def test_invalid_edges_offsets_inventory_and_animation(self):
         for edge, delta in ((1, 1), (-1, 1), (True, 1), (0, 0), (0, 1.2), (0, -2),
                             (0, True), (0, float("nan")), (0, float("inf")), (0, .0123)):
@@ -306,6 +318,7 @@ class FirstCutTests(unittest.TestCase):
                 "unused_takes": [{"file": alternate, "reason": "False start"}]}))
             result = run_cli("first-cut", footage, "--transcripts", transcripts, "--hash",
                              "--opening", "Regiepause", "--closing", "Weiterfilmen",
+                             "--expect-direction-count", alternate, "2",
                              "--size", "160x90", "--fps", "24", "--editorial-plan", selection, "--output", first)
             self.assertEqual(result.returncode, 0, result.stderr)
             received = root / "received cut"
@@ -350,6 +363,8 @@ class FirstCutTests(unittest.TestCase):
             self.assertEqual(review["parent_fingerprints"]["parent_preview_sha256"],
                              hashlib.sha256((first / "preview-plan.json").read_bytes()).hexdigest())
             withheld = review["audio_withheld_in_preview"][alternate_id]
+            self.assertIn({"clip": alternate_id, "code": "expected_direction_not_found",
+                           "minimum_expected": 2, "found": 1}, review["warnings"])
             self.assertEqual(sorted((span["start"], span["end"]) for span in withheld),
                              [(.5, .75), (.75, 1.25), (1.25, 1.5)])
             for name in ("edit.json", "preview-plan.json"):
@@ -361,6 +376,11 @@ class FirstCutTests(unittest.TestCase):
             timeline = json.loads((child / "preview.timeline.json").read_text())
             self.assertEqual(timeline["frame_count"], 48)
             self.assertEqual(timeline["segments"][1]["source_range"], [.5, 1.5])
+            comparison = run_cli("compare-audio-protection", first, child)
+            self.assertEqual(comparison.returncode, 0, comparison.stderr)
+            audit = json.loads(comparison.stdout)
+            self.assertEqual(audit["unmatched_candidate_segments"], [])
+            self.assertEqual(audit["potential_exposures"], [])
             movie = child / review["preview"]
             pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-an", "-vf", "scale=1:1",
                                               "-pix_fmt", "gray", "-f", "rawvideo", "-"])

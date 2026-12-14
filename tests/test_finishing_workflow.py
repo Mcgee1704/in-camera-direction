@@ -22,6 +22,36 @@ def tone_level(samples, start, end, hz):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
 class FinishingWorkflowTests(unittest.TestCase):
+    def test_picture_only_phrase_crop_preserves_decoded_sound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "take.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=24:d=2",
+                            "-f", "lavfi", "-i", "sine=f=771:r=44100:d=2", "-c:v", "libx264",
+                            "-c:a", "aac", source], check=True)
+            shot = {"clip": "take", "start": .125, "end": 1.875, "audio": {"highpass_hz": 100}}
+            shots = [dict(shot, end=.563), dict(shot, start=.563, end=1.177,
+                     effects=[{"type": "crop", "zoom": 1.15}]), dict(shot, start=1.177)]
+            for protected, fade in ((False, False), (True, False), (True, True)):
+                clip = {"file": source.name}
+                if protected:
+                    clip["mute"] = [[.52, .64]]
+                hashes = []
+                for version, sequence in enumerate(([shot], shots)):
+                    plan = {"version": 1, "delivery": {"output_size": [96, 64], "fps": 24},
+                            "clips": {"take": clip}, "segments": sequence}
+                    if fade:
+                        plan["segments"] = [*sequence, dict(shot, start=.25, end=.5)]
+                        plan["audio_joins"] = [{"after_segment": len(sequence) - 1, "fade": .06}]
+                    path = root / "plan.json"
+                    path.write_text(json.dumps(plan))
+                    output = root / f"{protected}-{fade}-{version}.mp4"
+                    subprocess.run([sys.executable, CLI, "render", path, "--output", output],
+                                   check=True, capture_output=True)
+                    hashes.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", output,
+                                  "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "hash", "-"]))
+                self.assertEqual(hashes[0], hashes[1], f"protected={protected}, fade={fade}")
+
     def test_repairs_direction_audio_and_applies_picture_effect_without_shortening(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -67,6 +97,43 @@ class FinishingWorkflowTests(unittest.TestCase):
             self.assertEqual(invalid.returncode, 1)
             self.assertIn("outside every mute range", invalid.stderr)
             self.assertFalse(Path(command[-1]).exists())
+
+    def check_protected_native_samples(self, protection, *, room_tone):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            decoded = []
+            for level in (.7, -.7):
+                source = root / f"{level}.mkv"
+                # Source samples 11025 through 33074 are the only difference.
+                sound = f"aevalsrc='if(between(n,11025,33074),{level},.1*sin(2*PI*370*t))':s=44100:d=2"
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x32:r=24:d=2",
+                                "-f", "lavfi", "-i", sound, "-c:v", "libx264", "-c:a", "pcm_s16le", source],
+                               check=True)
+                plan = {"version": 1, "clips": {"a": {"file": source.name, **protection}},
+                        "segments": [{"clip": "a", "start": 0, "end": 1}]}
+                path = root / "plan.json"
+                path.write_text(json.dumps(plan))
+                movie = source.with_suffix(".mp4")
+                subprocess.run([sys.executable, CLI, "render", path, "--size", "64x32", "--fps", "24",
+                                "--output", movie], check=True, capture_output=True)
+                decoded.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-vn",
+                                                        "-ac", "1", "-f", "s16le", "-"]))
+            self.assertEqual(decoded[0], decoded[1])
+            samples = array("h", decoded[0])
+            if sys.byteorder == "big":
+                samples.byteswap()
+            self.assertGreater(tone_level(samples, .05, .2, 370), 500)
+            if room_tone:
+                self.assertGreater(tone_level(samples, .35, .65, 370), 500)
+            else:
+                self.assertEqual(max(map(abs, samples[RATE // 3:2 * RATE // 3])), 0)
+
+    def test_muted_native_samples_cannot_affect_resampled_export(self):
+        self.check_protected_native_samples({"mute": [[.25, .75]]}, room_tone=False)
+
+    def test_replaced_native_samples_cannot_affect_resampled_export(self):
+        self.check_protected_native_samples(
+            {"ambience": [{"start": .25, "end": .75, "donor_start": 1.25}]}, room_tone=True)
 
     def test_adjacent_fractional_split_preserves_picture_clock_and_sample_timed_sound(self):
         with tempfile.TemporaryDirectory() as directory:

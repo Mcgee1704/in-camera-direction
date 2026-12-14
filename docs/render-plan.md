@@ -4,6 +4,8 @@ This describes the version 1 local render plan fields currently consumed by `scr
 
 ## Shipped optional fields
 
+For a flat segment, set `"fit": "cover"` to fill the output canvas with an aspect-preserving crop. `"crop_anchor": [0.5, 0.5]` is the default center. Each value selects the position from 0 to 1 along the available crop travel on its axis. Set `"crop_keyframes": [{"time": 2.5, "anchor": [0.65, 0.5]}]` to interpolate from the opening anchor to later positions. Times strictly increase in segment-relative seconds, with a maximum of 16 keyframes. A segment without `fit` uses `contain`, which preserves the complete picture and adds padding when the aspect ratios differ. For spherical segments, use the virtual camera.
+
 ```json
 {
   "version": 1,

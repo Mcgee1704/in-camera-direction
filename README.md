@@ -41,7 +41,7 @@ See [How 360° reframing works](docs/360-framing.md) for diagrams, animated exam
 
 ## Use the prototype
 
-Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. The [creator workflow and copyable profile](CREATOR-WORKFLOW.md) show how to choose an audience and format, review visual samples and carry your own style forward. Python 3.11 or newer, FFmpeg and ffprobe are required for planning and rendering. Choose the optional tools for the footage you have.
+Point an editing agent at [SKILL.md](SKILL.md) and give it a folder of clips. The skill describes the workflow and commands for a local first cut. The [creator workflow and copyable profile](CREATOR-WORKFLOW.md) show how to choose an audience and format, review visual samples and carry your own style forward. Planning and rendering require Python 3.11 or newer, FFmpeg with the `libx264` encoder, and ffprobe. Rendering stitched 360° footage also requires the `v360` filter. Choose the optional tools for the footage you have.
 
 | Tool | Role |
 | --- | --- |
@@ -59,6 +59,8 @@ See the [reproducible first cut](docs/synthetic-example.md) for a side-by-side e
 For stitched panoramas, [automatic 360 framing](docs/auto-reframing.md) can build a reviewable edit plan from perspective samples, timed speech and camera-relative scene evidence. It supports overview, detail, split screen and a reading inset.
 
 Load the portable [In-Camera Direction skill](docs/skill-installation.md) in Codex, Claude, Gemini or another Agent Skills client. See [first cut and revisions](docs/first-cut.md) for the workflow. The assistant can start from a folder of originals, deliver an editable and technically checked preview, then render a new version from a spoken or written change request.
+
+The optional [Shorts workflow](docs/shorts-workflow.md) measures reference cuts, stabilizes selected shots, proposes 9:16 crops from existing subject tracks, checks the soundtrack and prepares a private YouTube upload plan offline.
 
 Run the included checks with `python3 -B -m unittest discover -s tests -v`.
 

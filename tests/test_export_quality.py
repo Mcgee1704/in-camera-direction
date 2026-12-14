@@ -81,6 +81,18 @@ class ExportQualityTests(unittest.TestCase):
                 self.assertEqual([w["count"] for w in warnings], [8] if slope else [])
                 self.source.unlink()
 
+    def test_paired_corner_wedges_are_reported_without_rejecting_export(self):
+        for paired in (True, False):
+            with self.subTest(paired=paired):
+                distance = "min(Y,71-Y)" if paired else "Y"
+                self.make_export(f"nullsrc=s=128x72:r=20,geq=lum='if(lt({distance},10-2*X),16,180)':cb=128:cr=128",
+                                 "sine=r=48000:f=500")
+                report = verify_export(self.source, check_borders=True)
+                self.assertEqual(report["status"], "passed")
+                hits = [w["count"] for w in report["warnings"] if w["code"] == "black_corner_wedges"]
+                self.assertEqual(hits, [8] if paired else [])
+                self.source.unlink()
+
     def test_planned_nonblack_still_only_triggers_still_observation(self):
         self.make_export("color=red:s=80x48:r=20", "sine=r=48000:f=500")
         report = verify_export(self.source)
