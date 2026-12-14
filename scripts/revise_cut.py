@@ -195,7 +195,10 @@ def parent_cut_context(base, review, timeline, shots):
     if parent == base.resolve():
         raise ValueError("The revision refers to itself as its parent.")
     parent_review, parent_timeline, parent_context = timeline_context(parent)
-    changes = json.loads((base / "changes.json").read_bytes())
+    raw_changes = (base / "changes.json").read_bytes()
+    if "changes_sha256" in review and hashlib.sha256(raw_changes).hexdigest() != review["changes_sha256"]:
+        raise ValueError("The recorded revision decisions have changed since export.")
+    changes = json.loads(raw_changes)
     recorded = review.get("parent_fingerprints", {})
     if "parent_preview_sha256" in recorded or "parent_preview_sha256" in changes:
         parent_context["parent_preview_sha256"] = hashlib.sha256((parent / "preview-plan.json").read_bytes()).hexdigest()
@@ -972,6 +975,7 @@ def revise_cut(args, dispatch, read, save, check_source, transcribe_words):
     report["audio_withheld_in_preview"] = withheld_in_segments(
         restrictions, preview["segments"])
     save(output / "changes.json", changes)
+    report["changes_sha256"] = file_sha256(output / "changes.json")
     save(output / "review.json", report)
     print(output / "review.json")
 

@@ -707,6 +707,7 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
         final_review["dialogue_review"] = review_dialogue_edges(load_json(mapping), transcripts, load_json)
         (staged / "preview-plan.json").write_bytes(plan_bytes)
         (staged / "changes.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
+        final_review["changes_sha256"] = file_sha256(staged / "changes.json")
         (staged / "review.json").write_text(json.dumps(final_review, indent=2), encoding="utf-8")
         destination.mkdir()
         with ExitStack() as cleanup:

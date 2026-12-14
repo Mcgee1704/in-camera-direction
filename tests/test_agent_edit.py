@@ -58,6 +58,18 @@ class AgentPlanTests(unittest.TestCase):
                 {"from": 1, "source": 0, "source_seconds": [0, 1], "film_seconds": [1, 2]}])
             self.assertEqual(context["parent"]["fingerprints_checked"], ["parent_timeline_sha256"])
             self.assertNotIn("private clip ID", json.dumps(context))
+            log = child / "changes.json"
+            original_log = log.read_bytes()
+            review_file = child / "review.json"
+            review = json.loads(review_file.read_bytes())
+            review["changes_sha256"] = hashlib.sha256(original_log).hexdigest()
+            review_file.write_text(json.dumps(review))
+            changes["segments"][1]["from"] = 1  # Same clip and source seconds, different occurrence.
+            log.write_text(json.dumps(changes))
+            with self.assertRaisesRegex(ValueError, "revision decisions have changed"):
+                revision_context(child, include_parent=True)
+            log.write_bytes(original_log)
+            self.assertEqual(revision_context(child, include_parent=True), context)
             workspace(parent, [[0, 1], [0, 1], [2, 3]])
             with self.assertRaisesRegex(ValueError, "recorded parent has changed"):
                 revision_context(child, include_parent=True)
