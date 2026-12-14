@@ -35,13 +35,14 @@ def subtract(start, end, blocked):
         yield start, end
 
 
-def audio_plan(workspace):
+def audio_plan(workspace, *, include_omitted=False):
     review = json.loads((workspace / "review.json").read_bytes())
     if review.get("status") != "preview_ready":
         raise ValueError("Choose a verified first-cut, revision or reviewed export.")
     plan = json.loads((workspace / "preview-plan.json").read_bytes())
     timeline = json.loads((workspace / review["timeline"]).read_bytes())
-    inventory = json.loads((workspace / review["inventory"]).read_bytes())
+    inventory_path = workspace / review["inventory"]
+    inventory = json.loads(inventory_path.read_bytes())
     rows = {row["clip"]: row for row in inventory["sources"] if row["status"] == "ready"}
     for segment, shot in zip(plan["segments"], timeline["segments"], strict=True):
         if segment["clip"] != shot["clip"]:
@@ -64,12 +65,22 @@ def audio_plan(workspace):
         mutes = [sample_span(bounds) for bounds in clip.get("mute", [])]
         repairs = validate_replacements(row["duration_seconds"], clip["ambience"]) if clip.get("ambience") else ()
         clips[clip_id] = digest, mutes, repairs
+    catalog = inventory_path.with_name("omitted-source-plans.json")
+    if include_omitted and catalog.is_file():
+        for clip_id, record in json.loads(catalog.read_bytes()).items():
+            if clip_id in plan["clips"] or not record.get("mute"):
+                continue
+            row = rows.get(clip_id)
+            if not row or not row.get("sha256") or record.get("source_hash") != row["sha256"]:
+                raise ValueError("An omitted sound restriction does not match the source inventory.")
+            if row.get("audio"):
+                clips[clip_id] = row["sha256"], [sample_span(bounds) for bounds in record["mute"]], ()
     return timeline, clips, legacy
 
 
 def compare_audio_protection(reference: Path, candidate: Path):
     """Locate planned reuse of muted or replaced original samples, including donors."""
-    _, old, old_legacy = audio_plan(reference)
+    _, old, old_legacy = audio_plan(reference, include_omitted=True)
     timeline, new, new_legacy = audio_plan(candidate)
     protected = {}
     for digest, mutes, repairs in old.values():

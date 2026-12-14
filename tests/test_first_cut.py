@@ -373,6 +373,11 @@ class FirstCutTests(unittest.TestCase):
             timeline = json.loads((child / "preview.timeline.json").read_text())
             self.assertEqual(timeline["frame_count"], 48)
             self.assertEqual(timeline["segments"][1]["source_range"], [.5, 1.5])
+            comparison = run_cli("compare-audio-protection", first, child)
+            self.assertEqual(comparison.returncode, 0, comparison.stderr)
+            audit = json.loads(comparison.stdout)
+            self.assertEqual(audit["unmatched_candidate_segments"], [])
+            self.assertEqual(audit["potential_exposures"], [])
             movie = child / review["preview"]
             pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-an", "-vf", "scale=1:1",
                                               "-pix_fmt", "gray", "-f", "rawvideo", "-"])
