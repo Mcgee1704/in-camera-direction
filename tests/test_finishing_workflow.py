@@ -22,6 +22,33 @@ def tone_level(samples, start, end, hz):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
 class FinishingWorkflowTests(unittest.TestCase):
+    def test_picture_only_phrase_crop_preserves_decoded_sound(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "take.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=24:d=2",
+                            "-f", "lavfi", "-i", "sine=f=771:r=44100:d=2", "-c:v", "libx264",
+                            "-c:a", "aac", source], check=True)
+            shot = {"clip": "take", "start": .125, "end": 1.875, "audio": {"highpass_hz": 100}}
+            shots = [dict(shot, end=.563), dict(shot, start=.563, end=1.177,
+                     effects=[{"type": "crop", "zoom": 1.15}]), dict(shot, start=1.177)]
+            for protected in (False, True):
+                clip = {"file": source.name}
+                if protected:
+                    clip["mute"] = [[.52, .64]]
+                hashes = []
+                for version, sequence in enumerate(([shot], shots)):
+                    plan = {"version": 1, "delivery": {"output_size": [96, 64], "fps": 24},
+                            "clips": {"take": clip}, "segments": sequence}
+                    path = root / "plan.json"
+                    path.write_text(json.dumps(plan))
+                    output = root / f"{protected}-{version}.mp4"
+                    subprocess.run([sys.executable, CLI, "render", path, "--output", output],
+                                   check=True, capture_output=True)
+                    hashes.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", output,
+                                  "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "hash", "-"]))
+                self.assertEqual(hashes[0], hashes[1], f"protected={protected}")
+
     def test_repairs_direction_audio_and_applies_picture_effect_without_shortening(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

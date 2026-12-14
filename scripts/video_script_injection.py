@@ -619,13 +619,11 @@ def source_audio_trim(start):
 
 
 def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *, video_starts, align=False):
-    """Reuse one uninterrupted audio decode across successive virtual-camera views."""
+    """Keep the same audio decoder and filters running through picture-only cuts."""
     groups = []
-    for index, (clip_id, _, start, _, _, has_audio, _, _, sound, projection) in enumerate(jobs):
-        contiguous = index > 0 and abs(jobs[index - 1][3] - start) < 1e-6
-        if (contiguous and has_audio and not sound and projection and clip_id not in repaired
-                and jobs[index - 1][0] == clip_id and not jobs[index - 1][8]
-                and jobs[index - 1][9]):
+    for index, (clip_id, _, start, _, _, has_audio, _, _, sound, _) in enumerate(jobs):
+        if (index and has_audio and jobs[index - 1][0] == clip_id
+                and jobs[index - 1][3] == start and jobs[index - 1][8] == sound):
             groups[-1].append(index)
         else:
             groups.append([index])
@@ -639,12 +637,14 @@ def continuous_camera_audio(jobs, pieces, lengths, repaired, folder, storage, *,
         if first == last:
             audio_sources.append(pieces[first])
         else:
-            clip_id, source, start, _, _, _, mutes, _, _, _ = jobs[first]
+            clip_id, source, start, _, _, _, mutes, _, sound, _ = jobs[first]
+            source = repaired.get(clip_id, source)
             end = jobs[last][3]
             audio = folder / f"camera-audio-{first}.wav"
-            late_picture = video_starts[clip_id] is not None and start < video_starts[clip_id]
+            late_picture = (clip_id not in repaired and video_starts[clip_id] is not None
+                            and start < video_starts[clip_id])
             seek = [] if late_picture else ["-ss", f"{start:.6f}"]
-            audio_filter = segment_audio_filters(start, end, mutes, [])
+            audio_filter = segment_audio_filters(start, end, mutes, sound)
             if late_picture:
                 audio_filter = source_audio_trim(start) + audio_filter
             storage.run([
