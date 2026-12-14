@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from scripts.auto_reframe import align_windows, camera_angles, direction, gaze_evidence, gaze_fit, interview_pair_window, normalize_model_window, observed_targets, plan_segments, tile_box_target, tile_ray, window_observation
+from scripts.revise_cut import camera_decision
 
 
 def target(ident, kind="object", **updates):
@@ -263,6 +264,10 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(details[0]["start"], 5.5)
         self.assertAlmostEqual(details[-1]["end"], 7.9)
         self.assertEqual(shots[-1]["framing_diagnostics"]["reason"], "no observed contact with a visible worksite")
+        decision = camera_decision(shots[-1])
+        self.assertEqual(decision["reason"], shots[-1]["framing_diagnostics"]["reason"])
+        self.assertEqual(decision["contact"], 0)
+        self.assertNotIn("target", decision)
 
     def test_same_worksite_resumes_during_hold_before_prolonged_occlusion(self):
         rows = [window(0, [TABLE, SCREW]), window(1, [TABLE, SCREW]),

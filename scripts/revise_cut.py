@@ -73,6 +73,7 @@ REVISION_SCHEMA = {
 PUBLIC_CAMERA_REASONS = frozenset((
     "waiting for sustained gesture", "waiting for sustained contact", "sustained support for the selected target",
     "holding through brief uncertainty", "gaze points away from visible contact sites",
+    "no observed contact with a visible worksite",
     "no sufficiently visible object or label", "insufficient support for the leading target",
     "competing targets too close in score", "leading target has not held long enough",
     "depth changes gaze agreement", "held pointing selection", "presented object",
