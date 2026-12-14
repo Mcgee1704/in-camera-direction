@@ -23,12 +23,13 @@ def _digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _picture(source, start, end):
-    duration = end - start
+def _picture(source, start, end, *, frames=False):
+    selection = f"start_frame={start}:end_frame={end}" if frames else f"start={start}:end={end}"
     return _ffmpeg(
         "-i", source, "-map", "0:v:0", "-an",
-        "-vf", f"trim=start={start}:end={end},setpts=PTS-STARTPTS,format=yuv444p16le",
-        "-t", duration, "-c:v", "rawvideo", "-threads", "1",
+        "-vf", f"trim={selection},setpts=PTS-STARTPTS,format=yuv444p16le",
+        *(("-fps_mode", "passthrough") if frames else ("-t", end - start)),
+        "-c:v", "rawvideo", "-threads", "1",
         "-f", "framehash", "-hash", "sha256", "-",
     )
 
@@ -54,11 +55,20 @@ def _review(args, save):
     if any(not (0 <= start < end <= duration) for start, end in args.protect_video):
         raise ValueError("Protected picture ranges must be inside both videos.")
     protected = []
+    if any(min(a, b) < 0 or count <= 0 for a, b, count in args.protect_frames):
+        raise ValueError("Choose nonnegative starting frames and a positive frame count.")
     for start, end in args.protect_video:
         first, second = (_picture(path, start, end) for path in sources)
         frames = [sum(line[:1].isdigit() for line in result.splitlines()) for result in (first, second)]
         protected.append({"start": start, "end": end, "frames": frames,
                           "identical": first == second and frames[0] > 0})
+
+    for a, b, count in args.protect_frames:
+        first, second = (_picture(path, start, start + count, frames=True)
+                         for path, start in zip(sources, (a, b)))
+        frames = [sum(line[:1].isdigit() for line in result.splitlines()) for result in (first, second)]
+        protected.append({"start_frames": [a, b], "requested_frames": count, "frames": frames,
+                          "identical": first == second and frames == [count, count]})
 
     audio_identical = None
     if args.match_audio:
@@ -139,6 +149,9 @@ def add_cut_review_command(commands, save):
     command.add_argument("--protect-video", type=float, nargs=2, action="append", default=[],
                          metavar=("START", "END"))
     command.add_argument("--match-audio", action="store_true", help="Require identical decoded first audio streams")
+    command.add_argument("--protect-frames", type=int, nargs=3, action="append", default=[],
+                         metavar=("A_START", "B_START", "COUNT"),
+                         help="Compare a shot at different zero-based film frames in A and B")
     command.add_argument("--output", type=Path, required=True, help="New directory for the review")
     command.set_defaults(handler=lambda args: _review(args, save))
     captions = commands.add_parser("review-captions", help="Validate local SRT cues against a specific export")

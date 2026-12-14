@@ -59,11 +59,13 @@ class CutReviewTests(unittest.TestCase):
                         sys.executable, str(ROOT / "scripts/video_script_injection.py"), "review-cuts",
                         str(root / "a.mkv"), str(root / "b.mkv"), "--match-audio",
                         "--protect-video", *map(str, bounds), "--cover", "1.5", "--output", str(out),
+                        "--protect-frames", "0", "6", "18",
                     ], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0 if expected else 1, result.stderr)
                     report = json.loads((out / "review.json").read_text())
                     self.assertEqual(report["ok"], expected)
                     self.assertEqual(report["protected_picture"][0]["frames"], [24, 24])
+                    self.assertTrue(report["protected_picture"][1]["identical"])
                     self.assertTrue(report["decoded_first_audio_identical"])
                     self.assertEqual(report["editorial_review"], "pending")
                     self.assertTrue((out / "A-cover-1.jpg").is_file())
