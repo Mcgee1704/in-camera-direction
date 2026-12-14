@@ -28,7 +28,8 @@ def _picture(source, start, end, *, frames=False, input_options=()):
     return _ffmpeg(
         *input_options, "-i", source, "-map", "0:v:0", "-an",
         "-vf", f"trim={selection},setpts=PTS-STARTPTS,format=yuv444p16le",
-        *(("-fps_mode", "passthrough") if frames else ("-t", end - start)),
+        # A nominal frame-rate clock can round away small changes in presentation time.
+        "-fps_mode", "passthrough", "-enc_time_base", "1:1000000",
         "-c:v", "rawvideo", "-threads", "1",
         "-f", "framehash", "-hash", "sha256", "-",
     )

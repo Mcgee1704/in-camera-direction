@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from scripts.cut_review import compare_picture_frames
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,22 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class CutReviewTests(unittest.TestCase):
+    def test_detects_subframe_timing_change_in_variable_rate_footage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            versions = []
+            for delay_ms in (0, 5):
+                path = Path(directory) / f"delay-{delay_ms}.mkv"
+                subprocess.run([
+                    "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=25:d=1",
+                    "-vf", f"settb=1/1000,setpts='PTS+{delay_ms}*eq(N,14)'",
+                    "-fps_mode", "passthrough", "-enc_time_base", "1:1000", "-c:v", "ffv1", str(path),
+                ], check=True)
+                versions.append(path)
+            self.assertTrue(compare_picture_frames(*versions, 0, 0, 12)["identical"])
+            result = compare_picture_frames(*versions, 0, 0, 25)
+            self.assertEqual(result["frames"], [25, 25])
+            self.assertFalse(result["identical"])
+
     def test_landscape_cover_fills_portrait_and_uses_crop_anchor(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
