@@ -540,6 +540,23 @@ def count_video_frames(path):
     return count
 
 
+def mask_before_resampling(source, rate, duration, mutes, output, storage):
+    # The resampling filter mixes neighbouring samples. Remove protected samples
+    # on the source clock before converting to the renderer's 48 kHz clock.
+    intervals = []
+    for start, end in mutes:
+        first = math.floor(Decimal(str(start)) * rate)
+        stop = math.ceil(Decimal(str(end)) * rate)
+        intervals.append(f"between(n,{first},{stop - 1})")
+    muted = "+".join(intervals)
+    filters = (f"aresample={rate}:async=1:min_hard_comp=0.002:first_pts=0,aformat=channel_layouts=stereo,"
+               f"aeval=exprs='if({muted},0,val(ch))':c=same,aresample={SAMPLE_RATE}")
+    storage.check(math.ceil(duration * SAMPLE_RATE) * 4 + 128)
+    storage.run(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-protocol_whitelist", "file",
+                 "-i", source, "-map", "0:a:0", "-af", filters, "-t", f"{duration:.9f}",
+                 "-c:a", "pcm_s16le", "-rf64", "auto", output])
+
+
 def source_audio_trim(start):
     # Restore the container clock before selecting samples from an unseeked input.
     return f"aresample={SAMPLE_RATE}:first_pts=0,atrim=start_sample={round(start * SAMPLE_RATE)},asetpts=PTS-STARTPTS,"
@@ -612,6 +629,7 @@ def render(args):
     if plan["version"] != 1 or not plan["segments"]:
         raise ValueError("Expected a version 1 plan with at least one segment")
     clips = {}
+    native_masks = {}
     checked_sources = {}
     video_starts = {}
     jobs = []
@@ -635,6 +653,10 @@ def render(args):
             repairs = validate_replacements(duration, ambience) if ambience != [] else ()
             if repairs and not audio:
                 raise ValueError("An ambience repair needs a source audio track.")
+            if audio and mutes:
+                rate = int(audio_tracks[0]["sample_rate"])
+                if rate != SAMPLE_RATE:
+                    native_masks[clip_id] = rate, mutes
             if repairs:
                 mutes = remaining_mutes(mutes, repairs)
             clips[clip_id] = source, duration, stream, audio, mutes, ambience
@@ -680,6 +702,11 @@ def render(args):
         repaired = {}
         for index, (clip_id, clip) in enumerate(clips.items()):
             source, duration, _, _, _, ambience = clip
+            if clip_id in native_masks:
+                rate, masks = native_masks[clip_id]
+                masked = folder / f"protected-{index}.wav"
+                mask_before_resampling(source, rate, duration, masks, masked, storage)
+                source = repaired[clip_id] = masked
             if ambience:
                 target = folder / f"ambience-{index}.wav"
                 repair_track(source, duration, ambience, target, storage=storage)
