@@ -162,6 +162,9 @@ async def check():
             transfer = {"inventory": inventory, "candidates": str(received), "output": str(restored)}
             rejected = await client.call_tool("restore_sources", transfer)
             assert rejected.isError and not restored.exists()
+            message = rejected.content[0].text
+            assert "Inventory positions (starting at 1): 1" in message
+            assert "demo.mp4" not in message and "take.bin" not in message
             renamed.write_bytes(original)
             accepted = await client.call_tool("restore_sources", transfer)
             assert not accepted.isError and (restored / "demo.mp4").read_bytes() == original

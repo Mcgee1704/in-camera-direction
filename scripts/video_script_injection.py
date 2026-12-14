@@ -821,7 +821,12 @@ def restore_sources(args):
                 if len(matches) == len(wanted):
                     break
     if matches.keys() != wanted:
-        raise ValueError("Some original media are missing or have different contents")
+        # Inventory positions let a remote editor request the right takes without exposing filenames.
+        missing = [str(index) for index, key in enumerate(expected.values(), 1) if key not in matches]
+        preview = ", ".join(missing[:20])
+        more = f" (+{len(missing) - 20} more)" if len(missing) > 20 else ""
+        raise ValueError(f"No matching original for {len(missing)} of {len(expected)} sources. "
+                         f"Inventory positions (starting at 1): {preview}{more}")
     storage = RenderStorage(args.output.parent, args.reserve_mib)
     storage.check(sum(size for size, _ in expected.values()))
     args.output.mkdir()
