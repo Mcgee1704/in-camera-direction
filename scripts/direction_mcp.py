@@ -24,6 +24,7 @@ from mcp.types import AudioContent, ImageContent, TextContent
 from mcp.server.fastmcp import FastMCP
 from audio_comparison import compare_audio_protection as compare_protection
 from auto_reframe import TILE_FOV, TILE_YAWS, tile_sheet_filters
+from cut_review import compare_picture_frames
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
 from edit_timeline import frame_sources
@@ -392,6 +393,17 @@ def reviewed_preview(base: str):
         raise ValueError("The rendered preview must be present in its review workspace.")
     timeline = json.loads((workspace / review["timeline"]).read_bytes())
     return preview, timeline
+
+
+@server.tool()
+def compare_preview_frames(reference: str, candidate: str, reference_start: int,
+                           candidate_start: int, count: int) -> dict:
+    """Compare decoded pictures and relative timing in two reviewed films, starting at zero-based frames.
+    Returns only frame positions, counts and equality. A short read fails the comparison."""
+    first, _ = reviewed_preview(reference)
+    second, _ = reviewed_preview(candidate)
+    return compare_picture_frames(first, second, reference_start, candidate_start, count,
+                                  input_options=("-protocol_whitelist", "file", "-f", "mov"))
 
 
 @server.tool()

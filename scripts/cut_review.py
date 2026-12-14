@@ -23,15 +23,25 @@ def _digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _picture(source, start, end, *, frames=False):
+def _picture(source, start, end, *, frames=False, input_options=()):
     selection = f"start_frame={start}:end_frame={end}" if frames else f"start={start}:end={end}"
     return _ffmpeg(
-        "-i", source, "-map", "0:v:0", "-an",
+        *input_options, "-i", source, "-map", "0:v:0", "-an",
         "-vf", f"trim={selection},setpts=PTS-STARTPTS,format=yuv444p16le",
         *(("-fps_mode", "passthrough") if frames else ("-t", end - start)),
         "-c:v", "rawvideo", "-threads", "1",
         "-f", "framehash", "-hash", "sha256", "-",
     )
+
+
+def compare_picture_frames(first, second, a_start, b_start, count, *, input_options=()):
+    if min(a_start, b_start) < 0 or count <= 0:
+        raise ValueError("Choose nonnegative starting frames and a positive frame count.")
+    a, b = (_picture(path, start, start + count, frames=True, input_options=input_options)
+            for path, start in ((first, a_start), (second, b_start)))
+    frames = [sum(line[:1].isdigit() for line in result.splitlines()) for result in (a, b)]
+    return {"start_frames": [a_start, b_start], "requested_frames": count, "frames": frames,
+            "identical": a == b and frames == [count, count]}
 
 
 def _sound(source):
@@ -55,8 +65,6 @@ def _review(args, save):
     if any(not (0 <= start < end <= duration) for start, end in args.protect_video):
         raise ValueError("Protected picture ranges must be inside both videos.")
     protected = []
-    if any(min(a, b) < 0 or count <= 0 for a, b, count in args.protect_frames):
-        raise ValueError("Choose nonnegative starting frames and a positive frame count.")
     for start, end in args.protect_video:
         first, second = (_picture(path, start, end) for path in sources)
         frames = [sum(line[:1].isdigit() for line in result.splitlines()) for result in (first, second)]
@@ -64,11 +72,7 @@ def _review(args, save):
                           "identical": first == second and frames[0] > 0})
 
     for a, b, count in args.protect_frames:
-        first, second = (_picture(path, start, start + count, frames=True)
-                         for path, start in zip(sources, (a, b)))
-        frames = [sum(line[:1].isdigit() for line in result.splitlines()) for result in (first, second)]
-        protected.append({"start_frames": [a, b], "requested_frames": count, "frames": frames,
-                          "identical": first == second and frames == [count, count]})
+        protected.append(compare_picture_frames(*sources, a, b, count))
 
     audio_identical = None
     if args.match_audio:
