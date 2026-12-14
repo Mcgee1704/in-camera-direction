@@ -19,10 +19,14 @@ RUNTIME = (
     "revise_cut", "source_evidence", "sphere_reframe", "timeline_handoff", "video_script_injection",
     "visual_effects", "visual_masks",
 )
+EXAMPLES = (
+    "examples/reframe_screw_contact.py", "examples/interview/README.md",
+    "examples/interview/plan.json", "examples/interview/spoken.json", "examples/interview/replay.py",
+)
 
 
 def package(output, *, flat=False):
-    paths = sorted((*DOCUMENTS, "examples/reframe_screw_contact.py", *(f"scripts/{module}.py" for module in RUNTIME)))
+    paths = sorted((*DOCUMENTS, *EXAMPLES, *(f"scripts/{module}.py" for module in RUNTIME)))
     files = [(entry, (ROOT / entry).read_bytes()) for entry in paths]
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb") as target, ZipFile(target, "w") as archive:

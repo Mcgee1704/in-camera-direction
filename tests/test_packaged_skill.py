@@ -24,6 +24,9 @@ class PackagedSkillTests(unittest.TestCase):
                 self.assertTrue((skill / "agents/direction-editor.md").is_file())
                 self.assertTrue((skill / "scripts/direction_mcp.py").is_file())
                 self.assertTrue((skill / "docs/shorts-workflow.md").is_file())
+                interview = skill / "examples/interview"
+                self.assertEqual({entry.name for entry in interview.iterdir()},
+                                 {"README.md", "replay.py", "plan.json", "spoken.json"})
                 cli = skill / "scripts" / "video_script_injection.py"
                 for command in ("first-cut", "revise-cut"):
                     result = subprocess.run(
