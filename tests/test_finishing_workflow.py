@@ -68,18 +68,18 @@ class FinishingWorkflowTests(unittest.TestCase):
             self.assertIn("outside every mute range", invalid.stderr)
             self.assertFalse(Path(command[-1]).exists())
 
-    def test_muted_native_samples_cannot_affect_resampled_export(self):
+    def check_protected_native_samples(self, protection, *, room_tone):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             decoded = []
             for level in (.7, -.7):
                 source = root / f"{level}.mkv"
                 # Source samples 11025 through 33074 are the only difference.
-                sound = f"aevalsrc='if(between(n,11025,33074),{level},.1*sin(2*PI*370*t))':s=44100:d=1"
-                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x32:r=24:d=1",
+                sound = f"aevalsrc='if(between(n,11025,33074),{level},.1*sin(2*PI*370*t))':s=44100:d=2"
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x32:r=24:d=2",
                                 "-f", "lavfi", "-i", sound, "-c:v", "libx264", "-c:a", "pcm_s16le", source],
                                check=True)
-                plan = {"version": 1, "clips": {"a": {"file": source.name, "mute": [[.25, .75]]}},
+                plan = {"version": 1, "clips": {"a": {"file": source.name, **protection}},
                         "segments": [{"clip": "a", "start": 0, "end": 1}]}
                 path = root / "plan.json"
                 path.write_text(json.dumps(plan))
@@ -93,7 +93,17 @@ class FinishingWorkflowTests(unittest.TestCase):
             if sys.byteorder == "big":
                 samples.byteswap()
             self.assertGreater(tone_level(samples, .05, .2, 370), 500)
-            self.assertEqual(max(map(abs, samples[RATE // 3:2 * RATE // 3])), 0)
+            if room_tone:
+                self.assertGreater(tone_level(samples, .35, .65, 370), 500)
+            else:
+                self.assertEqual(max(map(abs, samples[RATE // 3:2 * RATE // 3])), 0)
+
+    def test_muted_native_samples_cannot_affect_resampled_export(self):
+        self.check_protected_native_samples({"mute": [[.25, .75]]}, room_tone=False)
+
+    def test_replaced_native_samples_cannot_affect_resampled_export(self):
+        self.check_protected_native_samples(
+            {"ambience": [{"start": .25, "end": .75, "donor_start": 1.25}]}, room_tone=True)
 
     def test_adjacent_fractional_split_preserves_picture_clock_and_sample_timed_sound(self):
         with tempfile.TemporaryDirectory() as directory:

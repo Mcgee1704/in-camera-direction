@@ -653,10 +653,12 @@ def render(args):
             repairs = validate_replacements(duration, ambience) if ambience != [] else ()
             if repairs and not audio:
                 raise ValueError("An ambience repair needs a source audio track.")
-            if audio and mutes:
+            if audio and (mutes or repairs):
                 rate = int(audio_tracks[0]["sample_rate"])
                 if rate != SAMPLE_RATE:
-                    native_masks[clip_id] = rate, mutes
+                    # Room-tone destinations can carry private speech without a separate mute.
+                    destinations = [(entry["start"], entry["end"]) for entry in ambience]
+                    native_masks[clip_id] = rate, sorted(set(mutes + destinations))
             if repairs:
                 mutes = remaining_mutes(mutes, repairs)
             clips[clip_id] = source, duration, stream, audio, mutes, ambience
