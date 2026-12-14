@@ -28,7 +28,7 @@ from cut_review import compare_picture_frames
 from dialogue_edges import locate_dialogue, review_dialogue_edges, word_timing_metadata
 from direction_audio_review import validate_direction_audio_review
 from edit_timeline import frame_sources
-from first_cut import framing_check_flags, merge_ranges, withheld_in_segments
+from first_cut import merge_ranges, withheld_in_segments
 from folder_draft import check_source, load_json
 from review_context import local_ai_disabled
 from revise_cut import rebase_sources, revision_context
@@ -700,7 +700,7 @@ def export_reviewed_cut(base: str, output: str, parent_preview_sha256: str, soun
         edit.write_bytes(plan_bytes)
         run_edit("render", str(edit), "--check-direction-audio", "--timeline", "--output", str(movie))
         size = "x".join(map(str, plan["delivery"]["output_size"]))
-        run_edit("verify-export", str(movie), *framing_check_flags(plan), "--relative-source",
+        run_edit("verify-export", str(movie), "--check-borders", "--relative-source",
                  "--size", size, "--fps", str(timeline["fps"]),
                  "--duration", str(timeline["duration_seconds"]), "--output", str(report))
         verification = json.loads(report.read_bytes())

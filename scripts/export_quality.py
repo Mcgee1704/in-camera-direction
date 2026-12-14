@@ -179,8 +179,20 @@ def slanted_border(frame):
     return False
 
 
+def corner_wedge(frame, corner, across, down):
+    """Match a narrow black triangle whose depth decreases towards the picture."""
+    depths = []
+    for x in range(17):
+        depth = next((y for y in range(25) if frame[corner + across * x + down * y] > 12), 25)
+        if depth == 0:
+            return (x >= 3 and 4 <= depths[0] <= 24 and
+                    all(abs(d - depths[0] * (1 - i / x)) <= 1 for i, d in enumerate(depths)))
+        depths.append(depth)
+    return False
+
+
 def check_picture_borders(source, video, duration, fps, report):
-    hits, sampled = [], []
+    hits, corners, sampled = [], [], []
     count = min(8, max(1, round(duration * fps)))
     for i in range(count):
         at = min(duration * (i + .5) / count, max(0, duration - 1 / fps))
@@ -193,10 +205,17 @@ def check_picture_borders(source, video, duration, fps, report):
             sampled.append(at)
             if slanted_border(result.stdout):
                 hits.append(at)
+            for x, step in ((0, 1), (127, -1)):
+                if (corner_wedge(result.stdout, x, step, 128)
+                        and corner_wedge(result.stdout, 71 * 128 + x, step, -128)):
+                    corners.append(at)
+                    break
     report["thresholds"]["slanted_black_border"] = {
         "status": "active" if sampled else "unavailable", "requested_samples": count,
         "sampled_seconds": sampled, "sample_size": [128, 72], "maximum_black_level": 12,
     }
+    if corners:
+        report["warnings"].append({"code": "black_corner_wedges", "count": len(corners), "sample_seconds": corners})
     if hits:
         report["warnings"].append({"code": "slanted_black_border", "count": len(hits), "sample_seconds": hits})
 
