@@ -13,6 +13,25 @@ CLI = Path(__file__).resolve().parents[1] / "scripts" / "video_script_injection.
 
 
 class ReviewContextTests(unittest.TestCase):
+    def test_packet_checks_transcript_source_before_including_words(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inventory, transcript = root / "inventory.json", root / "words.json"
+            row = {"clip": "take", "status": "ready", "duration_seconds": 2, "frames": []}
+            transcript.write_text(json.dumps({"source_hash": "a" * 64, "words": [
+                {"start": 0, "end": 1, "word": "Werkbank"}]}))
+            for checksum, message in [(None, "--hash"), ("b" * 64, "does not match"), ("a" * 64, None)]:
+                if checksum:
+                    row["sha256"] = checksum
+                inventory.write_text(json.dumps({"version": 1, "sources": [row]}))
+                with self.subTest(checksum=checksum):
+                    if message:
+                        with self.assertRaisesRegex(ValueError, message):
+                            build_packet(inventory, "take", 0, 2, "describe-shot", transcript)
+                    else:
+                        packet = build_packet(inventory, "take", 0, 2, "describe-shot", transcript)
+                        self.assertEqual(packet["words"][0]["word"], "Werkbank")
+
     def test_selects_only_relevant_time_and_caps_input_for_model_tiers(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
