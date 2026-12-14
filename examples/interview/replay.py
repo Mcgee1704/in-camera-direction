@@ -55,10 +55,7 @@ def compare_sound(original, movie, timeline, title_frames, answer_start_frame):
     return results
 
 
-def replay_spoken(first, context, work, request_audio):
-    decision = json.loads((HERE / "spoken.json").read_bytes())
-    if request_audio is not None and hashlib.sha256(request_audio.read_bytes()).hexdigest() != decision["audio_sha256"]:
-        raise ValueError("The voice recording differs from the transcribed request")
+def replay_spoken(first, context, work, decision):
     settings = json.loads((first / "preview-plan.json").read_bytes())
     # The Matroska container gets a new identity on export. Check the original NASA
     # file before rendering and compare every other parent setting at handoff.
@@ -87,6 +84,11 @@ def replay(source, work, request_audio=None):
     with source.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != SOURCE_HASH:
             raise ValueError("Expected the archived NASA WebM specified in the README")
+    decision = json.loads((HERE / "spoken.json").read_bytes())
+    if request_audio is not None:
+        with request_audio.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != decision["audio_sha256"]:
+                raise ValueError("The voice recording differs from the transcribed request")
     work.mkdir(parents=True, exist_ok=False)
     material = work / "material"
     material.mkdir()
@@ -112,7 +114,7 @@ def replay(source, work, request_audio=None):
     request.write_text(json.dumps(changes, ensure_ascii=False), encoding="utf-8")
     revised = work / "Revision"
     cli("revise-cut", first, "--changes", request, "--output", revised)
-    spoken = replay_spoken(first, context, work, request_audio)
+    spoken = replay_spoken(first, context, work, decision)
     first_frames = picture_hashes(first / "film.mp4")
     spoken_frames = picture_hashes(spoken / "preview.mp4")
     if len(spoken_frames) != 818 or first_frames[117:] != spoken_frames[96:]:
